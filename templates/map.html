@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block title %}Lamp map{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='leaflet/leaflet.css') }}">{% endblock %}
+{% block body %}<div class="pagehead"><div><h1>Lamp map</h1><div class="muted">Each lamp is a pin: green no open issue, amber needs a look, red needs an answer. Click a pin for its photos and alerts.</div></div>
+<div class="row"><select id="grp"><option value="">All farmer groups</option>{% for g in groups %}<option>{{ g }}</option>{% endfor %}</select>
+<select id="sat"><option value="sat">Satellite</option><option value="street">Street map</option></select></div></div>
+<div class="legend small" id="legend"></div><div id="map"></div>
+{% if pending %}<div class="card" style="margin-top:14px"><h2>Not captured yet (no pin to show)</h2><div class="small">{% for p in pending %}<span class="badge warn" style="margin:2px">{{ p.community }}: {{ p.pending }}</span> {% endfor %}</div></div>{% endif %}
+<script src="{{ url_for('static', filename='leaflet/leaflet.js') }}"></script>
+<script>
+var DATA={{ gj|tojson }},COL={{ ST_COLOUR|tojson }},LAB={{ ST_LABEL|tojson }};
+var map=L.map('map'),ESRI='https://server.arcgisonline.com/ArcGIS/rest/services/';
+var street=L.tileLayer(ESRI+'World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Map © Esri'});
+var sat=L.tileLayer(ESRI+'World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:17,attribution:'Imagery © Esri'});sat.addTo(map);
+document.getElementById('sat').onchange=function(){map.removeLayer(sat);map.removeLayer(street);(this.value=='sat'?sat:street).addTo(map)};
+function esc(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+var ms=[];DATA.features.forEach(function(f){var p=f.properties,c=f.geometry.coordinates;
+ var m=L.circleMarker([c[1],c[0]],{radius:10,color:'#fff',weight:2,fillColor:COL[p.status_code],fillOpacity:.95});
+ m.bindTooltip(String(p.lamp),{permanent:true,direction:'center',className:'lt',opacity:1});
+ m.bindPopup('<b>Lamp '+esc(p.lamp)+'</b> · '+esc(p.community)+'<br>'+esc(p.farmer_group)+' · '+esc(p.captured_by)+'<br>'+esc(p.captured_at)+'<br>'+esc(p.status)+' · photos '+esc(p.photos)+(p.alerts.length?'<ul style="padding-left:16px;margin:4px 0">'+p.alerts.slice(0,4).map(function(a){return'<li>'+esc(a)+'</li>'}).join('')+'</ul>':'')+'<br><a href="/lamp/'+encodeURIComponent(p.id)+'">Open the lamp page</a>');
+ m._g=p.farmer_group;ms.push(m)});
+function draw(){var g=document.getElementById('grp').value,pts=[];ms.forEach(function(m){if(!g||m._g==g){m.addTo(map);pts.push(m.getLatLng())}else map.removeLayer(m)});
+ if(pts.length)map.fitBounds(L.latLngBounds(pts),{padding:[50,50],maxZoom:17});else map.setView([7.4,5.2],8)}
+document.getElementById('grp').onchange=draw;draw();
+var lg='';for(var k in COL)lg+='<span><i class=dot style="background:'+COL[k]+'"></i>'+LAB[k]+'</span>';document.getElementById('legend').innerHTML=lg;
+</script>{% endblock %}

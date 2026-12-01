@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block title %}Audit trail{% endblock %}{% block body %}
+<div class="pagehead"><div><h1>Audit trail</h1><div class="muted">Every upload, decision and export. Each entry's SHA-256 covers the one before it, like a chain: editing or deleting a past entry breaks it.</div></div>
+<span class="badge {{ 'good' if ok else 'bad' }}" style="font-size:13px">{{ 'Chain intact' if ok else 'Chain broken at entry ' ~ bad }}</span></div>
+<div class="card flush"><table><thead><tr><th>#</th><th>When</th><th>Who</th><th>Action</th><th>Detail</th><th>Hash</th></tr></thead><tbody>{% for r in rows %}<tr><td>{{ r.id }}</td><td class="nowrap small">{{ r.at }}</td><td>{{ r.by }}</td><td>{{ r.action }}</td><td class="small" style="word-break:break-all">{{ r.detail }}</td><td class="small muted"><code>{{ r.hash[:10] }}</code></td></tr>{% else %}<tr><td colspan="6" class="empty">Nothing yet.</td></tr>{% endfor %}</tbody></table></div>{% endblock %}
