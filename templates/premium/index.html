@@ -5,28 +5,11 @@
 <link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/premium.css?v={{ version }}">
+<link rel="stylesheet" href="/static/premium/layout.css?v={{ version }}">
 </head>
-<body class="app side-pinned" data-pf="all">
+<body class="app" data-pf="all">
 <a class="skiplink" href="#content">Skip to the page</a>
-<aside class="side pinned" id="side" aria-label="Main menu"><div class="side-inner">
-  <div class="brandrow"><a class="brand" href="#dash" data-go="dash" title="Solar Light dashboard">
-    <span class="logo"><img src="/static/brand/logo.png" alt="ofi"></span>
-    <span class="brandtext lbl"><b>{{ app_name }}</b><small>Farmer projects, checked and monitored</small></span>
-  </a><button type="button" class="iconbtn sidepin" data-side-pin title="Keep the menu open" aria-label="Keep the menu open" aria-pressed="true">{{ icon('pin', 16) }}</button>
-  <button type="button" class="iconbtn sideclose" data-side-close title="Close the menu" aria-label="Close the menu">{{ icon('x', 16) }}</button></div>
-  <nav aria-label="Pages">
-  {% for g in navgroups %}{% if g.section %}<div class="navhead"><span class="lbl">{{ g.section }}</span></div>{% endif %}<a href="#{{ g.go }}" data-go="{{ g.go }}" data-group="{{ g.key }}" title="{{ g.label }}">{{ si(g.icon) if g.si else icon(g.icon) }}<span class="lbl">{{ g.label }}</span>{% if g.n %}<span class="pill">{{ g.n }}</span>{% endif %}</a>
-  {% endfor %}
-  </nav>
-  <div class="online" tabindex="0"><div class="navhead"><span class="lbl">On this laptop</span></div>
-    <ul class="lbl"><li><span class="dot-on inline"></span><b>{{ user }}</b><small>Logins are off</small></li></ul></div>
-  <div class="me">
-    <span class="avatar" title="{{ user }}">{{ user[:2]|upper }}</span>
-    <span class="who lbl"><b>{{ user }}</b><small>Reviews and final approval</small><a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }} · What's new</a><a class="verlink tourlink" href="#dash" data-tour>Tour of what's new</a></span>
-    <a class="iconbtn lbl" href="#settings" data-go="settings" title="Your name and settings" aria-label="Your name and settings">{{ icon('gear') }}</a>
-  </div>
-</div></aside>
-<div class="sidescrim" data-side-close hidden></div>
+
 <div class="shell">
 <header class="topbar">
   <button type="button" class="iconbtn menubtn" data-side-open aria-controls="side" aria-expanded="false" aria-label="Open the menu">{{ icon('menu') }}</button>
@@ -54,7 +37,6 @@
 </header>
 <main class="main" id="content" tabindex="-1">
 <nav class="grouptabs" data-tabs aria-label="Pages in this section" hidden></nav>
-{% include "premium/p_screens.html" %}
 {% include "premium/p_dash.html" %}
 {% include "premium/p_review.html" %}
 <section class="pg" id="p-lamp" data-title="Lamp"><div data-lampfrag><div class="emptystate">{{ si('lamp',26) }}<b>Pick a lamp</b><span class="small muted">Open one from the review queue, the map or a lamp profile.</span><a class="button small" href="#queue" data-go="queue">Open the review queue</a></div></div></section>
@@ -67,13 +49,6 @@
 {% include "premium/p_arch.html" %}
 </main>
 </div>
-<nav class="tabbar" aria-label="Main pages">
-  <a href="#dash" data-go="dash" data-tb="dash">{{ icon('home') }}<span>Home</span></a>
-  <a href="#queue" data-go="queue" data-tb="review">{{ icon('list') }}<span>Review</span></a>
-  <a href="#map" data-go="map" data-tb="map">{{ icon('map') }}<span>Map</span></a>
-  <a href="#uploads" data-go="uploads" data-tb="uploads">{{ icon('upload') }}<span>Uploads</span></a>
-  <button type="button" data-side-open aria-controls="side">{{ icon('menu') }}<span>All pages</span></button>
-</nav>
 <div class="coach" data-coach hidden role="dialog" aria-live="polite" aria-label="Tour of what's new"><span class="coachstep" data-coachstep></span><b class="coachtitle" data-coachtitle></b><p data-coachtext></p>
 <div class="coachacts"><button type="button" class="small ghost" data-coachprev>Back</button><button type="button" class="small" data-coachtry>{{ si('play',14) }} Try it</button><button type="button" class="small primary" data-coachnext>Next</button></div><button type="button" class="iconbtn small coachx" data-coachclose aria-label="Close the tour">{{ icon('x',14) }}</button></div>
 <div class="scrim" data-scrim hidden></div>
@@ -86,6 +61,7 @@
   <div class="palfoot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Ctrl K</kbd> opens this anywhere</span></div></div>
 </div>
 <button type="button" class="totop" data-totop title="Back to the top">{{ icon('top') }}</button>
-<script>window.LAMPS={{ lamps_json|safe }};window.ROUTES={{ route_json|safe }};window.PAGES={{ {'pages': pages, 'icons': icons, 'feats': feats, 'slabel': slabel, 'checks': checks_js, 'user': user, 'rounds': rounds_js}|tojson }};</script>
+<script>window.LAMPS={{ lamps_json|safe }};window.ROUTES={{ route_json|safe }};window.PAGES={{ {'pages': pages, 'icons': icons, 'feats': feats, 'slabel': slabel, 'checks': checks_js, 'user': user, 'rounds': rounds_js, 'counts': counts, 'version': version}|tojson }};</script>
+<script src="/static/premium/side.js?v={{ version }}"></script>
 <script src="/static/premium/premium.js?v={{ version }}"></script>
 </body></html>

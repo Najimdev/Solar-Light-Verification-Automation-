@@ -23,8 +23,10 @@ if errorlevel 1 (
   "%VPY%" -m pip install -r requirements.txt || goto :pipfail
   copy /y requirements.txt "%VENV%\installed.txt" >nul
 )
+if /i not "%~1"=="--quiet" if exist "Premium Project.vbs" start "" wscript //nologo //B "Premium Project.vbs" /shortcuts
+rem The desktop icon runs this with --quiet in a hidden window, so there is nothing to press at the end
 "%VPY%" app.py %*
-pause
+if /i not "%~1"=="--quiet" pause
 exit /b
 :nopython
 echo Python 3.10 or newer is needed. Install it from python.org and tick "Add Python to PATH", then run this again.

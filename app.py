@@ -27,7 +27,7 @@ from premium import db as dbm, mail, mapsvg, monitor as mon_mod, packs, view  # 
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
-VERSION = "1.0"
+VERSION = "1.1"
 
 
 def data_dir():
