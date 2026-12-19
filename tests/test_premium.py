@@ -187,7 +187,7 @@ def test_full_flow(client, demo):
     assert c.get("/download/grouppack/UNITY.xlsx").status_code == 200
     assert c.get("/download/audit.xlsx").status_code == 200
     # settings, profile date, add project, field map
-    ok(c.post("/api/settings", data={"user_name": "Najimdeen", "on": ["chk_ocr", "chk_far", "chk_gps"]}))
+    ok(c.post("/api/settings", data={"user_name": "Test Reviewer", "on": ["chk_ocr", "chk_far", "chk_gps"]}))
     ok(c.post("/api/install", data={"project": "solar", "lamp": L["num"], "day": "2026-11-25"}))
     r = c.post("/api/project", data={"name": "Clean cookstoves", "item": "Cookstove", "area": "Osun", "rounds": ["3", "6"]})
     assert r.status_code == 400                                                # a database file and a template are needed
@@ -196,7 +196,7 @@ def test_full_flow(client, demo):
                                     "template": (io.BytesIO((demo / "3_monitoring_template_SAMPLE.swmt").read_bytes()), "stoves.swmt")}))
     ok(c.post("/api/fieldmap", data={"project": "solar", "template": "Solar Light first-year monitoring SAMPLE", "mapping": json.dumps({"Damage": "Damage or theft"})}))
     html = c.get("/").get_data(as_text=True)
-    assert "Clean cookstoves" in html and "Najimdeen" in html
+    assert "Clean cookstoves" in html and "Test Reviewer" in html
     assert c.get("/health").status_code == 200
 
 
