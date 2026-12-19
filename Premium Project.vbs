@@ -27,8 +27,9 @@ MakeShortcuts
 On Error GoTo 0
 If onlyShortcuts Then WScript.Quit 0
 
-' Already running on this laptop: open it in the browser, nothing else
-If Running() Then
+' Already running on this laptop, and the same version: open it in the browser, nothing else.
+' (A copy left running from before an update is replaced: start.bat closes it and starts the new one.)
+If Running() And RunningVersion() = ThisVersion() Then
   sh.Run "http://127.0.0.1:" & port & "/"
   WScript.Quit 0
 End If
@@ -58,6 +59,29 @@ Function Running()
     If http.Status = 200 Then Running = True
   End If
   Err.Clear
+End Function
+
+Function RunningVersion()
+  Dim http, m
+  RunningVersion = ""
+  On Error Resume Next
+  Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
+  http.SetTimeouts 1500, 1500, 1500, 3000
+  http.Open "GET", "http://127.0.0.1:" & port & "/health", False
+  http.Send
+  If Err.Number = 0 Then
+    m = InStr(http.ResponseText, """version""")
+    If m > 0 Then
+      m = Mid(http.ResponseText, m + 9)
+      m = Mid(m, InStr(m, """") + 1)
+      RunningVersion = Split(m, """")(0)
+    End If
+  End If
+  Err.Clear
+End Function
+
+Function ThisVersion()
+  ThisVersion = Trim(Replace(Replace(ReadText(here & "\VERSION"), vbCr, ""), vbLf, ""))
 End Function
 
 Function ReadText(p)

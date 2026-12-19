@@ -70,9 +70,6 @@ function fields(el) {
 }
 
 /* ---------- page switching */
-const TABS = { review: [["queue", "Review queue", "list"], ["final", "Final approval", "check"], ["just", "Justifications", "refresh"]],
-               uploads: [["uploads", "Uploaded files", "upload"], ["ucheck", "Upload check", "flag"], ["sendback", "Send back for correction", "left"]] };
-const GTITLE = { review: ["Review", "list"], uploads: ["SW Maps uploads", "upload"] };
 function base(pid) { return String(pid || "").split("/")[0]; }
 function crumbs(pid) {
   const b = base(pid), ol = $("[data-crumbs]"); if (!ol || !PG[b]) return;
@@ -88,13 +85,17 @@ function crumbs(pid) {
   if (b === "survey") h += '<li><a href="#rounds" data-go="rounds">Monitoring rounds</a></li>';
   ol.innerHTML = h + '<li><span aria-current="page" class="here">' + esc(label) + "</span></li>";
 }
+const GROUPS = P.groups || [], ALIAS = { lamp: "queue", survey: "rounds" };
+function groupOf(b) { b = ALIAS[b] || b; return GROUPS.find(g => g[3].some(t => t[0] === b)) || GROUPS.find(g => (g[0] === "home" && b === "dash") || (g[0] === "settings" && b === "settings")); }
 function tabs(pid) {
+  /* as in the card app: the menu group's pages are tabs at the top of the page */
   const b = base(pid), nav = $("[data-tabs]"); if (!nav || !PG[b]) return;
-  const g = PG[b][0], T = TABS[g];
-  if (!T || b === "lamp") { nav.hidden = true; nav.innerHTML = ""; return; }
-  const pill = { final: $$('[data-qtable] tr[data-stage="submitted"]').length, ucheck: $$("#p-ucheck [data-heldcard]").length };
+  const g = groupOf(b);
+  $$(".side nav a[data-grp]").forEach(a => { const on = !!g && a.dataset.grp === g[0]; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  if (!g || g[3].length < 2) { nav.hidden = true; nav.innerHTML = ""; return; }
+  const here = ALIAS[b] || b;
   nav.hidden = false;
-  nav.innerHTML = '<span class="gtitle">' + ic(GTITLE[g][1]) + "<b>" + GTITLE[g][0] + "</b></span><ul>" + T.map(t => '<li><a href="#' + t[0] + '" data-go="' + t[0] + '" class="' + (t[0] === b ? "on" : "") + '"' + (t[0] === b ? ' aria-current="page"' : "") + ">" + ic(t[2]) + "<span>" + t[1] + "</span>" + (pill[t[0]] ? '<span class="pill">' + pill[t[0]] + "</span>" : "") + "</a></li>").join("") + "</ul>";
+  nav.innerHTML = '<span class="gtitle">' + ic(g[2]) + "<b>" + esc(g[1]) + "</b></span><ul>" + g[3].map(t => '<li><a href="#' + t[0] + '" data-go="' + t[0] + '" class="' + (t[0] === here ? "on" : "") + '"' + (t[0] === here ? ' aria-current="page"' : "") + ">" + ic(t[2]) + "<span>" + esc(t[1]) + "</span>" + (t[3] ? '<span class="pill">' + t[3] + "</span>" : "") + "</a></li>").join("") + "</ul>";
 }
 function pjName(pid) {
   const n = $("[data-pjname]"); if (!n) return; const b = base(pid), sect = PG[b] ? PG[b][2] : "";
@@ -722,7 +723,6 @@ document.addEventListener("click", e => {
   if (t.closest("[data-bell]")) { const p = $("[data-bell-panel]"); p.hidden = !p.hidden; $("[data-bell]").setAttribute("aria-expanded", !p.hidden); } else if (!t.closest("[data-bell-panel]")) { const p = $("[data-bell-panel]"); if (p) p.hidden = true; }
   if (t.closest("[data-markread]")) { const l = $(".nplist"); if (l) l.hidden = true; const em = $("[data-npempty]"); if (em) em.hidden = false; t.closest("[data-markread]").hidden = true; const pill = $(".bell .pill"); if (pill) pill.remove(); }
   if (t.closest("[data-find]")) openPal();
-  if (t.closest("[data-side-pin]")) { document.body.classList.toggle("side-pinned"); if (SIDE) SIDE.classList.toggle("pinned"); }
   if (t.closest("[data-drawclose]") || t.closest("[data-scrim]")) closeDrawer();
   if (t.closest("[data-totop]")) window.scrollTo({ top: 0, behavior: RM() ? "auto" : "smooth" });
   if (t.closest("[data-qclear]")) clearQ();

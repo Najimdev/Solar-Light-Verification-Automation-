@@ -34,32 +34,40 @@ PAGES = {"dash": ["dash", "Dashboard", None], "queue": ["review", "Review queue"
          "arch": ["arch", "How the app works", "Setup"], "whatsnew": ["dash", "What's new", None]}
 
 
-def nav(counts, projects):
-    N = [dict(key="dash", go="dash", label="Dashboard", icon="home", section="Solar Light"),
-         dict(key="project", go="project", label="Project overview", icon="chart", si=1, section="Project monitoring"),
-         dict(key="rounds", go="rounds", label="Monitoring rounds", icon="refresh"),
-         dict(key="follow", go="follow", label="Follow-up visits", icon="calendar", n=counts.get("follow")),
-         dict(key="missues", go="missues", label="Monitoring issues", icon="flag", n=counts.get("missues")),
-         dict(key="reports", go="reports", label="Reports", icon="doc"),
-         dict(key="review", go="queue", label="Review", icon="list", section="Review", n=counts.get("review")),
-         dict(key="uploads", go="uploads", label="SW Maps uploads", icon="upload", n=counts.get("held")),
-         dict(key="alloc", go="alloc", label="Lamp allocation", icon="lamp", si=1, section="Field"),
-         dict(key="map", go="map", label="Lamp map", icon="map"),
-         dict(key="lprof", go="lprof", label="Lamp profiles", icon="lamp", si=1),
-         dict(key="packs", go="packs", label="Group packs & email", icon="mail", section="Reports and proof"),
-         dict(key="emails", go="emails", label="Emails", icon="mail", n=counts.get("emails")),
-         dict(key="vpack", go="vpack", label="Community proof packs", icon="download"),
-         dict(key="archive", go="archive", label="Proof archive", icon="archive"),
-         dict(key="audit", go="audit", label="Audit trail", icon="shield"),
-         dict(key="projects", go="projects", label="All projects", icon="layers", si=1, section="Projects")]
-    for p in projects:
-        if p["key"] != "solar":
-            N.append(dict(key="p-" + p["key"], go="p-" + p["key"], label=p["name"], icon="doc"))
-    N += [dict(key="addproj", go="addproj", label="Add project", icon="plus", si=1),
-          dict(key="template", go="template", label="Templates and fields", icon="upload"),
-          dict(key="settings", go="settings", label="Settings", icon="gear", section="Setup"),
-          dict(key="arch", go="arch", label="How the app works", icon="code")]
-    return N
+# The side menu, as in the prepaid card app: one icon per group in a slim rail that opens when the mouse is over
+# it; the group's pages show as tabs at the top of each page. Groups follow the work.
+GROUPS = [
+    dict(key="home", go="dash", label="Home", icon="home", section="Solar Light", tabs=[]),
+    dict(key="install", go="queue", label="Installation", icon="list", section="Installation report",
+         tabs=[("alloc", "Allocation", "lamp", None), ("uploads", "Upload exports", "upload", None), ("ucheck", "Upload check", "flag", "held"),
+               ("sendback", "Send back", "left", None), ("queue", "Review", "list", "review"), ("just", "Justifications", "refresh", None),
+               ("final", "Final approval", "check", None)]),
+    dict(key="lamps", go="map", label="Lamps", icon="map", tabs=[("map", "Lamp map", "map", None), ("lprof", "Lamp profiles", "lamp", None)]),
+    dict(key="monitor", go="rounds", label="Monitoring", icon="refresh", section="First-year monitoring",
+         tabs=[("project", "Overview", "chart", None), ("rounds", "Rounds and surveys", "refresh", None), ("follow", "Follow-up visits", "calendar", "follow"),
+               ("missues", "Repairs", "flag", "missues")]),
+    dict(key="proof", go="reports", label="Proof and reports", icon="shield", section="Proof and reports",
+         tabs=[("reports", "Reports", "doc", None), ("vpack", "Community proof packs", "download", None), ("packs", "Group packs", "mail", None),
+               ("emails", "Emails", "mail", "emails"), ("archive", "Proof archive", "archive", None), ("audit", "Audit trail", "shield", None)]),
+    dict(key="projects", go="projects", label="Projects", icon="layers", section="Setup",
+         tabs=[("projects", "All projects", "layers", None), ("addproj", "Add project", "plus", None), ("template", "Templates and fields", "upload", None)]),
+    dict(key="settings", go="settings", label="Settings", icon="gear", tabs=[]),
+    dict(key="help", go="whatsnew", label="Help", icon="info", tabs=[("whatsnew", "What's new", "info", None), ("arch", "How the app works", "doc", None)]),
+]
+SI = {"lamp", "layers", "plus", "eye", "play", "seal"}     # icons drawn by sicons.html, the rest by _icons.html
+
+
+def nav(counts, projects=None):
+    out = []
+    for g in GROUPS:
+        tabs = [dict(go=t[0], label=t[1], icon=t[2], si=t[2] in SI, n=counts.get(t[3]) if t[3] else None) for t in g["tabs"]]
+        out.append(dict(g, si=g["icon"] in SI, tabs=tabs, n=sum(t["n"] or 0 for t in tabs) or None))
+    return out
+
+
+def nav_js(counts):
+    """The same menu for the page script: [key, label, icon, [[page, label, icon, count]]]."""
+    return [[g["key"], g["label"], g["icon"], [[t["go"], t["label"], t["icon"], t["n"]] for t in g["tabs"]]] for g in nav(counts)]
 
 
 def greet(user):
@@ -278,7 +286,7 @@ def build(W, user):
                reports=reports, held=held, sendback=sb, sb_by_export=dict(sb_by_export), emails=emails, J=J, jgroups=jgroups, jemails=jemails,
                map_full=map_full, map_mini=map_mini, routes=routes, route_keys=route_keys, tpages=tpages, dbfiles=dbfiles, settings=st, checks=CHECKS,
                ocr_ok=ocr.available(), places_ok=W.places.ready, alloc_info=w["info"], problems=w["problems"], counts=counts, bell=bell,
-               navgroups=nav(counts, projects), today=date.today(), stage_label=dbm.STAGE_LABEL, appfields=mon_mod.APPFIELDS,
+               navgroups=nav(counts), groups_js=nav_js(counts), today=date.today(), stage_label=dbm.STAGE_LABEL, appfields=mon_mod.APPFIELDS,
                nopole=[L for L in cap if any(a["code"] == "photo_no_pole" and a["dec"] != "cleared" for a in L["alerts"])][:8])
     ctx["lamps_json"] = json.dumps(lj, default=str).replace("</", "<\\/")
     ctx["route_json"] = json.dumps({"keys": route_keys, "routes": routes}, default=str).replace("</", "<\\/")
