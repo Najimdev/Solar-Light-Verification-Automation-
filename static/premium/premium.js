@@ -107,6 +107,7 @@ function swap(pid) {
   $$(".pg").forEach(p => p.classList.remove("on")); void el.offsetWidth; el.classList.add("on");
   $$(".side nav a").forEach(a => { const on = a.dataset.group === PG[b][0] && b !== "whatsnew"; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   cur = b; crumbs(pid); tabs(pid); pjName(pid);
+  if (window.onSwap) window.onSwap(b);
   document.title = PG[b][1] + " · Premium Project";
   if (sec === "queue") queueMode(b === "final");
   countUp(el);
@@ -114,7 +115,6 @@ function swap(pid) {
   if (b === "rounds") applyRounds();
   if (b === "lamp") loadLamp(pid.split("/")[1]);
   if (b === "survey") loadSurvey(pid.split("/")[1]);
-  allScreens(b === "screens");
   tabbar();
 }
 function go(pid, push) {
@@ -652,15 +652,6 @@ function placeCoach() { const el = $(".spot"); if (!coachEl || coachEl.hidden) r
 function coachClick(e) { const t = e.target; if (t.closest("[data-coachnext]")) { if (ti >= TOUR.length - 1) { endTour(); toast("That's the tour."); } else tour(ti + 1); } else if (t.closest("[data-coachprev]")) { if (ti > 0) tour(ti - 1); } else if (t.closest("[data-coachtry]")) { const s = TOUR[ti]; if (s && s.act) s.act(); } else if (t.closest("[data-coachclose]")) endTour(); }
 function endTour() { if (coachEl) coachEl.hidden = true; $$(".spot").forEach(x => x.classList.remove("spot")); ti = -1; }
 window.addEventListener("resize", () => { if (coachEl && !coachEl.hidden) placeCoach(); });
-
-/* ---------- all screens at once */
-function allScreens(on) {
-  document.body.classList.toggle("allscr", on);
-  if (!on) return;
-  const nav = $("[data-screenjump]");
-  if (nav && !nav.children.length) $$(".pg").forEach(s => { if (s.id === "p-screens") return; const a = document.createElement("a"); a.href = "#"; a.dataset.jump = s.id.slice(2); a.textContent = s.dataset.title || s.id.slice(2); nav.appendChild(a); });
-  loadLamp(); loadSurvey(); $$(".pg").forEach(s => countUp(s));
-}
 
 /* ---------- one click handler for everything */
 document.addEventListener("click", e => {

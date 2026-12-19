@@ -31,7 +31,7 @@ PAGES = {"dash": ["dash", "Dashboard", None], "queue": ["review", "Review queue"
          "follow": ["follow", "Follow-up visits", "Project monitoring"], "missues": ["missues", "Monitoring issues", "Project monitoring"],
          "reports": ["reports", "Reports", "Project monitoring"], "projects": ["projects", "All projects", "Projects"],
          "addproj": ["addproj", "Add project", "Projects"], "template": ["template", "Templates and fields", "Projects"],
-         "screens": ["screens", "All screens", "Setup"], "arch": ["arch", "How the app works", "Setup"], "whatsnew": ["dash", "What's new", None]}
+         "arch": ["arch", "How the app works", "Setup"], "whatsnew": ["dash", "What's new", None]}
 
 
 def nav(counts, projects):
@@ -58,7 +58,6 @@ def nav(counts, projects):
     N += [dict(key="addproj", go="addproj", label="Add project", icon="plus", si=1),
           dict(key="template", go="template", label="Templates and fields", icon="upload"),
           dict(key="settings", go="settings", label="Settings", icon="gear", section="Setup"),
-          dict(key="screens", go="screens", label="All screens", icon="layers", si=1),
           dict(key="arch", go="arch", label="How the app works", icon="code")]
     return N
 

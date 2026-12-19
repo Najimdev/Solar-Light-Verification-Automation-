@@ -19,7 +19,7 @@ drafts. Nothing is ever sent by the app.
 
 1. Install **Python 3.10+** (tick "Add Python to PATH" on Windows).
 2. Optional but wanted: install **Tesseract OCR** (<https://github.com/UB-Mannheim/tesseract/wiki>) so the lamp number is read from the photos.
-3. Double-click `start.bat`. The first run installs the packages (two are new in this version: reportlab for the PDFs and pyzipper for the locked archive).
+3. Double-click `start.bat` once. It puts a **Premium Project** icon on the desktop and in the Start menu, which opens the app from then on with no black window. The first run installs the packages (two are new in this version: reportlab for the PDFs and pyzipper for the locked archive).
 4. **Settings → Place list**: download the list of Nigerian places once for the community check.
 
 To try it with made-up data first, double-click `start_demo.bat`: it runs a separate sample copy on

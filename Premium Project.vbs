@@ -1,0 +1,104 @@
+' Premium Project: starts the app with no black window and opens it in the browser.
+'
+' Double-click this file once: it puts a "Premium Project" icon on the desktop and in the Start menu, and from then
+' on that icon is all you need. When the app is already running, the icon just opens it in the browser.
+' The first start on a laptop (installing the Python packages) shows the window, so the progress is visible.
+' What start.bat shows is kept in %LOCALAPPDATA%\SolarLampVerification\logs\start.log.
+' To see everything it does, use "Premium Project (troubleshoot)" in the Start menu: start.bat in a window.
+Option Explicit
+Dim sh, fso, here, root, logs, q, port, i, onlyShortcuts
+
+Set sh = CreateObject("WScript.Shell")
+Set fso = CreateObject("Scripting.FileSystemObject")
+q = Chr(34)
+here = fso.GetParentFolderName(WScript.ScriptFullName)
+root = sh.ExpandEnvironmentStrings("%LOCALAPPDATA%") & "\SolarLampVerification"
+logs = root & "\logs"
+port = sh.ExpandEnvironmentStrings("%SOLAR_PORT%")
+If port = "%SOLAR_PORT%" Or port = "" Then port = "5057"
+
+onlyShortcuts = False
+For i = 0 To WScript.Arguments.Count - 1
+  If LCase(WScript.Arguments(i)) = "/shortcuts" Then onlyShortcuts = True
+Next
+
+On Error Resume Next
+MakeShortcuts
+On Error GoTo 0
+If onlyShortcuts Then WScript.Quit 0
+
+' Already running on this laptop: open it in the browser, nothing else
+If Running() Then
+  sh.Run "http://127.0.0.1:" & port & "/"
+  WScript.Quit 0
+End If
+
+If Not fso.FolderExists(root) Then fso.CreateFolder root
+If Not fso.FolderExists(logs) Then fso.CreateFolder logs
+
+If Ready() Then
+  ' everything is installed: start without a window (the app opens the browser itself)
+  sh.Run "cmd /c " & q & q & here & "\start.bat" & q & " --quiet > " & q & logs & "\start.log" & q & " 2>&1" & q, 0, False
+Else
+  ' first start on this laptop, or new packages to install: show the window so the progress is visible
+  sh.Run q & here & "\start.bat" & q, 1, False
+End If
+WScript.Quit 0
+
+
+Function Running()
+  Dim http
+  Running = False
+  On Error Resume Next
+  Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
+  http.SetTimeouts 1500, 1500, 1500, 3000
+  http.Open "GET", "http://127.0.0.1:" & port & "/health", False
+  http.Send
+  If Err.Number = 0 Then
+    If http.Status = 200 Then Running = True
+  End If
+  Err.Clear
+End Function
+
+Function ReadText(p)
+  ReadText = ""
+  On Error Resume Next
+  If fso.FileExists(p) Then
+    If fso.GetFile(p).Size > 0 Then ReadText = fso.OpenTextFile(p, 1).ReadAll
+  End If
+  Err.Clear
+End Function
+
+Function Ready()
+  Dim inst
+  Ready = False
+  If Not fso.FileExists(root & "\venv\Scripts\python.exe") Then Exit Function
+  inst = ReadText(root & "\venv\installed.txt")
+  If inst <> "" And inst = ReadText(here & "\requirements.txt") Then Ready = True
+End Function
+
+Sub MakeShortcuts()
+  Dim icon, wsExe
+  icon = here & "\static\brand\app.ico"
+  wsExe = sh.ExpandEnvironmentStrings("%SystemRoot%") & "\System32\wscript.exe"
+  Shortcut sh.SpecialFolders("Desktop") & "\Premium Project.lnk", wsExe, q & WScript.ScriptFullName & q, icon, _
+           "Start Premium Project and open it in the browser"
+  Shortcut sh.SpecialFolders("Programs") & "\Premium Project.lnk", wsExe, q & WScript.ScriptFullName & q, icon, _
+           "Start Premium Project and open it in the browser"
+  Shortcut sh.SpecialFolders("Programs") & "\Premium Project (troubleshoot).lnk", here & "\start.bat", "", icon, _
+           "Start Premium Project in a window that shows everything it does"
+End Sub
+
+Sub Shortcut(path, target, args, icon, desc)
+  Dim s
+  Set s = sh.CreateShortcut(path)
+  If fso.FileExists(path) Then
+    If LCase(s.TargetPath) = LCase(target) And s.Arguments = args And LCase(s.IconLocation) = LCase(icon & ",0") Then Exit Sub
+  End If
+  s.TargetPath = target
+  s.Arguments = args
+  s.WorkingDirectory = here
+  s.IconLocation = icon & ",0"
+  s.Description = desc
+  s.Save
+End Sub

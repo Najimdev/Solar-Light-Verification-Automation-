@@ -10,12 +10,19 @@ button you pressed.
 ## Starting
 
 - [ ] `start.bat` opens the app in the browser at `http://127.0.0.1:5057/` (first run installs the packages, including the two new ones: reportlab and pyzipper)
+- [ ] After `start.bat` has run once (or after double-clicking `Premium Project.vbs`), a **Premium Project** icon is on the desktop and in the Start menu; it opens the app with no black window, or just opens the browser when the app is already running
 - [ ] `start_demo.bat` opens a separate sample copy at `http://127.0.0.1:5058/` and writes the sample files into `demo_files`
 - [ ] The app is called **Premium Project**, and **Solar Light** opens first
-- [ ] Menu on the left on a laptop; on a phone the menu opens from the button at the top, and the tab bar sits at the bottom
+- [ ] Menu on the left follows the work: Home, Installation (steps 1 to 7), Lamps, Monitoring (steps 1 to 4), Proof and reports, then Projects, Settings and Help
+- [ ] The menu folds to a slim bar of icons with the button at its top (each laptop remembers); pointing at an icon shows that section's pages
+- [ ] Only the section you are in stays open, so the menu never needs scrolling
+- [ ] Each page shows a step bar for its section, with the step you are on
+- [ ] Cards, buttons, filters and tables line up on one grid; nothing on a page scrolls inside a box (only the page itself scrolls)
+- [ ] On a lamp page, Submit and open next sits in a bar at the bottom of the screen
+- [ ] On a phone the menu slides in from the button at the top, tables show each row as a small card, and the tab bar at the bottom has Home, Install, Monitor, Lamps and Menu
 - [ ] Ctrl+K (or the search box) finds a page or a lamp by number, community or field assistant
 - [ ] "What's new" tour walks through the 8 new features (zoomable number cut-out, side-by-side photos, photo timeline, pins for lamps not captured, route replay, lamps per day, a switch for every check with the no-pole check, sealed proof archive)
-- [ ] "All screens" shows every page one under the other, with a jump list
+- [ ] There is no "All screens" tab any more
 - [ ] "How the app works" shows the architecture picture
 
 ## Solar Light: dashboard
