@@ -1,0 +1,287 @@
+"""What one page load shows: every screen's numbers and lists, for all projects."""
+import json
+from collections import Counter, defaultdict
+from datetime import date, datetime
+
+from solar import ocr
+
+from . import db as dbm
+from . import mapsvg
+from . import monitor as mon_mod
+from .work import CHECKS, fmt_day
+
+FEATS = [dict(id="F1", name="Zoomable number cut-out", what="See the exact part of the photo the reader used, zoom in, and read it again.", go="lamp"),
+         dict(id="F2", name="Side-by-side photos", what="Put this lamp's photos next to the nearest lamp's, to spot a reused photo by eye.", go="lamp"),
+         dict(id="F3", name="Photo timeline", what="When each photo was taken, saved and changed, in the tamper check.", go="lamp"),
+         dict(id="F4", name="Pins for lamps not captured yet", what="Faint pins at the community for allocated lamps with no capture.", go="map"),
+         dict(id="F5", name="Route replay", what="Play a field assistant's day pin by pin, to see impossible jumps.", go="map"),
+         dict(id="F6", name="Lamps per day", what="A small chart of captures per day on the dashboard.", go="dash"),
+         dict(id="F7", name="A switch for every check, and a no-pole check", what="Turn any check on or off in Settings; flags a photo with no pole in it (R17 and R24).", go="settings"),
+         dict(id="F8", name="Sealed proof archive", what="Each approved lamp sealed with its photos and history, with an integrity check (R29).", go="archive")]
+
+PAGES = {"dash": ["dash", "Dashboard", None], "queue": ["review", "Review queue", "Review"], "final": ["review", "Final approval", "Review"],
+         "just": ["review", "Justifications", "Review"], "lamp": ["review", "Lamp", "Review"],
+         "uploads": ["uploads", "Uploaded files", "SW Maps uploads"], "ucheck": ["uploads", "Upload check", "SW Maps uploads"],
+         "sendback": ["uploads", "Send back for correction", "SW Maps uploads"], "alloc": ["alloc", "Lamp allocation", "Field"],
+         "map": ["map", "Lamp map", "Field"], "lprof": ["lprof", "Lamp profile", "Field"], "packs": ["packs", "Group packs & email", "Reports and proof"],
+         "emails": ["emails", "Emails", "Reports and proof"], "vpack": ["vpack", "Community proof packs", "Reports and proof"],
+         "archive": ["archive", "Proof archive", "Reports and proof"], "audit": ["audit", "Audit trail", "Reports and proof"],
+         "settings": ["settings", "Settings", "Setup"], "project": ["project", "Project overview", "Project monitoring"],
+         "rounds": ["rounds", "Monitoring rounds", "Project monitoring"], "survey": ["rounds", "Monitoring survey", "Project monitoring"],
+         "follow": ["follow", "Follow-up visits", "Project monitoring"], "missues": ["missues", "Monitoring issues", "Project monitoring"],
+         "reports": ["reports", "Reports", "Project monitoring"], "projects": ["projects", "All projects", "Projects"],
+         "addproj": ["addproj", "Add project", "Projects"], "template": ["template", "Templates and fields", "Projects"],
+         "screens": ["screens", "All screens", "Setup"], "arch": ["arch", "How the app works", "Setup"], "whatsnew": ["dash", "What's new", None]}
+
+
+def nav(counts, projects):
+    N = [dict(key="dash", go="dash", label="Dashboard", icon="home", section="Solar Light"),
+         dict(key="project", go="project", label="Project overview", icon="chart", si=1, section="Project monitoring"),
+         dict(key="rounds", go="rounds", label="Monitoring rounds", icon="refresh"),
+         dict(key="follow", go="follow", label="Follow-up visits", icon="calendar", n=counts.get("follow")),
+         dict(key="missues", go="missues", label="Monitoring issues", icon="flag", n=counts.get("missues")),
+         dict(key="reports", go="reports", label="Reports", icon="doc"),
+         dict(key="review", go="queue", label="Review", icon="list", section="Review", n=counts.get("review")),
+         dict(key="uploads", go="uploads", label="SW Maps uploads", icon="upload", n=counts.get("held")),
+         dict(key="alloc", go="alloc", label="Lamp allocation", icon="lamp", si=1, section="Field"),
+         dict(key="map", go="map", label="Lamp map", icon="map"),
+         dict(key="lprof", go="lprof", label="Lamp profiles", icon="lamp", si=1),
+         dict(key="packs", go="packs", label="Group packs & email", icon="mail", section="Reports and proof"),
+         dict(key="emails", go="emails", label="Emails", icon="mail", n=counts.get("emails")),
+         dict(key="vpack", go="vpack", label="Community proof packs", icon="download"),
+         dict(key="archive", go="archive", label="Proof archive", icon="archive"),
+         dict(key="audit", go="audit", label="Audit trail", icon="shield"),
+         dict(key="projects", go="projects", label="All projects", icon="layers", si=1, section="Projects")]
+    for p in projects:
+        if p["key"] != "solar":
+            N.append(dict(key="p-" + p["key"], go="p-" + p["key"], label=p["name"], icon="doc"))
+    N += [dict(key="addproj", go="addproj", label="Add project", icon="plus", si=1),
+          dict(key="template", go="template", label="Templates and fields", icon="upload"),
+          dict(key="settings", go="settings", label="Settings", icon="gear", section="Setup"),
+          dict(key="screens", go="screens", label="All screens", icon="layers", si=1),
+          dict(key="arch", go="arch", label="How the app works", icon="code")]
+    return N
+
+
+def greet(user):
+    h = datetime.now().hour
+    return ("Good morning" if h < 12 else "Good afternoon" if h < 17 else "Good evening") + (f", {user}" if user else "")
+
+
+def build(W, user):
+    D = W.D
+    projects = D.projects()
+    pdata = {}
+    allq = []
+    for p in projects:
+        items, exp_alerts = W.items(p["key"])
+        w = W.workspace(p["key"])
+        rel = [L for L in items if L["released"]]
+        for L in rel:
+            L["pname"] = p["name"]
+            L["pitem"] = p["item"]
+        pdata[p["key"]] = {"p": p, "items": items, "rel": rel, "exp_alerts": exp_alerts, "w": w}
+        allq += rel
+    S = pdata["solar"]
+    items, rel, w = S["items"], S["rel"], S["w"]
+    comms_alloc = w["comms"]
+    pending = W.pending("solar", rel, comms_alloc)
+    mon = W.monitoring("solar", items, comms_alloc)
+    cap = rel
+    alloc_total = sum(c.lamps for c in comms_alloc) or len(cap)
+    kp = dict(alloc=alloc_total, cap=len(cap), flag=sum(L["st"] == "flag" for L in cap), check=sum(L["st"] == "check" for L in cap),
+              ok=sum(L["st"] == "ok" for L in cap))
+    kp["lamps"] = len({(L["proj"], L["n"]) for L in cap if L["n"] is not None})   # a lamp captured twice counts once
+    kp["cov"] = round(100 * kp["lamps"] / kp["alloc"]) if kp["alloc"] else 0
+    kp["rv"] = sum(L["stage"] != "none" for L in cap)
+    kp["ap"] = sum(L["stage"] == "approved" for L in cap)
+    kp["sub"] = sum(L["stage"] == "submitted" for L in cap)
+    kp["ret"] = sum(L["stage"] == "returned" for L in cap)
+    kp["hi"] = sum(L["risk"] >= 60 for L in cap)
+    kp["md"] = sum(30 <= L["risk"] < 60 for L in cap)
+    kp["lo"] = sum(L["risk"] < 30 for L in cap)
+    qrows = sorted(allq, key=lambda L: (-(L["stage"] == "submitted"), -L["risk"]))
+    flagged = sorted([L for L in cap if L["st"] == "flag"], key=lambda L: -L["risk"])
+    # communities and groups
+    alloc_by = {c.name: c for c in comms_alloc}
+    comm_names = sorted({L["comm"] for L in cap} | set(alloc_by))
+    comms = []
+    for cn in comm_names:
+        ls = [L for L in cap if L["comm"] == cn]
+        a = alloc_by.get(cn)
+        times = sorted(L["dt"] for L in ls if L["dt"])
+        tif = ""
+        if len(times) >= 2:
+            m = int((datetime.fromisoformat(times[-1]) - datetime.fromisoformat(times[0])).total_seconds() // 60)
+            tif = f"{m // 60} h {m % 60:02d} min"
+        comms.append(dict(comm=cn, group=(a.group if a else "") or (ls[0]["group"] if ls else ""), fa=", ".join(sorted({L["fa"] for L in ls})) or "—",
+                          alloc=(a.lamps if a else 0) or len(ls), cap=len(ls), flag=sum(L["st"] == "flag" for L in ls),
+                          check=sum(L["st"] == "check" for L in ls), ok=sum(L["st"] == "ok" for L in ls),
+                          first=times[0][11:16] if times else "", last=times[-1][11:16] if times else "",
+                          date=fmt_day(datetime.fromisoformat(times[0]).date()) if times else "", tif=tif, state=(a.state if a else "") or "",
+                          lga=(a.lba or a.area) if a else "", pend=[P for P in pending if P["comm"] == cn]))
+    groups = []
+    for g in sorted({c["group"] for c in comms if c["group"]}):
+        ls = [L for L in cap if L["group"] == g]
+        al = sum(c["alloc"] for c in comms if c["group"] == g)
+        groups.append(dict(group=g, alloc=al or len(ls), cap=len(ls), ap=sum(L["stage"] == "approved" for L in ls), rv=sum(L["stage"] != "none" for L in ls),
+                           flag=sum(L["st"] == "flag" for L in ls), check=sum(L["st"] == "check" for L in ls), ok=sum(L["st"] == "ok" for L in ls)))
+    ic = Counter(L["issue"][1] for L in cap if L["issue"])
+    sevof = {L["issue"][1]: L["issue"][0] for L in cap if L["issue"]}
+    issues = [(k, n, sevof[k]) for k, n in ic.most_common(8)]
+    funnel = [("Allocated", kp["alloc"], "alloc"), ("Captured in SW Maps", kp["lamps"], "queue"), ("Reviewed", kp["rv"], "queue"),
+              ("Validated", kp["sub"] + kp["ap"], "final"), ("Final approved", kp["ap"], "archive")]
+    prio = flagged[:6]
+    dc = Counter(L["day"] for L in cap if L["day"])
+    fc = Counter(L["day"] for L in cap if L["day"] and L["st"] == "flag")
+    days = [(fmt_day(date.fromisoformat(d)), n, fc.get(d, 0)) for d, n in sorted(dc.items())][-14:]
+    # exports
+    exports, aside = [], []
+    up_rows = {u["id"]: u for u in W.uploads("solar", active=False)}
+    for e in w["exports"]:
+        uid = w["ex_up"].get(e.id)
+        u = up_rows.get(uid, {})
+        ls = [L for L in items if L["upload"] == uid and L["export"] == e.label]
+        exports.append(dict(file=e.label, where=" › ".join(e.chain) if e.chain else e.label, score=round(e.score * 100), ok=e.accepted, reason=e.reason,
+                            n=len(e.rows), ph=len(e.photos), flag=sum(L["st"] == "flag" for L in ls), sha=e.sha256, upload=uid,
+                            fa=", ".join(sorted({L["fa"] for L in ls})) or "—", comm=", ".join(sorted({L["comm"] for L in ls})) or "—",
+                            released=bool(u.get("released"))))
+    for u in W.uploads("solar", active=False):
+        if not u["active"]:
+            aside.append(u)
+    # seals
+    seals = D.seals()
+    by_cap = {L["id"]: L for L in allq}
+    sealed = [dict(by_cap[c], seal=s) for c, s in seals.items() if c in by_cap]
+    to_seal = [L for L in allq if L["stage"] == "approved" and L["id"] not in seals]
+    ok_chain, bad = W.S.audit_check()
+    audit = W.S.audit_rows(300)
+    # send back, emails, justifications
+    sb = D.sendback()
+    sb_by_export = defaultdict(list)
+    for r in sb:
+        sb_by_export[r["export"]].append(r)
+    emails = D.emails()
+    justs = D.justs()
+    J = defaultdict(list)
+    today = date.today()
+    for L in cap:
+        j = justs.get(L["id"])
+        if j:
+            j = dict(j)
+            j["days"] = (today - (dbm.parse_day(j["asked"]) or today)).days if j.get("asked") else 0
+            j["L"] = L
+            J[j["state"]].append(j)
+        elif L["st"] == "flag" and L["stage"] in ("none", "returned"):
+            J["toemail"].append({"L": L, "state": "toemail", "kind": "Justification required", "what": L["issue"][2] if L["issue"] else ""})
+    jgroups = []
+    for g in groups:
+        def cnt(state):
+            xs = [j for j in J[state] if j["L"]["group"] == g["group"]]
+            return len(xs), max([j.get("days", 0) for j in xs] or [0])
+        done = [j for j in J["approved"] if j["L"]["group"] == g["group"] and j.get("answered") and j.get("asked")]
+        turn = [((dbm.parse_day(j["answered"]) or today) - (dbm.parse_day(j["asked"]) or today)).days for j in done]
+        jgroups.append(dict(group=g["group"], toemail=cnt("toemail"), waiting=cnt("waiting"), responded=cnt("responded"),
+                            approved=cnt("approved")[0], recapture=cnt("recapture"), recaptured=cnt("recaptured")[0],
+                            turn=(f"{sum(turn) / len(turn):.1f} d" if turn else "—")))
+    jemails = []
+    for e in emails:
+        if e["kind"] != "Justification":
+            continue
+        caps = [j for st in J for j in J[st] if j.get("email") == e["id"]]
+        waiting = [j for j in caps if j["state"] == "waiting"]
+        jemails.append(dict(e=e, n=len(caps), responded=sum(1 for j in caps if j["state"] in ("responded", "approved", "recaptured")),
+                            waiting=len(waiting), days=max([j["days"] for j in waiting] or [0]),
+                            reminders=max([j.get("reminders") or 0 for j in caps] or [0]),
+                            last=max([j.get("last_reminder") or "" for j in caps] or [""]), group=caps[0]["L"]["group"] if caps else ""))
+    # upload check
+    held = W.held("solar", items, S["exp_alerts"], w)
+    # maps
+    map_full, routes = mapsvg.full(cap, pending)
+    map_mini = mapsvg.mini(cap)
+    route_keys = sorted(routes, key=lambda k: -len(routes[k]))
+    # projects page numbers
+    plist = []
+    for p in projects:
+        d = pdata[p["key"]]
+        tp = D.templates(p["key"])
+        plist.append(dict(p=p, items=len(d["rel"]), flagged=sum(L["st"] == "flag" for L in d["rel"]),
+                          held=sum(1 for L in d["items"] if not L["released"]), templates=len(tp) + (1 if p["key"] == "solar" else 0),
+                          files=len(D.q("select id from dbfiles where project=?", p["key"])) + (1 if d["w"]["info"] else 0),
+                          comms=len({L["comm"] for L in d["rel"]}), groups=len({L["group"] for L in d["rel"]}),
+                          approved=sum(L["stage"] == "approved" for L in d["rel"])))
+    # templates and fields
+    tpages = []
+    for p in projects:
+        for purpose in ("installation", "monitoring"):
+            for t in W.templates(p["key"], purpose):
+                fm = D.fieldmap(p["key"], t.name)
+                rows = []
+                for f in t.fields:
+                    guess = mon_mod.app_field_of(f.name, f.data_type)
+                    if purpose == "installation" and f.role:
+                        guess = {"lamp_number": "Item number", "community": "Community", "farmer_group": "Farmer group", "captured_by": "Field assistant",
+                                 "trainer_id": "Note only", "condition": "Item state", "comment": "Farmer feedback"}.get(f.role, guess)
+                    rows.append((f.name, f.data_type, ", ".join(f.choices[:3]), fm.get(f.name) or guess))
+                tpages.append(dict(key=f"{p['key']}-{purpose}-{len(tpages)}", project=p["key"], pname=p["name"], name=t.name, version=t.version,
+                                   purpose=purpose, file=t.source, fields=rows))
+    dbfiles = []
+    for r in D.q("select d.*, u.name, u.at, u.sha256 from dbfiles d join uploads u on u.id=d.upload order by d.id"):
+        dbfiles.append(r)
+    st = W.settings("solar")
+    counts = dict(review=sum(1 for L in allq if L["stage"] in ("none", "returned", "submitted")) or None,
+                  held=len(held) or None, follow=sum(f["due"] for f in mon["fus"]) or None,
+                  missues=sum(1 for i in mon["issues"] if i["stage"] != "Closed") or None,
+                  emails=sum(1 for e in emails if e["status"] == "Draft") or None)
+    bell = []
+    if kp["sub"]:
+        bell.append(("final", "check", f"<b>{kp['sub']} lamps</b> waiting for your final approval"))
+    for h in held[:2]:
+        bell.append(("ucheck", "flag", f"<b>{h['label']}</b> held: {h['red']} to fix"))
+    if J["responded"]:
+        bell.append(("just", "refresh", f"<b>{len(J['responded'])} justifications</b> answered, to decide"))
+    if flagged:
+        L = flagged[0]
+        bell.append((f"lamp/{L['id']}", "alert", f"<b>Lamp {L['num']}</b> {L['issue'][1].lower()}"))
+    if to_seal:
+        bell.append(("archive", "archive", f"<b>{len(to_seal)} approved lamps</b> ready to seal"))
+    lj = []
+    for p in projects:
+        for L in pdata[p["key"]]["rel"]:
+            lj.append({k: L.get(k) for k in ("id", "num", "comm", "group", "fa", "st", "time", "date", "acc", "risk", "issue", "stage", "farmer",
+                                             "lat", "lon", "proj", "dt", "inst_day", "inst_assumed", "household", "far_m")})
+            lj[-1]["m"] = L.get("m")
+            lj[-1]["visits"] = L.get("visits")
+            lj[-1]["photos"] = [s for s, ph_ in L["photos"].items() if ph_["present"]]
+            lj[-1]["pname"] = p["name"]
+    for p in projects:
+        if p["key"] != "solar":                 # Solar Light's own page is the dashboard
+            PAGES["p-" + p["key"]] = ["p-" + p["key"], p["name"], "Projects"]
+    reports = []
+    for r in mon["rounds"]:
+        if r["key"] == "inst":
+            state = "Ready" if kp["ap"] else ("Draft" if kp["cap"] else "Planned")
+            reports.append(dict(key="inst", name="Installation report", what=f"{kp['cap']} lamps: numbers, pins, photos, checks, approvals",
+                                state=state, n=f"{kp['ap']} of {kp['cap']} approved", when=r["when"]))
+        else:
+            c = mon["counts"].get(r["key"], {})
+            state = {"done": "Ready", "live": "Draft", "planned": "Planned"}[r["status"]]
+            if state == "Draft" and not c.get("seen"):
+                state = "Planned" if r["status"] == "planned" else "Draft"
+            reports.append(dict(key=r["key"], name=f"Round {r['key'][1:]} report: {r['short']}", what=f"{c.get('seen', 0)} visits: state, light hours, use, photo checks, repairs",
+                                state=state, n=f"{c.get('seen', 0)} of {mon['counts']['installed']}", when=r["when"]))
+    last = mon["rounds"][-1]
+    reports.append(dict(key="year", name="Year-one summary", what="Installation and every round: counts, state over time, use, repairs, lamps lost",
+                        state="Ready" if last["status"] == "done" else "Planned", n="", when="After the last round"))
+    ctx = dict(user=user, greet=greet(user), projects=projects, plist=plist, pdata=pdata, kp=kp, qrows=qrows, flagged=flagged, comms=comms, groups=groups,
+               issues=issues, funnel=funnel, prio=prio, days=days, pending=pending, exports=exports, aside=aside, sealed=sealed, to_seal=to_seal,
+               audit=audit, audit_ok=ok_chain, audit_bad=bad, feats=FEATS, mon=mon, states=mon_mod.STATES, slabel=mon_mod.SLABEL, uses_all=mon_mod.USES,
+               reports=reports, held=held, sendback=sb, sb_by_export=dict(sb_by_export), emails=emails, J=J, jgroups=jgroups, jemails=jemails,
+               map_full=map_full, map_mini=map_mini, routes=routes, route_keys=route_keys, tpages=tpages, dbfiles=dbfiles, settings=st, checks=CHECKS,
+               ocr_ok=ocr.available(), places_ok=W.places.ready, alloc_info=w["info"], problems=w["problems"], counts=counts, bell=bell,
+               navgroups=nav(counts, projects), today=date.today(), stage_label=dbm.STAGE_LABEL, appfields=mon_mod.APPFIELDS,
+               nopole=[L for L in cap if any(a["code"] == "photo_no_pole" and a["dec"] != "cleared" for a in L["alerts"])][:8])
+    ctx["lamps_json"] = json.dumps(lj, default=str).replace("</", "<\\/")
+    ctx["route_json"] = json.dumps({"keys": route_keys, "routes": routes}, default=str).replace("</", "<\\/")
+    ctx["pages"] = PAGES
+    return ctx

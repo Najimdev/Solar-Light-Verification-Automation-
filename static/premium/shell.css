@@ -1,0 +1,425 @@
+/* =====================================================================================================
+   App shell (Nov 2026): hover side rail, fixed top bar, full-width adaptive pages, motion and notifications.
+   Loaded after style.css, so these rules win where both set the same thing.
+   ===================================================================================================== */
+:root{
+  --rail:68px;--side-w:264px;--topbar-h:56px;
+  --gutter:clamp(14px,2vw,32px);--gap:clamp(12px,1.3vw,18px);--card-pad:clamp(14px,1.4vw,22px);
+  --ease:cubic-bezier(.2,.75,.25,1);--fast:.15s;--med:.24s;
+  --line-strong:#DCCFE0;--ring:0 0 0 3px rgba(242,139,45,.35)
+}
+html{scroll-padding-top:calc(var(--topbar-h) + 14px);scrollbar-gutter:stable}
+body.app{display:block;min-height:100vh}
+:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.skiplink{position:fixed;left:12px;top:-60px;z-index:5000;background:var(--plum);color:#fff;padding:8px 14px;border-radius:8px;transition:top var(--fast)}
+.skiplink:focus{top:10px}
+
+/* ---------- side panel: a slim rail that opens over the page on hover, or stays open when pinned ---------- */
+.side{position:fixed;left:0;top:0;bottom:0;height:auto;min-height:0;width:var(--rail);z-index:60;overflow:hidden;
+  align-self:auto;display:block;transition:width var(--med) var(--ease),box-shadow var(--med) var(--ease),transform var(--med) var(--ease)}
+.side .side-inner{position:static;width:var(--side-w);height:100%;display:flex;flex-direction:column}
+.side.open,.side.pinned{width:var(--side-w)}
+.side.open:not(.pinned){box-shadow:12px 0 40px rgba(40,8,30,.28)}
+.side .lbl{opacity:0;transition:opacity var(--fast) ease}
+.side.open .lbl,.side.pinned .lbl,.side.drawer .lbl{opacity:1;transition-delay:.06s}
+.side:not(.open):not(.pinned):not(.drawer) .lbl{pointer-events:none}
+.brandrow{display:flex;align-items:center;gap:6px;border-bottom:1px solid rgba(255,255,255,.08);min-height:72px}
+.brandrow .brand{flex:1;min-width:0;padding:12px;gap:12px;border-bottom:0}
+.brand .logo{width:44px;height:44px}
+.brand .brandtext{white-space:nowrap}
+.side .sidepin,.side .sideclose{color:#F1DCEA;background:transparent;border-color:rgba(255,255,255,.22);margin-right:12px;flex:none;width:30px;height:30px}
+.side .sidepin:hover,.side .sideclose:hover{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.4)}
+.side .sidepin{opacity:0;transition:opacity var(--fast),background var(--fast)}
+.side.open .sidepin,.side.pinned .sidepin{opacity:1}
+.side.pinned .sidepin{background:rgba(255,255,255,.18);color:#fff}
+.side.pinned .sidepin .ic{transform:rotate(45deg)}
+.side .sidepin .ic{transition:transform var(--med) var(--ease)}
+.side .sideclose{display:none}
+.side nav{flex:1;overflow-y:auto;overflow-x:hidden;padding:8px 10px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.25) transparent}
+.side nav a{position:relative;gap:14px;padding:9px 14px;margin-bottom:2px;white-space:nowrap;transition:background var(--fast),color var(--fast)}
+.side nav a .ic{width:20px;height:20px;flex:none}
+.side nav a.on{box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.side nav a .pill{margin-left:auto;transition:transform var(--fast)}
+.side:not(.open):not(.pinned):not(.drawer) nav a .pill{position:absolute;left:30px;top:2px;font-size:10px;line-height:15px;padding:0 5px;min-width:16px}
+.side:not(.open):not(.pinned):not(.drawer) nav a .dot-on{position:absolute;left:36px;top:6px}
+.navhead{white-space:nowrap;min-height:30px}
+.syncbox{padding:8px 16px;gap:10px;min-height:48px;flex-wrap:nowrap}
+.side button.syncbtn{padding:6px 9px}
+.side button.syncbtn .lbl{display:inline-block;max-width:90px;overflow:hidden;transition:max-width var(--med) var(--ease),opacity var(--fast)}
+.side:not(.open):not(.pinned):not(.drawer) button.syncbtn .lbl{max-width:0}
+.side:not(.open):not(.pinned):not(.drawer) .syncbtn{gap:0}
+.side:not(.open):not(.pinned):not(.drawer) .syncbox.bad .syncbtn,.side:not(.open):not(.pinned):not(.drawer) .syncbox.busy .syncbtn{border-color:#F2B86B}
+.syncline{white-space:normal;flex:1}
+.online ul{transition:max-height var(--med) var(--ease),opacity var(--fast)}
+.side:not(.open):not(.pinned):not(.drawer) .online ul{max-height:0}
+.me{padding:12px 14px 12px 17px;gap:12px;white-space:nowrap}
+.me form{margin:0}
+/* the page sits beside the rail (or beside the pinned panel) and uses the whole width */
+.shell{margin-left:var(--rail);min-width:0;transition:margin-left var(--med) var(--ease)}
+body.side-pinned .shell{margin-left:var(--side-w)}
+.main{max-width:none;padding:18px var(--gutter) 56px;min-width:0}
+.main:focus{outline:none}
+
+/* ---------- top bar: stays put while only the page scrolls under it ---------- */
+.topbar{position:sticky;top:0;z-index:50;height:var(--topbar-h);display:flex;align-items:center;gap:12px;padding:0 var(--gutter);
+  background:rgba(247,245,248,.86);backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid transparent;transition:border-color var(--med),box-shadow var(--med)}
+body.scrolled .topbar{border-bottom-color:var(--line);box-shadow:0 6px 18px -14px rgba(59,11,45,.45)}
+.menubtn{display:none}
+.crumbs{flex:1;min-width:0}
+.crumbs ol{list-style:none;margin:0;padding:0;display:flex;align-items:center;gap:2px;white-space:nowrap;overflow:hidden;font-size:13px}
+.crumbs li{display:flex;align-items:center;min-width:0}
+.crumbs li+li::before{content:"";width:6px;height:6px;border-right:1.5px solid #B9A9BD;border-top:1.5px solid #B9A9BD;transform:rotate(45deg);margin:0 10px 0 6px;flex:none}
+.crumbs a,.crumbs span{display:inline-flex;align-items:center;gap:6px;color:var(--muted);text-decoration:none;padding:4px 6px;border-radius:6px;overflow:hidden;text-overflow:ellipsis}
+.crumbs a:hover{background:var(--plum-l);color:var(--plum)}
+.crumbs .sect{color:#A293A7}
+.crumbs .here{color:var(--ink);font-weight:700}
+.crumbs li:last-child{min-width:0;flex-shrink:1}
+.topacts{display:flex;align-items:center;gap:8px;flex:none}
+.findbtn{gap:8px;font-weight:500;color:var(--muted);background:#fff;border:1px solid var(--line-strong);padding:6px 8px 6px 10px;border-radius:10px;min-width:240px;justify-content:flex-start}
+.findbtn span{flex:1;text-align:left}
+.findbtn:hover{color:var(--plum);border-color:var(--plum)}
+.findbtn kbd{font-size:10.5px}
+.syncchip{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);background:#fff;border:1px solid var(--line);padding:4px 10px;border-radius:999px;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.syncchip i{width:8px;height:8px;border-radius:50%;background:#B9A9BD;flex:none}
+.syncchip.ok i{background:var(--good)}.syncchip.busy i{background:var(--orange);animation:pulse 1.4s ease-in-out infinite}.syncchip.bad i{background:var(--bad)}
+.syncchip.bad{color:var(--bad);border-color:#F3C3C6}
+@keyframes pulse{50%{opacity:.35}}
+.notif{position:relative}
+.bell{position:relative;width:38px;height:38px;border-radius:10px;border-color:var(--line-strong)}
+.bell .pill{position:absolute;top:-6px;right:-6px;font-size:10.5px;line-height:17px;min-width:18px;padding:0 5px;box-shadow:0 0 0 2px var(--bg)}
+.bell.ring .ic{animation:ring .9s var(--ease)}
+@keyframes ring{0%,100%{transform:rotate(0)}15%{transform:rotate(14deg)}30%{transform:rotate(-12deg)}45%{transform:rotate(8deg)}60%{transform:rotate(-5deg)}75%{transform:rotate(2deg)}}
+.notifpanel{position:absolute;right:0;top:calc(100% + 8px);width:min(380px,calc(100vw - 24px));background:#fff;border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 18px 50px rgba(40,8,30,.22);overflow:hidden;transform-origin:top right;animation:pop var(--med) var(--ease)}
+.notifpanel[hidden]{display:none}
+@keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.97)}to{opacity:1;transform:none}}
+.nphead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px 8px}
+.nphead b{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--plum-dd)}
+.nphead small{color:var(--muted);font-size:11px}
+.nphead.sub{border-top:1px solid var(--line);padding-top:10px}
+.nplist{list-style:none;margin:0;padding:0 6px 8px;max-height:300px;overflow:auto}
+.nplist li a,.nplist li>div{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border-radius:10px;color:var(--ink);text-decoration:none;font-size:13px;line-height:1.35}
+.nplist li a:hover{background:var(--plum-l)}
+.nplist .dot{width:9px;height:9px;border-radius:50%;margin-top:5px;flex:none;background:#A9BEDC}
+.nplist .t-act .dot{background:var(--plum)}.nplist .t-warn .dot{background:var(--orange)}.nplist .t-bad .dot{background:var(--bad)}.nplist .t-good .dot{background:var(--good)}
+.nplist .go{margin-left:auto;color:var(--muted);flex:none;align-self:center}
+.nplist small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.npempty{padding:10px 14px;color:var(--muted);font-size:13px}
+.nplist.recent li>div{color:var(--muted)}
+
+/* ---------- quick find (Ctrl+K) ---------- */
+.palette{position:fixed;inset:0;z-index:4000;background:rgba(30,12,26,.45);backdrop-filter:blur(3px);display:flex;justify-content:center;align-items:flex-start;padding:12vh 16px 16px;animation:fadein var(--fast) ease}
+.palette[hidden]{display:none}
+@keyframes fadein{from{opacity:0}}
+.palbox{width:min(640px,100%);background:#fff;border-radius:16px;box-shadow:0 30px 80px rgba(0,0,0,.35);overflow:hidden;animation:pop var(--med) var(--ease)}
+.palin{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);color:var(--muted)}
+.palin input{flex:1;border:0!important;outline:0;font-size:16px;min-height:0!important;padding:4px 0;background:transparent}
+.palin input:focus{outline:none;border:0}
+.pallist{list-style:none;margin:0;padding:6px;max-height:min(420px,55vh);overflow:auto}
+.pallist .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:10px 10px 4px}
+.pallist a{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:10px;color:var(--ink);text-decoration:none}
+.pallist a .ic{color:var(--plum)}
+.pallist a b{font-weight:700}.pallist a small{color:var(--muted);margin-left:auto;white-space:nowrap;font-size:12px}
+.pallist a.sel,.pallist a:hover{background:var(--plum-l)}
+.pallist .none{padding:16px 12px;color:var(--muted);font-size:13px}
+.palfoot{display:flex;gap:16px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);background:#FCFAFC}
+.palfoot kbd{margin-right:3px}
+
+/* ---------- toasts: typed, closable, pause on hover, slide in ---------- */
+.toasts{right:max(16px,var(--gutter));bottom:16px;gap:10px;width:min(440px,calc(100vw - 32px));align-items:stretch;pointer-events:none}
+.toast{pointer-events:auto;position:relative;display:flex;align-items:flex-start;gap:10px;padding:12px 38px 12px 14px;background:#fff;color:var(--ink);
+  border:1px solid var(--line);border-left:4px solid #A9BEDC;border-radius:12px;box-shadow:0 14px 40px rgba(40,8,30,.18);overflow:hidden;
+  animation:toastin .32s var(--ease) both;max-width:none;line-height:1.4}
+.toast::before{content:"i";flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:#E8EEF8;color:#4A6FA5}
+.toast.good{border-left-color:var(--good)}.toast.good::before{content:"✓";background:var(--good-l);color:var(--good)}
+.toast.bad{border-left-color:var(--bad)}.toast.bad::before{content:"!";background:var(--bad-l);color:var(--bad)}
+.toast.warn{border-left-color:var(--orange)}.toast.warn::before{content:"!";background:var(--orange-l);color:#B5600F}
+.toast .tx{position:absolute;right:8px;top:8px;width:24px;height:24px;border:0;background:transparent;color:var(--muted);padding:0;justify-content:center;border-radius:6px;font-size:16px;line-height:1}
+.toast .tx:hover{background:var(--plum-l);color:var(--plum)}
+.toast .tbar{position:absolute;left:0;bottom:0;height:3px;background:linear-gradient(90deg,var(--plum),var(--orange));transform-origin:left;animation:tbar linear forwards}
+.toast:hover .tbar{animation-play-state:paused}
+.toast.hide{animation:toastout .28s ease forwards}
+@keyframes toastin{from{opacity:0;transform:translateX(24px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes toastout{to{opacity:0;transform:translateX(24px);margin-bottom:-60px}}
+@keyframes tbar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+
+/* ---------- motion: pages fade in place (menu and top bar stay still), controls respond ---------- */
+/* the menu and the top bar are the same on every page and never animate; only the page content eases in */
+.main>:not(dialog):not(.viewer):not(.rvstick){animation:rise .28s var(--ease) backwards}
+.main>:nth-child(2):not(dialog){animation-delay:.03s}.main>:nth-child(3):not(dialog){animation-delay:.06s}.main>:nth-child(n+4):not(dialog){animation-delay:.09s}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+button,.button,.iconbtn{transition:background var(--fast),border-color var(--fast),color var(--fast),box-shadow var(--fast),transform .08s}
+button:active:not(:disabled),.button:active{transform:translateY(1px)}
+button.primary:hover,.button.primary:hover{box-shadow:0 6px 16px -8px rgba(133,28,102,.7)}
+.card{transition:border-color var(--fast),box-shadow var(--med) var(--ease)}
+a.card:hover,.gcard:hover,.exportgrid a.exp:hover,a.sumtile:hover{box-shadow:0 10px 26px -14px rgba(59,11,45,.45);transform:translateY(-1px)}
+.gcard,.exportgrid a.exp,a.sumtile{transition:transform var(--fast) var(--ease),box-shadow var(--med) var(--ease),border-color var(--fast),background var(--fast)}
+.tbl td{transition:background var(--fast)}
+.tbl tr:hover>td{background:#FCF8FB}
+details>summary{transition:color var(--fast)}
+details[open]>:not(summary){animation:rise .22s var(--ease) backwards}
+.pill.bump{animation:bump .5s var(--ease)}
+@keyframes bump{40%{transform:scale(1.35)}}
+.banner{animation:rise .3s var(--ease) backwards}
+.banner [data-dismiss]{margin-left:auto;flex:none;background:transparent;border-color:transparent}
+.tabpane.on{animation:rise .2s var(--ease) backwards}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+
+/* ---------- spacing: one rhythm everywhere ---------- */
+.card{padding:var(--card-pad);margin-bottom:var(--gap)}
+.card.flush{padding:0;overflow:clip}
+.cols,.dashgrid,.kpis,.steps3{gap:var(--gap)}
+.cols,.dashgrid{margin-bottom:var(--gap)}
+.pagehead{margin-bottom:var(--gap);align-items:center}
+.pagehead h1{font-size:clamp(20px,1.6vw,24px)}
+.pagehead p{margin:4px 0 0}
+.cardhead.pad{padding:var(--card-pad) var(--card-pad) 8px}
+.filters{padding:12px var(--card-pad)}
+.tbl th,.tbl td{padding:10px 14px}
+.tbl th:first-child,.tbl td:first-child{padding-left:var(--card-pad)}
+.tbl th:last-child,.tbl td:last-child{padding-right:var(--card-pad)}
+/* long tables keep their column titles in view under the top bar */
+.card.flush>.tbl tr:first-child>th,.card.flush>table>thead th{position:sticky;top:var(--topbar-h);z-index:3;background:#FBF8FB;box-shadow:inset 0 -1px 0 var(--line)}
+/* back to top */
+.totop{position:fixed;right:max(16px,var(--gutter));bottom:16px;z-index:55;width:42px;height:42px;border-radius:50%;padding:0;justify-content:center;
+  background:var(--plum);color:#fff;border:0;box-shadow:0 10px 24px -8px rgba(59,11,45,.6);opacity:0;transform:translateY(10px);transition:opacity var(--med),transform var(--med) var(--ease)}
+.totop.show{opacity:1;transform:none}
+.totop:hover{background:var(--plum-d);color:#fff}
+body:has(.rvgrid) .totop{display:none}
+.toasts:not(:empty)~.totop{bottom:auto;top:calc(var(--topbar-h) + 12px)}
+
+/* ---------- review page under the top bar ---------- */
+.rvstick{top:var(--topbar-h)}
+.rvstick.stuck~* .rvside,.rvside{top:calc(var(--topbar-h) + 150px);max-height:calc(100vh - var(--topbar-h) - 170px)}
+.rvsec,.rvissues{scroll-margin-top:calc(var(--topbar-h) + 190px)}
+.sumtile.on::after{top:auto;bottom:6px;right:8px}
+.rightcol{top:calc(var(--topbar-h) + 16px)}
+
+/* ---------- adaptive: every grid shrinks to the screen, nothing pushes the page sideways ---------- */
+.cols{grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr))}
+.grid-form{grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr))}
+.grid-form.two{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+.formrow{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+.flaggrid{grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr))}
+.scoregrid{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+.exportgrid,.steps3{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+.filters input[type=search],.filters input{min-width:min(220px,100%)}
+.tabs{overflow-x:auto;scrollbar-width:thin;flex-wrap:nowrap}
+.tabs .tab{flex:none}
+img,video,canvas{max-width:100%}
+.leaflet-container{max-width:100%}
+/* Leaflet draws dots on a canvas inside a 0-wide pane; "max-width:100%" above squeezed it to nothing */
+.leaflet-container canvas,.leaflet-container img,.leaflet-container svg{max-width:none!important;max-height:none!important}
+.mapnotes{position:absolute;left:12px;bottom:28px;z-index:800;max-width:min(460px,calc(100% - 24px));display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.mapnote{padding:8px 12px;border-radius:8px;background:rgba(255,255,255,.95);border:1px solid var(--line);box-shadow:0 2px 8px rgba(0,0,0,.12);font-size:13px;line-height:1.4;color:var(--ink)}
+.dashmap,.rvmap,#mapbox{overflow:hidden;contain:paint}
+@media (max-width:1400px){.findbtn{min-width:0}.findbtn span{display:none}}
+@media (max-width:1100px){.syncchip{display:none}}
+/* drawer mode: phones, small tablets and touch screens without a mouse */
+@media (max-width:900px),(hover:none){
+  .side{width:var(--side-w);transform:translateX(-102%);box-shadow:none}
+  .side.drawer{transform:none;box-shadow:16px 0 50px rgba(40,8,30,.35)}
+  .side .sidepin{display:none}.side .sideclose{display:inline-grid}
+  .shell,body.side-pinned .shell{margin-left:0}
+  .menubtn{display:inline-grid;flex:none}
+  .sidescrim{position:fixed;inset:0;z-index:58;background:rgba(30,12,26,.4);backdrop-filter:blur(2px);animation:fadein var(--fast)}
+  .sidescrim[hidden]{display:none}
+}
+@media (max-width:900px){
+  :root{--topbar-h:52px}
+  .main{padding-top:14px}
+  .crumbs li:not(:last-child):not(:nth-last-child(2)){display:none}
+  .card.flush{overflow-x:auto}
+  .card.flush>.tbl tr:first-child>th{position:static}
+  .pagehead{flex-direction:column;align-items:stretch}
+  .headactions{justify-content:flex-start}
+  .funnel .frow{grid-template-columns:minmax(90px,130px) 1fr 36px 40px}
+  .rvstick,.rvside{position:static;max-height:none}
+  .q{grid-template-columns:1fr}
+  .photogrid,.picpanes,.attcols,.pair,.evgrid,.evgrid.att,.locgrid{grid-template-columns:1fr}
+  .picstrip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rvsum,.rvstick .rvsum{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fukpis{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px 12px}
+  .sbsteps{grid-template-columns:repeat(2,1fr)}
+  .tbl th,.tbl td{padding:8px 10px}
+  .toasts{left:12px;right:12px;width:auto}
+}
+@media (max-width:560px){
+  .findbtn kbd{display:none}
+  .kpis,.kpis6{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi b{font-size:22px}
+  .crumbs li:not(:last-child){display:none}
+  .rvhead .capbadges,.ministeps{flex-wrap:wrap}
+  .donutwrap{justify-content:center}
+}
+@media print{.topbar,.totop,.palette,.sidescrim,.skiplink{display:none!important}.shell{margin:0!important}}
+@media (max-width:900px){.crumbs li:nth-last-child(2)::before{display:none}.sumtile.on::after{display:none}}
+@media (max-width:560px){.crumbs li:last-child::before{display:none}}
+/* wide tables scroll inside their card instead of pushing the page sideways (wrapper added by shell.js when needed) */
+.tblscroll{overflow-x:auto;max-width:100%;scrollbar-width:thin}
+.tblscroll>table{min-width:100%}
+@media (max-width:1250px){.rvgrid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:900px){th{white-space:normal}.sechead .muted.small{flex-basis:100%}}
+.dashgrid>*,.cols>*,.rvgrid>*,.picboard>*,.locgrid>*,.evgrid>*,.photogrid>*,.idgrid>*,.groupcards>*,.kpis>*{min-width:0}
+@media (max-width:1100px){.dashgrid,.dashgrid.wide{grid-template-columns:minmax(0,1fr)}}
+
+/* ---------- workflow strip: the review process as linked steps with live counts ---------- */
+.flow{margin:0 0 var(--gap)}
+.flow ol{list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.flow li{position:relative;min-width:0}
+.flow li+li{border-left:1px solid var(--line)}
+.flow a{display:flex;align-items:center;gap:10px;padding:10px 14px;color:var(--ink);text-decoration:none;height:100%;transition:background var(--fast)}
+.flow a:hover{background:var(--plum-l)}
+.flow .fnum{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:#EFE8F1;color:var(--muted)}
+.flow .ftext{min-width:0;flex:1}
+.flow .ftext b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow .ftext small{display:block;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow .fcount{flex:none;min-width:26px;padding:1px 8px;border-radius:999px;background:var(--orange);color:#fff;font-weight:700;font-size:12px;text-align:center}
+.flow li.zero .fcount{background:#EFE8F1;color:var(--muted)}
+.flow li.on a{background:var(--plum-l)}
+.flow li.on .fnum{background:var(--plum);color:#fff}
+.flow li.on .ftext b{color:var(--plum-d)}
+.flow li.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,var(--plum),var(--orange))}
+@media (max-width:1500px){.flow .ftext small{display:none}}
+@media (max-width:1050px){.flow .fnum{display:none}.flow a{padding:9px 10px;gap:6px}}
+@media (max-width:760px){.flow ol{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}.flow li{border-top:1px solid var(--line)}}
+
+/* review page: where you are in the list */
+.navarrows{align-items:center}
+.navpos{font-size:12.5px;color:var(--muted);white-space:nowrap;padding:0 4px;font-variant-numeric:tabular-nums}
+.navpos b{color:var(--ink)}
+a.iconbtn[aria-disabled=true]{opacity:.35;pointer-events:none}
+
+/* confirm dialog */
+dialog.confirmdlg{border:0;border-radius:16px;padding:22px 24px 18px;width:min(440px,calc(100vw - 32px));box-shadow:0 30px 80px rgba(0,0,0,.35);animation:pop var(--med) var(--ease);color:var(--ink)}
+dialog.confirmdlg::backdrop{background:rgba(30,12,26,.45);backdrop-filter:blur(3px)}
+dialog.confirmdlg .cdicon{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:20px;background:var(--plum-l);color:var(--plum);margin-bottom:12px}
+dialog.confirmdlg.danger .cdicon{background:var(--bad-l);color:var(--bad)}
+dialog.confirmdlg p{margin:0 0 18px;font-size:14.5px;line-height:1.5}
+dialog.confirmdlg .btnrow{justify-content:flex-end;margin:0}
+button.dangerbtn{background:var(--bad);border-color:var(--bad);color:#fff}
+button.dangerbtn:hover{background:#A9262E;border-color:#A9262E;color:#fff}
+dialog.enumdlg{animation:pop var(--med) var(--ease)}
+
+/* dashboard tiles that open the matching list */
+a.kpi{display:block;color:inherit;text-decoration:none;transition:transform var(--fast) var(--ease),box-shadow var(--med) var(--ease),border-color var(--fast)}
+a.kpi:hover{transform:translateY(-2px);box-shadow:0 12px 28px -14px rgba(59,11,45,.5)}
+a.kpi small::after{content:" ›";color:var(--plum);opacity:0;transition:opacity var(--fast)}
+a.kpi:hover small::after{opacity:1}
+.funnel a.frow{color:inherit;text-decoration:none;border-radius:8px;padding:2px 6px;margin:4px -6px;transition:background var(--fast)}
+.funnel a.frow:hover{background:var(--plum-l)}
+
+/* ---------- filters: the search box takes the spare room, choices share the rest, nothing spills out ---------- */
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.filters>input[type=search],.filters>input:not([type]),.filters>input[type=text]{flex:2 1 260px;min-width:0}
+.filters>select{flex:1 1 172px;min-width:0;max-width:min(280px,100%)}
+.filters>button,.filters>.button{flex:none}
+.filters>.inline-label{flex:0 1 auto;min-width:0;white-space:nowrap;gap:6px;text-transform:none;letter-spacing:0;font-weight:400;color:var(--muted);font-size:13px}
+.filters>.inline-label input{flex:none;width:150px;min-width:0}
+/* page heading: the words take the room, the buttons stay together on the right */
+.pagehead>:first-child{flex:1 1 320px;min-width:0}
+.pagehead>:not(:first-child){flex:none}
+.pagehead form{margin:0}
+/* small second lines in list tables (dates, upload notes) stay on one line */
+.tbl.rows td>div.small,.tbl td>div.muted{white-space:nowrap}
+
+/* ---------- grouped pages: the rail lists groups, tabs at the top of the page switch inside a group ---------- */
+.grouptabs{display:flex;align-items:stretch;gap:6px;margin:-4px 0 var(--gap);background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:0 8px 0 0;min-width:0}
+.grouptabs .gtitle{display:flex;align-items:center;gap:9px;padding:0 18px;color:var(--plum-d);background:var(--plum-l);border-radius:var(--radius) 0 0 var(--radius);white-space:nowrap;font-size:14px;flex:none}
+.grouptabs .gtitle .ic{color:var(--plum)}
+.grouptabs ul{list-style:none;margin:0;padding:0;display:flex;gap:2px;overflow-x:auto;scrollbar-width:thin;min-width:0}
+.grouptabs li{flex:none}
+.grouptabs a{position:relative;display:flex;align-items:center;gap:8px;padding:13px 14px 12px;color:var(--muted);text-decoration:none;font-weight:600;font-size:13.5px;white-space:nowrap;transition:color var(--fast),background var(--fast)}
+.grouptabs a .ic{opacity:.75}
+.grouptabs a:hover{color:var(--plum-d);background:#FBF7FB}
+.grouptabs a.on{color:var(--plum-d)}
+.grouptabs a.on .ic{opacity:1;color:var(--plum)}
+.grouptabs a.on::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:linear-gradient(90deg,var(--plum),var(--orange))}
+.grouptabs .pill{font-size:11px;line-height:17px;padding:0 7px;min-width:18px;text-align:center}
+.grouptabs .pill[hidden]{display:none}
+@media (max-width:1100px){.grouptabs .gtitle b{display:none}.grouptabs .gtitle{padding:0 12px}.grouptabs a{padding:12px 10px}}
+
+/* ---------- folds: actions that change data stay closed until someone opens them with the arrow ---------- */
+details.fold{border:1px solid var(--line);border-radius:12px;background:#fff;margin:10px 0 0}
+details.fold>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:11px 14px;cursor:pointer;border-radius:12px;user-select:none}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary:hover{background:#FBF7FB}
+details.fold>summary .ftitle{font-weight:700;color:var(--ink);white-space:nowrap}
+details.fold>summary .fhint{color:var(--muted);font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+details.fold>summary .chev{margin-left:auto;flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);color:var(--plum);transition:transform var(--med) var(--ease),background var(--fast)}
+details.fold[open]>summary .chev{transform:rotate(180deg);background:var(--plum-l)}
+details.fold[open]>summary{border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+details.fold>.foldbody{padding:12px 14px 14px}
+details.fold.danger>summary .ftitle{color:var(--bad)}
+details.fold.card{padding:0}
+details.fold.card>summary{padding:14px var(--card-pad)}
+details.fold.card>summary h2{margin:0;font-size:16px;display:flex;align-items:center;gap:8px}
+details.fold.card>.foldbody{padding:14px var(--card-pad) var(--card-pad)}
+/* small dropdown buttons get a down arrow, so it is clear they open */
+details.popmenu>summary.button::after{content:"";width:7px;height:7px;margin-left:4px;border-right:1.8px solid currentColor;border-bottom:1.8px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform var(--fast)}
+details.popmenu[open]>summary.button::after{transform:translateY(1px) rotate(-135deg)}
+.upforms{display:block}
+details.fold .upform{border:0;padding:0;background:none}
+details.fold .upform .wrapgap{max-width:760px}
+details.fold.card{margin:0 0 var(--gap)}
+.cols.wlcols{align-items:start}
+.cols>details.fold.card{margin:0}
+
+/* ---------- side menu fits on one screen: no scrolling inside it (Nov 2026) ----------
+   Rows, headings, the sync box and "Online now" get smaller as the screen gets shorter, so every entry shows at
+   once from a 1366x768 laptop up. A scroll bar only appears on screens shorter than that. */
+.side nav{overscroll-behavior:contain;padding:6px 10px}
+.side nav a{padding:7px 14px;margin-bottom:1px}
+.navhead{min-height:24px}
+.side nav .navhead{padding-top:6px}
+@media (max-height:940px){
+  .brandrow{min-height:58px}.brandrow .brand{padding:8px 12px}.brand .logo{width:38px;height:38px}
+  .syncbox{min-height:40px;padding:4px 16px}
+  .side nav a{padding:4px 14px}
+  .side nav a .ic{width:18px;height:18px}
+  .navhead{min-height:18px}.side nav .navhead{padding-top:4px}
+  .side nav .navhead .lbl{font-size:10px}
+  .me{padding:8px 14px 8px 17px}
+  .online ul{max-height:84px}
+}
+/* "Online now": one line; the names show when the mouse is over it */
+@media (max-height:1100px){
+  .online{position:relative}
+  .online ul{display:none}
+  .online .navhead{cursor:default}
+  .side.open .online:hover ul,.side.pinned .online:hover ul,.side.drawer .online:hover ul,.online:focus-within ul{display:block;position:absolute;left:10px;right:10px;bottom:100%;
+    max-height:50vh;overflow:auto;background:#4A0E36;border-radius:10px;padding:8px 12px;box-shadow:0 -8px 24px rgba(0,0,0,.3);z-index:2}
+}
+@media (max-height:820px){
+  .side nav a{padding:3px 14px}
+  /* section names become thin lines between groups */
+  .side nav .navhead{min-height:0;height:0;padding:0;margin:4px 6px;border-top:1px solid rgba(255,255,255,.12)}
+  .side nav .navhead .lbl{display:none}
+}
+@media (max-height:740px){
+  .brandrow{min-height:50px}.brand .logo{width:32px;height:32px}
+  .syncbox{min-height:34px;padding:2px 16px}.side button.syncbtn{padding:3px 8px}
+  .side nav a{padding:2px 14px}.side nav a .ic{width:16px;height:16px}
+  .me{padding:5px 14px 5px 17px}
+}
+/* an inner scroll area (a log, a list, a table) never scrolls the page behind it when it reaches its end */
+.nplist,.pallist,.logbox,.tblscroll,.online ul,.ocrtext pre,.tabs,.card.flush,.notifpanel,.flaggrid,.planissues,.rvissues,fieldset.checks{overscroll-behavior:contain}
+
+/* ---------- review page: the decision panel scrolls by itself, its buttons always in view (Nov 2026) ----------
+   The panel beside the farmer's evidence is as tall as the window allows. When its answers don't fit, the panel
+   scrolls on its own (the page behind stays still) and the Submit / Final approval / Return / Send back buttons
+   stay pinned at its bottom, so a decision never needs scrolling to the end of the page. */
+.rvside{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#D8CEDC transparent;scroll-behavior:smooth;border-radius:var(--radius)}
+.rvside .rvdecide{overflow:visible}
+.rvside .rvdecide .actions{position:sticky;bottom:0;z-index:3;width:auto;max-width:none;box-sizing:border-box;background:var(--card,#fff);margin:8px calc(-1 * var(--card-pad)) calc(-1 * var(--card-pad));padding:10px var(--card-pad) 12px;
+  border-top:1px solid var(--line);box-shadow:0 -10px 14px -10px rgba(60,20,50,.18);border-radius:0 0 var(--radius) var(--radius)}
+/* sending back opens a longer form: let it take the panel's space and scroll with it */
+.rvside .rvdecide .actions:has(details[open]){position:static;box-shadow:none}
+.rvside .rvdecide .answered li{padding:3px 0}
+@media (max-height:820px){
+  .rvside .rvdecide .answered li{padding:2px 0;font-size:11.5px}
+  .rvside .rvdecide .kbd{display:none}
+}

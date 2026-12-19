@@ -1,0 +1,571 @@
+"""Everything the pages show, worked out from the uploads, the checks and the decisions.
+
+The checks themselves are the ones in solar/ (ingest, analysis, tamper, photos, ocr). This module runs
+them once per project, keeps the result until an upload or a setting changes, and turns it into the
+lists, counts and charts the pages show: lamps, flags, review stages, the upload check, monitoring
+rounds, follow-ups, issues, lamp profiles and proof packs.
+"""
+import calendar
+import json
+import re
+import threading
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from solar import allocation, analysis, ingest, ocr
+from solar import template as tpl_mod
+from solar.places import haversine_km
+
+from . import db as dbm
+from . import monitor as mon_mod
+from . import nopole
+
+# ------------------------------------------------------------------ checks, their titles and switches
+TITLE = {
+    "community_blank": "Community not typed", "community_unknown": "Community not in the allocation",
+    "group_mismatch": "Farmer group differs", "lamp_blank": "Lamp number not typed",
+    "lamp_number_mismatch": "Lamp number mismatch", "lamp_range": "Lamp number out of range", "photo_missing": "Missing photo",
+    "pin_far": "Pin far from community", "pin_missing": "No pin", "pin_same_spot": "Same pin twice",
+    "travel_impossible": "Impossible travel", "community_old_name": "Old community name", "community_spelling": "Community spelling",
+    "lamp_number_unreadable": "Number not readable", "place_not_near": "Not near a listed place",
+    "capture_too_quick": "Captured too quickly", "pin_few_satellites": "Few satellites", "pin_no_fix": "No GPS fix",
+    "pin_weak": "Weak GPS", "photo_same_file": "Same photo on two lamps", "photo_same_picture": "Same photo on two lamps",
+    "photo_same_as_other_slot": "Both photos the same", "photo_blurred": "Blurred photo", "photo_dark": "Dark photo",
+    "photo_editing_software": "Photo edited", "photo_modified_after_taken": "Photo changed after it was taken",
+    "photo_no_pole": "No pole in the photo", "lamp_number_used_twice": "Same lamp number twice",
+}
+SECTION = {"lamp": "num", "community": "comm", "group": "comm", "pin": "pin", "travel": "pin", "capture": "pin", "place": "comm",
+           "photo": "photo", "export": "tamper"}
+TAMPER = ("photo_editing_software", "photo_modified_after_taken", "photo_exif_vs_name_time", "photo_exif_gps_far", "photo_camera_details",
+          "photo_different_style", "photo_photo_after_point", "photo_photo_before_point", "photo_no_time_in_name",
+          "photo_unreadable_file", "photo_files_saved_apart")
+CHECKS = [  # name on the Settings page, setting key, alert codes it raises
+    ("Lamp number reader", "chk_ocr", ("lamp_number_mismatch", "lamp_number_unreadable")),
+    ("Pin far from community", "chk_far", ("pin_far",)),
+    ("Same pin twice", "chk_same_pin", ("pin_same_spot",)),
+    ("Weak GPS", "chk_gps", ("pin_weak", "pin_few_satellites", "pin_no_fix")),
+    ("Too quick / impossible travel", "chk_travel", ("capture_too_quick", "travel_impossible")),
+    ("Same photo on two lamps", "chk_same_photo", ("photo_same_file", "photo_same_picture", "photo_same_as_other_slot")),
+    ("Photo tamper check", "chk_tamper", TAMPER + ("photo_blurred", "photo_dark")),
+    ("Place list check", "chk_places", ("place_not_near",)),
+    ("No pole in the photo (R17)", "chk_nopole", ("photo_no_pole",)),
+]
+ACTION_NOPOLE = "Retake the Full picture so the pole and lamp are in it."
+
+
+def title(code):
+    if code in TITLE:
+        return TITLE[code]
+    return code.replace("export_", "Export: ").replace("photo_", "Photo: ").replace("_", " ").capitalize()
+
+
+def section(code):
+    if code in TAMPER or code.startswith("export_"):
+        return "tamper"
+    if code == "lamp_range":
+        return "alloc"
+    for k, v in SECTION.items():
+        if code.startswith(k):
+            return v
+    return "photo"
+
+
+def sev_rank(s):
+    return {"High": 3, "Medium": 2, "Low": 1}.get(s, 0)
+
+
+def add_months(d, m):
+    y, mo = divmod(d.month - 1 + m, 12)
+    y += d.year
+    mo += 1
+    return date(y, mo, min(d.day, calendar.monthrange(y, mo)[1]))
+
+
+def fmt_day(d, year=False):
+    if not d:
+        return ""
+    if isinstance(d, str):
+        d = dbm.parse_day(d)
+    return f"{d.day} {d:%b}" + (f" {d.year}" if year else "")
+
+
+def fmt_range(a, b):
+    if not a:
+        return ""
+    if a == b:
+        return fmt_day(a, True)
+    if a.year == b.year and a.month == b.month:
+        return f"{a.day} to {b.day} {b:%b %Y}"
+    return f"{fmt_day(a)} to {fmt_day(b, True)}"
+
+
+# ------------------------------------------------------------------ the work, per project
+class Work:
+    def __init__(self, store, db, places, data_dir, user):
+        self.S, self.D, self.places, self.dir, self.user = store, db, places, Path(data_dir), user
+        self.lock = threading.RLock()
+        self.cache = {}
+        self.ocr_cache = {}
+        self.nopole_cache = {}
+
+    # ---- settings (per project; Solar Light's keep the names the first version used)
+    def settings(self, project="solar"):
+        base = dict(analysis.DEFAULTS)
+        if project == "solar":
+            base.update(self.S.get("settings", {}))
+        else:
+            base.update(self.S.get(f"settings:{project}", {}))
+        for _, key, _ in CHECKS:
+            base.setdefault(key, key not in ("chk_places",))
+        base.setdefault("round_months", [3, 6, 12])
+        base.setdefault("window_days", 21)
+        base.setdefault("ocr_conf", 70)
+        base.setdefault("ocr_digits", 4)
+        base["run_ocr"] = bool(base.get("run_ocr", True)) and bool(base.get("chk_ocr", True))
+        return base
+
+    def save_settings(self, project, values):
+        key = "settings" if project == "solar" else f"settings:{project}"
+        cur = self.S.get(key, {})
+        cur.update(values)
+        self.S.put(key, cur)
+        self.invalidate()
+
+    def invalidate(self):
+        with self.lock:
+            self.cache.clear()
+
+    # ---- templates
+    def template_dir(self, project):
+        d = self.dir / "templates" / project
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def templates(self, project="solar", purpose="installation"):
+        out = []
+        if project == "solar" and purpose == "installation":
+            out += tpl_mod.available()
+        for t in self.D.templates(project):
+            if t["purpose"] != purpose:
+                continue
+            try:
+                out.append(tpl_mod.load(t["path"]))
+            except Exception:          # noqa: BLE001
+                continue
+        for t in out:
+            fm = self.D.fieldmap(project, t.name)
+            for f in t.fields:
+                app = fm.get(f.name)
+                if app:
+                    role = {"Item number": "lamp_number", "Community": "community", "Farmer group": "farmer_group",
+                            "Field assistant": "captured_by", "Item state": "condition", "Farmer feedback": "comment"}.get(app, "")
+                    if f.data_type != "PHOTO":
+                        f.role = role
+        return out
+
+    # ---- uploads of a project
+    def uploads(self, project="solar", active=True):
+        out = []
+        for u in self.S.uploads(active=active):
+            x = self.D.upx(u["id"])
+            if (x.get("project") or "solar") == project:
+                out.append(dict(u, **{k: x.get(k) for k in ("purpose", "round", "released", "released_at", "note")}))
+        return out
+
+    # ---- the checks (cached until an upload, a setting or a template changes)
+    def workspace(self, project="solar"):
+        with self.lock:
+            ups = self.uploads(project)
+            st = self.settings(project)
+            tpls = self.templates(project)
+            sig = (tuple((u["id"], u["sha256"], u.get("purpose")) for u in ups), json.dumps(st, sort_keys=True, default=str),
+                   self.places.ready, ocr.available(), tuple(f"{t.name}{t.version}{[f.role for f in t.fields]}" for t in tpls))
+            c = self.cache.get(project)
+            if c and c["sig"] == sig:
+                return c
+            comms, info, exports, problems, ex_up = [], None, [], [], {}
+            for u in ups:
+                kind = u["kind"]
+                if kind not in ("allocation", "swmaps"):
+                    continue
+                if u.get("purpose") == "monitoring":
+                    continue
+                data = Path(u["path"]).read_bytes()
+                if kind == "allocation":
+                    try:
+                        comms, info = allocation.load(u["name"], data)
+                        info["upload"] = u
+                    except Exception as e:     # noqa: BLE001
+                        problems.append(f"{u['name']}: {e}")
+                elif tpls:
+                    ex, pr = ingest.read_upload(u["name"], data, tpls)
+                    for e in ex:
+                        ex_up.setdefault(e.id, u["id"])
+                    exports += [(e, u["id"]) for e in ex]
+                    problems += pr
+            seen, uniq = set(), []
+            for e, uid in exports:
+                key = (e.sha256, e.layer_file)
+                if key not in seen:
+                    seen.add(key)
+                    uniq.append(e)
+            res = analysis.analyse(uniq, comms, tpls, self.places, st, self.ocr_cache) if tpls else \
+                {"captures": [], "alerts": [], "progress": [], "settings": st}
+            if tpls and st.get("chk_nopole"):
+                self._nopole(uniq, res)
+            c = {"sig": sig, "exports": uniq, "ex_up": ex_up, "comms": comms, "info": info, "res": res, "problems": problems,
+                 "templates": tpls, "settings": st}
+            self.cache[project] = c
+            return c
+
+    def _nopole(self, exports, res):
+        by = {e.id: e for e in exports}
+        for cap in res["captures"]:
+            ex = by.get(cap["export"])
+            if not ex:
+                continue
+            slots = sorted(cap["photos"].items(), key=lambda kv: "full" not in kv[0].lower())
+            for slot, p in slots[:1]:
+                if not p["present"]:
+                    continue
+                data = ex.photos.get(p["file"].lower())
+                if not data:
+                    continue
+                k = (cap["id"], slot, len(data))
+                if k not in self.nopole_cache:
+                    self.nopole_cache[k] = nopole.has_pole(data)
+                if self.nopole_cache[k] is False:
+                    res["alerts"].append({"id": analysis.aid("photo_no_pole", cap["id"] + slot), "sev": "Medium", "code": "photo_no_pole",
+                                          "group": cap.get("group") or "Unassigned", "community": cap.get("community") or cap["community_typed"],
+                                          "lamp": cap["lamp_typed"], "capture": cap["id"], "capturer": cap["capturer"],
+                                          "export": cap["export_label"], "text": f"The {slot} photo shows no upright pole.",
+                                          "action": ACTION_NOPOLE, "evidence": {"slot": slot}})
+
+    def photo(self, project, cap_id, slot):
+        w = self.workspace(project)
+        cap = next((c for c in w["res"]["captures"] if c["id"] == cap_id), None)
+        if not cap:
+            return None
+        p = cap["photos"].get(slot)
+        ex = next((e for e in w["exports"] if e.id == cap["export"]), None)
+        if not p or not ex:
+            return None
+        return ex.photos.get(p["file"].lower())
+
+    # ---- lamps (items) with status, risk and review stage
+    def items(self, project="solar"):
+        w = self.workspace(project)
+        res, st = w["res"], w["settings"]
+        off = {code for name, key, codes in CHECKS if not st.get(key, True) for code in codes}
+        decs, stages, corr = self.D.flagdecs(), self.D.stages(), self.D.corrections()
+        learned = self.D.learned()
+        up_info = {u["id"]: u for u in self.uploads(project)}
+        farmers = self.D.farmers(project)
+        by_cap = defaultdict(list)
+        exp_alerts = defaultdict(list)
+        for a in res["alerts"]:
+            if a["code"] in off or a["sev"] == "Info":
+                continue
+            a = dict(a, title=title(a["code"]), sec=section(a["code"]), dec=(decs.get(a["id"]) or {}).get("state", ""))
+            if a["capture"]:
+                by_cap[a["capture"]].append(a)
+            else:
+                exp_alerts[a["export"]].append(a)
+        items = []
+        for c in res["captures"]:
+            als = sorted(by_cap.get(c["id"], []), key=lambda a: -sev_rank(a["sev"]))
+            open_ = [a for a in als if a["dec"] != "cleared"]
+            if any(a["sev"] == "High" for a in open_):
+                stt = "flag"
+            elif open_:
+                stt = "check"
+            else:
+                stt = "ok"
+            risk = 0.0
+            for a in open_:
+                cf, cl = learned.get(a["code"], (0, 0))
+                weight = 2 * (cf + 1) / (cf + cl + 2)
+                risk += {"High": 38, "Medium": 16, "Low": 6}.get(a["sev"], 0) * weight
+            risk = int(min(99, round(risk))) if open_ else int(min(25, round((c["accuracy"] or 4) * 2)))
+            top = open_[0] if open_ else None
+            r = stages.get(c["id"]) or {}
+            cc = corr.get(c["id"], {})
+            uid = w["ex_up"].get(c["export"])
+            up = up_info.get(uid, {})
+            num = (cc.get("lamp") or c["lamp_typed"] or "").strip()
+            n = analysis.lamp_int(num)
+            t = c["time"]
+            items.append({
+                "id": c["id"], "num": num or "—", "n": n, "comm": c["community"] or c["community_typed"].strip() or "(no community)",
+                "group": c["group"] or "Unassigned", "fa": c["capturer"], "lat": c["lat"], "lon": c["lon"], "acc": c["accuracy"],
+                "time": f"{t:%H:%M}" if t else "", "date": fmt_day(t.date()) if t else "", "dt": t.isoformat() if t else "",
+                "day": t.date().isoformat() if t else "", "st": stt, "risk": risk,
+                "issue": (top["sev"], top["title"], top["text"]) if top else None, "action": top["action"] if top else "",
+                "stage": r.get("stage") or "none", "rev": r.get("by"), "comment": r.get("comment"),
+                "proj": project, "released": bool(up.get("released")), "upload": uid, "export": c["export_label"],
+                "alerts": als, "nopen": len(open_), "photos": c["photos"], "ocr": c.get("ocr") or {}, "far_m": c.get("from_centre_m"),
+                "typed_comm": c["community_typed"], "typed_group": c["group_typed"], "match": c.get("match"),
+                "condition": c.get("condition"), "note": c.get("comment"), "row": c["row"], "feature": c["feature"],
+                "farmer": (farmers.get(str(n)) or {}).get("farmer", ""), "household": (farmers.get(str(n)) or {}).get("household", ""),
+                "photo_report": c.get("photo_report") or {}, "sats": c.get("sats"),
+            })
+        return items, exp_alerts
+
+    def pending(self, project, items, comms):
+        out = []
+        got = Counter(L["comm"] for L in items if L["n"] is not None)
+        for c in comms:
+            for k in range(max(0, c.lamps - got.get(c.name, 0))):
+                out.append({"id": f"p-{c.key}-{k}", "num": "", "comm": c.name, "group": c.group or "Unassigned", "st": "pending",
+                            "k": k + 1, "of": max(0, c.lamps - got.get(c.name, 0))})
+        return out
+
+    # ---- monitoring
+    def rounds(self, project, inst_dates):
+        st = self.settings(project)
+        months = [int(m) for m in st.get("round_months") or [3, 6, 12]]
+        win = int(st.get("window_days") or 21)
+        today = date.today()
+        ds = [d for d in inst_dates.values() if d]
+        out = []
+        if ds:
+            a, b = min(ds), max(ds)
+            out.append({"key": "inst", "short": "Installation", "name": "Installation report", "when": fmt_range(a, b), "month": 0,
+                        "status": "done", "start": a, "end": b})
+        else:
+            out.append({"key": "inst", "short": "Installation", "name": "Installation report", "when": "No lamps yet", "month": 0,
+                        "status": "planned", "start": None, "end": None})
+        for i, m in enumerate(months, 1):
+            if ds:
+                s = add_months(min(ds), m) - timedelta(days=win)
+                e = add_months(max(ds), m) + timedelta(days=win)
+                status = "planned" if today < s else ("live" if today <= e else "done")
+                when = fmt_range(s, e)
+            else:
+                s = e = None
+                status, when = "planned", f"{m} months after installation"
+            out.append({"key": f"r{i}", "short": f"{m} months", "name": f"Round {i}: {m} months after", "when": when, "month": m,
+                        "status": status, "start": s, "end": e})
+        return out
+
+    def round_for(self, project, inst_day, visit_day):
+        """Which round a visit belongs to: the round whose due date is nearest the visit."""
+        if not inst_day or not visit_day:
+            return "r1"
+        months = [int(m) for m in self.settings(project).get("round_months") or [3, 6, 12]]
+        best = min(range(len(months)), key=lambda i: abs((add_months(inst_day, months[i]) - visit_day).days))
+        return f"r{best + 1}"
+
+    def monitoring(self, project, items, comms):
+        inst = [L for L in items if L["n"] is not None and L["released"]]
+        by_num = {}
+        for L in inst:
+            by_num.setdefault(str(L["n"]), L)
+        caps, inst = inst, list(by_num.values())   # a lamp captured twice counts once
+        idates = self.D.install_dates(project)
+        inst_day = {}
+        for k, L in by_num.items():
+            d = dbm.parse_day((idates.get(k) or {}).get("day"))
+            L["inst_day"] = d.isoformat() if d else ""
+            L["inst_assumed"] = not d
+            inst_day[k] = d or (dbm.parse_day(L["day"]) if L["day"] else None)
+        rounds = self.rounds(project, inst_day)
+        rkeys = [r["key"] for r in rounds if r["key"] != "inst"]
+        visits = self.D.visits(project)
+        hist = {k: {"visits": {}} for k in by_num}
+        for v in visits:
+            h = hist.get(v["lamp"])
+            if h is None:
+                continue
+            h["visits"][v["round"]] = v          # latest visit of the round wins (ordered by time)
+        for k, h in hist.items():
+            for rk in rkeys:
+                v = h["visits"].get(rk)
+                h[rk] = (v["state"] or "") if v else None
+                h["h" + rk[1:]] = v["hours"] if v else None
+            last = next((h["visits"][rk] for rk in reversed(rkeys) if rk in h["visits"]), None)
+            h["uses"] = last["uses"] if last else []
+            h["last"] = last
+        today = date.today()
+        live = next((r for r in rounds if r["status"] == "live"), None)
+        done = [r for r in rounds if r["status"] == "done" and r["key"] != "inst"]
+        cur = live or (done[-1] if done else next((r for r in rounds if r["key"] != "inst"), rounds[0]))
+        prev_idx = [r["key"] for r in rounds].index(cur["key"]) - 1
+        prev = rounds[prev_idx] if prev_idx >= 1 else None
+        n = len(inst)
+        counts = {"installed": n}
+        for rk in rkeys:
+            cnt = Counter(hist[k][rk] for k in hist if hist[k][rk])
+            seen = sum(1 for k in hist if hist[k][rk] is not None)
+            c = {"seen": seen, **{s: cnt.get(s, 0) for s, *_ in mon_mod.STATES}}
+            c["unknown"] = seen - sum(cnt.get(s, 0) for s, *_ in mon_mod.STATES)
+            c["inplace"] = seen - c["stolen"] - c["removed"]
+            c["pct"] = round(100 * c["working"] / seen) if seen else 0
+            counts[rk] = c
+        empty = {"seen": 0, "pct": 0, "inplace": 0, "unknown": 0, **{s: 0 for s, *_ in mon_mod.STATES}}
+        cc = counts.get(cur["key"], empty) if cur["key"] != "inst" else empty
+        pc = counts.get(prev["key"], empty) if prev else empty
+        # communities
+        cinfo = {c.name: c for c in comms}
+        comm = []
+        for name in sorted({L["comm"] for L in inst}):
+            ls = [k for k, L in by_num.items() if L["comm"] == name]
+            L0 = by_num[ls[0]]
+            a = cinfo.get(name)
+            sc = [hist[k][cur["key"]] for k in ls if cur["key"] in hist[k] and hist[k][cur["key"]] is not None]
+            sp = [hist[k][prev["key"]] for k in ls if prev and hist[k].get(prev["key"]) is not None]
+            fa = Counter(by_num[k]["fa"] for k in ls).most_common(1)[0][0]
+            comm.append({"comm": name, "lga": (a.lba or a.area) if a else "", "state": a.state if a else "", "group": L0["group"], "fa": fa,
+                         "inst": len(ls), "wp": sum(s == "working" for s in sp), "seen": len(sc), "w": sum(s == "working" for s in sc),
+                         "gone": sum(s in ("stolen", "removed") for s in sc), "prob": sum(s in ("dim", "faulty", "damaged") for s in sc),
+                         "due": len(ls) - len(sc)})
+        uses = Counter(u for h in hist.values() for u in h["uses"])
+        hrs = {}
+        for rk in rkeys:
+            hs = [hist[k]["h" + rk[1:]] for k in hist if hist[k].get("h" + rk[1:])]
+            hrs[rk] = round(sum(hs) / len(hs), 1) if hs else None
+        prs = [v for v in visits if v["pr"]]
+        dis = [(by_num.get(v["lamp"]), v) for v in prs if not v["pr"].get("agree") and by_num.get(v["lamp"])]
+        prsum = {"read": len(prs), "agree": sum(1 for v in prs if v["pr"].get("agree")), "dis": dis}
+        # follow-ups for the round in progress (or the next one)
+        fr = live or next((r for r in rounds if r["status"] == "planned" and r["key"] != "inst"), None)
+        fus = []
+        if fr:
+            plan = self.D.followplan(project)
+            for c in comm:
+                ls = [k for k, L in by_num.items() if L["comm"] == c["comm"]]
+                seen = [k for k in ls if hist[k].get(fr["key"]) is not None]
+                dues = [add_months(inst_day[k], fr["month"]) for k in ls if inst_day.get(k)]
+                planned = dbm.parse_day(plan.get((fr["key"], c["comm"]))) or (min(dues) if dues else None)
+                left = len(ls) - len(seen)
+                late = (today - planned).days if planned and left and today > planned else 0
+                fus.append({"fa": c["fa"], "comm": c["comm"], "group": c["group"], "due": left, "visited": len(seen), "inst": len(ls),
+                            "date": fmt_day(planned, True) if planned else "", "iso": planned.isoformat() if planned else "", "late": late,
+                            "round": fr["key"], "lamps": [by_num[k] for k in ls if hist[k].get(fr["key"]) is None]})
+        # monitoring issues
+        iss = []
+        for i in self.D.missues(project):
+            L = by_num.get(i["lamp"])
+            age = (today - (dbm.parse_day(i["opened"]) or today)).days
+            iss.append(dict(i, lampobj=L or {"num": i["lamp"], "comm": "", "fa": ""}, age=age,
+                            rshort=next((r["short"] for r in rounds if r["key"] == i["round"]), i["round"])))
+        board = {s: [i for i in iss if i["stage"] == s] for s in dbm.BOARD}
+        for k, L in by_num.items():
+            L["m"] = {rk: hist[k].get(rk) for rk in rkeys}
+            L["m"].update({"h" + rk[1:]: hist[k].get("h" + rk[1:]) for rk in rkeys})
+            L["m"]["uses"] = hist[k]["uses"]
+            L["visits"] = {rk: v["id"] for rk, v in hist[k]["visits"].items()}
+        for L in caps:                          # a lamp captured twice: both records share its dates and history
+            first = by_num[str(L["n"])]
+            if first is not L:
+                for key in ("inst_day", "inst_assumed", "m", "visits"):
+                    L[key] = first.get(key)
+        return {"rounds": rounds, "rkeys": rkeys, "cur": cur, "prev": prev, "counts": counts, "cc": cc, "pc": pc, "comm": comm,
+                "uses": uses.most_common(), "hrs": hrs, "prsum": prsum, "fus": fus, "fround": fr, "issues": iss, "board": board,
+                "stages": dbm.BOARD, "hist": hist, "inst": sorted(inst, key=lambda L: (L["comm"], L["n"] or 0)), "by_num": by_num,
+                "visits": visits, "inst_day": inst_day, "today": today}
+
+    # ---- monitoring uploads
+    def ingest_monitoring(self, project, upload, rnd, by):
+        """Reads a monitoring export into visits. Returns (added, problems)."""
+        data = Path(upload["path"]).read_bytes()
+        tpls = self.templates(project, "monitoring") + self.templates(project, "installation")
+        tname = tpls[0].name if tpls else ""
+        fm = self.D.fieldmap(project, tname)
+        visits, problems = mon_mod.read_visits(upload["name"], data, tpls, fm)
+        items, _ = self.items(project)
+        by_num = {}
+        for L in items:
+            if L["n"] is not None:
+                by_num.setdefault(str(L["n"]), L)
+        idates = self.D.install_dates(project)
+        added = 0
+        for v in visits:
+            L = by_num.get(v["lamp"])
+            inst_day = dbm.parse_day((idates.get(v["lamp"]) or {}).get("day")) or (dbm.parse_day(L["day"]) if L and L["day"] else None)
+            vday = dbm.parse_day(v["at"][:10]) if v["at"] else None
+            r = rnd or self.round_for(project, inst_day, vday)
+            inst_photos = []
+            if L:
+                for slot, p in L["photos"].items():
+                    b = self.photo(project, L["id"], slot) if p["present"] else None
+                    if b:
+                        inst_photos.append((slot, b))
+            pr = mon_mod.photo_checks(v, v.get("photo_bytes"), L, inst_photos)
+            photo_path = ""
+            if v.get("photo_bytes"):
+                pdir = self.dir / "monitoring" / project
+                pdir.mkdir(parents=True, exist_ok=True)
+                pp = pdir / f"{upload['sha256'][:10]}_{Path(v['photo_name']).name}"
+                pp.write_bytes(v["photo_bytes"])
+                photo_path = str(pp)
+            vid = self.D.add_visit(project=project, round=r, lamp=v["lamp"], upload=upload["id"], at=v["at"], fa=v["fa"], lat=v["lat"],
+                                   lon=v["lon"], acc=v["acc"], still=v["still"], state=v["state"], hours=v["hours"], battery=v["battery"],
+                                   damage=v["damage"], uses=v["uses"], feedback=v["feedback"], farmer=v["farmer"], photo=photo_path,
+                                   pr=dict(pr, has=v["has"], export=v["export"]), by=by)
+            added += 1
+            if v["state"] and v["state"] != "working":
+                same = [i for i in self.D.missues(project) if i["lamp"] == v["lamp"] and i["stage"] != "Closed"]
+                if not same:
+                    self.D.add_missue(project, v["lamp"], r, v["state"], mon_mod.FAULT.get(v["state"], "Problem found"), v["fa"] or "Field team",
+                                      by, visit=vid)
+        self.D.audit(by, "monitoring export read", f"{upload['name']}: {added} visits, round {rnd or 'by date'}")
+        return added, problems
+
+    # ---- the upload check: exports waiting to go to the review queue
+    def held(self, project, items, exp_alerts, w):
+        out = []
+        groups = {(c.group or "").lower() for c in w["comms"]}
+        comms = {c.name.lower(): c for c in w["comms"]}
+        for u in self.uploads(project):
+            if u["kind"] != "swmaps" or u.get("purpose") == "monitoring" or u.get("released"):
+                continue
+            ls = [L for L in items if L["upload"] == u["id"]]
+            exs = [e for e in w["exports"] if w["ex_up"].get(e.id) == u["id"]]
+            label = exs[0].label if exs else Path(u["name"]).stem
+            parts = label.split("_")
+            chips = []
+            if len(parts) >= 4:
+                g, cm, who, day = parts[0], parts[1], parts[2], parts[3]
+                gok = any(g.lower() in x for x in groups)
+                c = comms.get(cm.lower())
+                fas = {L["fa"] for L in ls}
+                wok = any(who.lower()[:3] in f.lower().replace(" ", "") for f in fas)
+                dok = any(L["day"] == day[:10] for L in ls)
+                chips = [("green" if gok else "amber", "Farmer group", g, "✓ in the allocation" if gok else "not in the allocation"),
+                         ("green" if c else "amber", "Community", cm, f"✓ allocated to {c.group}" if c else "not in the allocation"),
+                         ("green" if wok else "amber", "Field assistant", who, f"✓ {sorted(fas)[0]}" if wok and fas else "differs from the records"),
+                         ("green" if dok else "amber", "Date", day, "✓ same day as the pins" if dok else "differs from the pins")]
+            else:
+                chips = [("amber", "File name", label, "not GROUP_Community_Field assistant_date")]
+            acc = [e for e in exs if e.accepted]
+            if acc:
+                chips.append(("green" if acc[0].score >= 0.999 else "amber", "Template", acc[0].template,
+                              "✓ matches" if acc[0].score >= 0.999 else f"{round(acc[0].score * 100)}% match"))
+            rej = [e for e in exs if not e.accepted]
+            whole = [a for e in exs for a in exp_alerts.get(e.label, []) if a["dec"] != "cleared"]
+            probs = [(L, [a for a in L["alerts"] if a["dec"] != "cleared" and a["sev"] in ("High", "Medium")]) for L in ls]
+            probs = [(L, a) for L, a in probs if a]
+            red = sum(1 for _, al in probs for a in al if a["sev"] == "High") + sum(1 for a in whole if a["sev"] == "High")
+            amber = sum(1 for _, al in probs for a in al if a["sev"] == "Medium") + sum(1 for a in whole if a["sev"] == "Medium")
+            out.append({"upload": u, "label": label, "lamps": ls, "chips": chips, "whole": whole, "probs": probs, "red": red,
+                        "amber": amber, "rejected": rej, "fa": ", ".join(sorted({L["fa"] for L in ls})) or "—",
+                        "ok": len(ls) - len(probs)})
+        return out
+
+
+def lamp_neighbour(L, items):
+    """The nearest other lamp of the same community (for side-by-side photos)."""
+    best = None
+    for o in items:
+        if o is L or o["comm"] != L["comm"] or o["lat"] is None or L["lat"] is None:
+            continue
+        d = haversine_km(L["lat"], L["lon"], o["lat"], o["lon"])
+        if best is None or d < best[0]:
+            best = (d, o)
+    return best[1] if best else None
+
+
+def safe_name(s):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", str(s or "")).strip("_")[:80] or "file"

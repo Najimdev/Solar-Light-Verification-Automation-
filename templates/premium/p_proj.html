@@ -1,0 +1,112 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}{% from "premium/_pj.html" import pswitch, ptag %}
+{%- macro stchip(s, h=None) -%}{% if s %}<span class="stchip s-{{ s }}">{{ slabel[s] }}{% if h %} · {{ h|round(1)|replace('.0','') }} h{% endif %}</span>{% elif s == '' %}<span class="stchip s-none">State not given</span>{% else %}<span class="stchip s-none">Not visited</span>{% endif %}{%- endmacro %}
+{%- set cur = mon.cur %}{% set prev = mon.prev %}{% set cc = mon.cc %}{% set pc = mon.pc %}{% set inst_n = mon.counts.installed %}
+<section class="pg" id="p-project" data-title="Project overview">
+<div class="pagehead"><div><h1>{{ si('chart') }} Solar Light: project overview</h1>
+<p class="muted">{{ kp.alloc }} lamps allocated, {{ inst_n }} installed in {{ mon.comm|length }} communities.{% if mon.rounds|length > 1 %} Monitoring runs to {{ mon.rounds[-1].when.split(' to ')[-1] }}.{% endif %}</p></div>
+<div class="headactions"><a class="button primary" href="#rounds" data-go="rounds">{{ icon('doc') }} Open a monitoring survey</a><a class="button" href="#reports" data-go="reports">{{ icon('download') }} Reports</a></div></div>
+<div class="banner info samplebar">{{ icon('calendar',16) }} <span>As of <b>{{ today.strftime('%d %b %Y') }}</b>{% if cur.status == 'live' %}, during the {{ cur.short }} round{% endif %}.{% if mon.inst|selectattr('inst_assumed')|list %} {{ mon.inst|selectattr('inst_assumed')|list|length }} lamps have no date installed yet, so their rounds count from the capture date.{% endif %}</span></div>
+
+<section class="card phases rise"><div class="cardhead"><h2>{{ icon('clock') }} Project phases</h2><span class="small muted">Rounds at {{ settings.round_months|join(', ') }} months. You can change them in Settings.</span></div>
+<ol class="phaseline">
+{% for r in mon.rounds %}{% set c = mon.counts.get(r.key, {}) %}{% set pct = 100 if r.key == 'inst' else ((100*c.seen/inst_n)|round|int if inst_n else 0) %}
+<li class="ph ph-{{ r.status }}"><a href="#rounds" data-go="rounds" data-round="{{ r.key }}">
+  <i class="phdot">{% if r.status=='done' %}{{ icon('check',14) }}{% elif r.status=='live' %}{{ si('play',12) }}{% else %}{{ icon('clock',14) }}{% endif %}</i>
+  <b>{{ r.name }}</b><small>{{ r.when }}</small>
+  <span class="phbar"><i style="width:{{ pct }}%"></i></span>
+  <small class="phn">{% if r.key=='inst' %}{{ inst_n }} lamps installed and checked{% elif c.seen %}{{ c.seen }} of {{ inst_n }} visited · {{ c.pct }}% working{% elif r.status == 'planned' %}Starts {{ r.when.split(' to ')[0] }}{% else %}No visit uploaded yet{% endif %}</small>
+</a></li>{% endfor %}
+<li class="ph ph-{{ 'done' if mon.rounds[-1].status == 'done' else 'planned' }}"><a href="#reports" data-go="reports"><i class="phdot">{{ icon('doc',14) }}</i><b>Year-one summary</b><small>After the last round</small><span class="phbar"><i style="width:0"></i></span><small class="phn">Builds itself from every round</small></a></li>
+</ol></section>
+
+<div class="filterbar"><label>State <select data-pf="state"><option value="">All states</option>{% for s in mon.comm|map(attribute='state')|unique|sort if s %}<option>{{ s }}</option>{% endfor %}</select></label>
+<label>LGA <select data-pf="lga"><option value="">All LGAs</option>{% for l in mon.comm|map(attribute='lga')|unique|sort if l %}<option>{{ l }}</option>{% endfor %}</select></label>
+<label>Farmer group <select data-pf="group"><option value="">All groups</option>{% for g in groups %}<option>{{ g.group }}</option>{% endfor %}</select></label>
+<span class="small muted" data-pfnote data-total="{{ mon.comm|length }}">Showing all {{ mon.comm|length }} communities</span></div>
+
+<div class="kpis kpis6 rise">
+  <a class="kpi accent" href="#rounds" data-go="rounds"><span>{{ si('lamp',15) }} Installed</span><b data-count="{{ inst_n }}">{{ inst_n }}</b><small>checked in the installation report</small></a>
+  <a class="kpi" href="#rounds" data-go="rounds" data-round="{{ cur.key }}"><span>{{ icon('map',15) }} Still in place</span><b data-count="{{ cc.inplace }}">{{ cc.inplace }}</b><small>of {{ cc.seen }} visited at {{ cur.short }}</small></a>
+  <a class="kpi good" href="#rounds" data-go="rounds" data-round="{{ cur.key }}" data-sf="working"><span>{{ icon('check',15) }} Working</span><b data-count="{{ cc.working }}">{{ cc.working }}</b><small>{{ cc.pct }}%{% if prev and prev.key != 'inst' %} · was {{ pc.pct }}% at {{ prev.short }}{% endif %}</small><i class="kbar"><i style="width:{{ cc.pct }}%"></i></i></a>
+  <a class="kpi warn" href="#rounds" data-go="rounds" data-round="{{ cur.key }}" data-sf="dim"><span>{{ si('sun',15) }} Dim or faulty</span><b data-count="{{ cc.dim + cc.faulty }}">{{ cc.dim + cc.faulty }}</b><small>{{ cc.dim }} dim · {{ cc.faulty }} faulty</small></a>
+  <a class="kpi bad" href="#missues" data-go="missues"><span>{{ icon('alert',15) }} Damaged</span><b data-count="{{ cc.damaged }}">{{ cc.damaged }}</b><small>repairs tracked to closure</small></a>
+  <a class="kpi bad" href="#missues" data-go="missues"><span>{{ icon('flag',15) }} Missing</span><b data-count="{{ cc.stolen + cc.removed }}">{{ cc.stolen + cc.removed }}</b><small>{{ cc.stolen }} stolen · {{ cc.removed }} removed</small></a>
+</div>
+
+<div class="dashgrid rise">
+<section class="card"><div class="cardhead"><h2>{{ icon('refresh') }} Lamp state over time</h2><span class="small muted">Share of lamps visited in each round</span></div>
+<div class="stackrows"><div class="stackrow"><span>Installation</span><span class="stack"><i class="s-working" style="width:{{ 100 if inst_n else 0 }}%" data-tip="Installed: {{ inst_n }}" tabindex="0"></i></span><b>{{ inst_n }}</b></div>
+{% for r in mon.rounds if r.key != 'inst' %}{% set c = mon.counts[r.key] %}{% if c.seen %}<div class="stackrow"><span>{{ r.short }}{{ ', so far' if r.status == 'live' }}</span><span class="stack">{% for k, l, t in states %}{% if c[k] %}<i class="s-{{ k }}" style="width:{{ (100*c[k]/c.seen)|round(1) }}%" data-tip="{{ l }}: {{ c[k] }}" tabindex="0"></i>{% endif %}{% endfor %}</span><b>{{ c.seen }}</b></div>
+{% else %}<div class="stackrow planned"><span>{{ r.short }}</span><span class="stack"><i class="s-none" style="width:100%"></i></span><b>—</b></div>{% endif %}{% endfor %}</div>
+<p class="legend small">{% for k, l, t in states %}<span><i class="sw s-{{ k }}"></i>{{ l }}</span> {% endfor %}</p></section>
+
+<section class="card"><div class="cardhead"><h2>{{ icon('users') }} What the lamps are used for</h2><span class="small muted">From each lamp's latest survey. A lamp can have more than one use.</span></div>
+{% if mon.uses %}<div class="usebars">{% for u, n in mon.uses %}<div class="userow"><span>{{ u }}</span><span class="fbar"><span class="grow" style="width:{{ (100*n/inst_n)|round(1) if inst_n else 0 }}%"></span></span><b>{{ (100*n/inst_n)|round|int if inst_n else 0 }}%</b></div>{% endfor %}</div>
+{% else %}<p class="small muted">No use answers yet. They come from a "use" question in the monitoring survey template.</p>{% endif %}
+<div class="hrsbox">{% for r in mon.rounds if r.key != 'inst' %}{% if mon.hrs[r.key] %}<div><b>{{ mon.hrs[r.key] }} h</b><small>light a night at {{ r.short }}</small></div>{% endif %}{% endfor %}<div><b>{{ (mon.uses|selectattr(0,'equalto','Children studying')|list or [[0,0]])[0][1] }}</b><small>homes where children study by it</small></div></div>
+</section>
+</div>
+
+<section class="card rise"><div class="cardhead"><h2>{{ si('eye') }} Photo checks on monitoring visits</h2><span class="small muted">Every monitoring photo is checked: is it there and clear, taken at the lamp's pin, and not the installation photo again? A visit is flagged when the photo and the survey disagree. A person decides.</span></div>
+<div class="prsum"><div class="prbig"><b>{{ mon.prsum.agree }}</b><small>of {{ mon.prsum.read }} photos agree with the survey</small></div>
+<ul class="prlist">{% for L, v in mon.prsum.dis[:8] %}<li><span class="badge Critical">Disagrees</span><b>Lamp {{ L.num }}</b> <span class="muted small">{{ L.comm }} · {{ v.fa or L.fa }}</span><span class="small">{{ v.pr.note }}</span><a class="button small ghost" href="#survey/{{ v.id }}" data-go="survey/{{ v.id }}">Check the survey</a></li>{% else %}<li class="muted small">No disagreement.</li>{% endfor %}</ul></div></section>
+
+<section class="card flush rise"><div class="cardhead pad"><h2>{{ icon('globe') }} Communities</h2><span class="small muted">Click a community to see it on the map</span></div>
+<div class="tblwrap"><table class="tbl compact" data-ptable>
+<tr><th>Community</th><th>LGA, state</th><th>Group</th><th>Field assistant</th><th class="num">Installed</th>{% if prev and prev.key != 'inst' %}<th class="num">Working at {{ prev.short }}</th>{% endif %}<th>{{ cur.short }}, visited</th><th class="num">Working</th><th class="num">Dim, faulty, damaged</th><th class="num">Missing</th></tr>
+{% for c in mon.comm %}<tr class="clickable" data-comm="{{ c.comm }}" data-lga="{{ c.lga }}" data-state="{{ c.state }}" data-group="{{ c.group }}"><td><b>{{ c.comm }}</b></td><td class="small">{{ c.lga or '—' }}{{ ', ' ~ c.state if c.state }}</td><td class="small">{{ c.group }}</td><td class="small">{{ c.fa }}</td><td class="num">{{ c.inst }}</td>{% if prev and prev.key != 'inst' %}<td class="num">{{ c.wp }}</td>{% endif %}
+<td><span class="minibar"><i style="width:{{ (100*c.seen/c.inst)|round }}%"></i></span> <span class="small">{{ c.seen }} of {{ c.inst }}</span></td><td class="num">{{ c.w }}</td><td class="num">{% if c.prob %}<span class="dpill due">{{ c.prob }}</span>{% else %}0{% endif %}</td><td class="num">{% if c.gone %}<span class="dpill late">{{ c.gone }}</span>{% else %}0{% endif %}</td></tr>{% else %}<tr><td colspan="10" class="muted small">No installed lamps yet.</td></tr>{% endfor %}
+</table></div>
+<div class="emptystate" data-pempty hidden>{{ icon('search') }}<b>No community matches these filters</b><button type="button" class="small" data-pclear>Clear filters</button></div></section>
+</section>
+
+<section class="pg" id="p-rounds" data-title="Monitoring rounds" data-cur="{{ cur.key }}">
+<div class="pagehead"><div><h1>{{ icon('refresh') }} Monitoring rounds</h1><p class="muted">Every installed lamp is visited again at {{ settings.round_months|join(', ') }} months. Pick a round to see each lamp's state then. Upload a monitoring survey export on SW Maps uploads.</p></div>
+<div class="headactions"><a class="button" href="#settings" data-go="settings">{{ icon('gear') }} Change round dates</a><a class="button primary" href="#uploads" data-go="uploads">{{ icon('upload') }} Upload a survey export</a></div></div>
+<nav class="grouptabs roundtabs" aria-label="Rounds">{% for r in mon.rounds %}<button type="button" data-rtab="{{ r.key }}" class="{{ 'on' if r.key==cur.key }}" aria-pressed="{{ 'true' if r.key==cur.key else 'false' }}">{{ r.short }}<small>{{ {'done':'Done','live':'In progress','planned':'Planned'}[r.status] }}</small></button>{% endfor %}</nav>
+<div class="roundsum" data-roundsum></div>
+<div class="maptools"><button type="button" class="fchip on" data-rsf="" aria-pressed="true">All</button>{% for k, l, t in states %}<button type="button" class="fchip" data-rsf="{{ k }}" aria-pressed="false"><i class="sw s-{{ k }}"></i>{{ l }}</button>{% endfor %}<button type="button" class="fchip" data-rsf="none" aria-pressed="false"><i class="sw s-none"></i>Not visited yet</button></div>
+<section class="card flush"><div class="tblwrap"><table class="tbl compact" data-rtable>
+<tr><th>Lamp</th><th>Community</th><th>Field assistant</th><th data-rcol="inst">Installation</th>{% for r in mon.rounds if r.key != 'inst' %}<th data-rcol="{{ r.key }}">{{ r.short }}</th>{% endfor %}<th>Photo check</th><th></th></tr>
+{% for L in mon.inst %}{% set h = mon.hist[L.n|string] %}{% set lv = h.last %}
+<tr class="clickable" data-go="{{ ('survey/' ~ lv.id) if lv else ('lamp/' ~ L.id) }}" data-mi="{{ L.id }}" data-inst="working"{% for r in mon.rounds if r.key != 'inst' %} data-{{ r.key }}="{{ h[r.key] if h[r.key] is not none and h[r.key] != '' else ('unknown' if h[r.key] == '' else 'none') }}"{% endfor %}><td><b>{{ L.num }}</b></td><td class="small">{{ L.comm }}</td><td class="small">{{ L.fa }}</td>
+<td data-rcol="inst"><span class="stchip s-working">Installed</span>{% if L.inst_day %}<div class="small muted">{{ L.inst_day|nicedate }}</div>{% endif %}</td>{% for r in mon.rounds if r.key != 'inst' %}<td data-rcol="{{ r.key }}">{% if h.visits.get(r.key) %}<a href="#survey/{{ h.visits[r.key].id }}" data-go="survey/{{ h.visits[r.key].id }}">{{ stchip(h[r.key], h['h' ~ r.key[1:]]) }}</a>{% elif r.status == 'planned' %}<span class="stchip s-none">Planned</span>{% else %}{{ stchip(None) }}{% endif %}</td>{% endfor %}
+<td>{% if lv and lv.pr %}{% if lv.pr.agree %}<span class="badge Clean">Agrees</span>{% else %}<span class="badge Critical" title="{{ lv.pr.note }}">Disagrees</span>{% endif %}{% else %}<span class="muted small">—</span>{% endif %}</td>
+<td class="right-actions">{% if lv %}<a class="button small ghost" href="#survey/{{ lv.id }}" data-go="survey/{{ lv.id }}">Survey</a>{% else %}<a class="button small ghost" href="#lamp/{{ L.id }}" data-go="lamp/{{ L.id }}">Lamp</a>{% endif %}</td></tr>{% else %}<tr><td colspan="9" class="muted small">No installed lamps yet.</td></tr>{% endfor %}
+</table></div>
+<div class="emptystate" data-rempty hidden>{{ icon('search') }}<b>No lamp in this state in this round</b><button type="button" class="small" data-rclear>Show all</button></div></section>
+</section>
+
+<section class="pg" id="p-follow" data-title="Follow-up visits">
+<div class="pagehead"><div><h1>{{ icon('calendar') }} Follow-up visits</h1><p class="muted">{% if mon.fround %}{{ mon.fround.name }} visits left per field assistant and community. A visit is overdue when its planned date has passed.{% else %}No round is open or coming.{% endif %}</p></div></div>
+{{ pswitch(projects) }}
+{% set due = mon.fus|sum(attribute='due') %}{% set late = mon.fus|selectattr('late')|list %}
+<div class="kpis rise"><div class="kpi accent"><span>{{ icon('map',15) }} Visited this round</span><b>{{ mon.fus|sum(attribute='visited') }}</b><small>of {{ inst_n }} lamps</small></div>
+<div class="kpi warn"><span>{{ icon('clock',15) }} Still to visit</span><b>{{ due }}</b><small>{% if mon.fround %}round closes {{ mon.fround.when.split(' to ')[-1] }}{% endif %}</small></div>
+<div class="kpi bad"><span>{{ icon('alert',15) }} Overdue</span><b>{{ late|sum(attribute='due') }}</b><small>in {{ late|length }} communit{{ 'ies' if late|length != 1 else 'y' }}</small></div>
+<div class="kpi"><span>{{ icon('refresh',15) }} Repair re-visits</span><b>{{ mon.board['Fixed']|length }}</b><small>check a fixed lamp works</small></div></div>
+<section class="card flush"><div class="tblwrap"><table class="tbl compact">
+<tr><th>Field assistant</th><th>Community</th><th>Visited</th><th class="num">Left</th><th>Planned visit</th><th>Status</th><th></th></tr>
+{% for f in mon.fus|sort(attribute='late', reverse=True) %}<tr data-proj="solar" class="{{ 'laterow' if f.late }}"><td><b>{{ f.fa }}</b></td><td>{{ f.comm }}<div>{{ ptag('solar','Solar Light') }}</div></td><td><span class="minibar"><i style="width:{{ (100*f.visited/f.inst)|round }}%"></i></span> <span class="small">{{ f.visited }} of {{ f.inst }}</span></td><td class="num">{{ f.due }}</td>
+<td><form class="row" data-apiform="/api/followplan"><input type="hidden" name="comm" value="{{ f.comm }}"><input type="hidden" name="round" value="{{ f.round }}"><input type="date" name="day" value="{{ f.iso }}" aria-label="Planned visit for {{ f.comm }}" data-autosave></form></td>
+<td>{% if f.late %}<span class="dpill late">Overdue {{ f.late }} day{{ 's' if f.late>1 }}</span>{% elif f.due %}<span class="dpill due">Due</span>{% else %}<span class="dpill">Done</span>{% endif %}</td>
+<td class="right-actions">{% if f.due %}<button type="button" class="small" data-api="/api/followup/email" data-f-comm="{{ f.comm }}">{{ icon('mail',14) }} Remind</button>{% endif %}</td></tr>{% else %}<tr><td colspan="7" class="muted small">No visits to plan yet.</td></tr>{% endfor %}
+</table></div></section>
+</section>
+
+<section class="pg" id="p-missues" data-title="Monitoring issues">
+<div class="pagehead"><div><h1>{{ icon('flag') }} Monitoring issues</h1><p class="muted">Every problem found in a monitoring round is tracked until the lamp is repaired or the case is closed. A survey with a lamp that is not working opens one by itself.</p></div></div>
+{{ pswitch(projects) }}
+<div class="board" data-board>{% for s in mon.stages %}<section class="bcol" data-stage="{{ s }}"><h3>{{ s }} <span class="pill light" data-bcount>{{ mon.board[s]|length }}</span></h3>
+{% for i in mon.board[s] %}<article class="bcard s-{{ i.state }}" data-proj="{{ i.project }}" data-issue-id="{{ i.id }}"><div class="bhead"><b>#{{ i.id }} Lamp {{ i.lampobj.num }}</b>{{ stchip(i.state) }}</div><p>{{ i.problem }}</p><small class="muted">{{ ptag(i.project, 'Solar Light') }} {{ i.lampobj.comm }} · found at {{ i.rshort }} · {{ i.owner }} · {{ i.age }} day{{ 's' if i.age != 1 }}</small>
+{% if s != 'Closed' %}<button type="button" class="small ghost" data-advance="{{ i.id }}" data-next="{{ mon.stages[mon.stages.index(s)+1] }}">Move to {{ mon.stages[mon.stages.index(s)+1] }} {{ icon('right',13) }}</button>{% endif %}</article>{% endfor %}
+</section>{% endfor %}</div>
+</section>
+
+<section class="pg" id="p-reports" data-title="Reports">
+<div class="pagehead"><div><h1>{{ icon('doc') }} Reports</h1><p class="muted">One report per phase, built from the reviewed data. Each download is fingerprinted in the audit trail.</p></div></div>
+<section class="card flush"><table class="tbl rows">
+{% for r in reports %}<tr><td><b>{{ r.name }}</b><div class="sub">{{ r.what }}</div></td><td>{% if r.state=='Ready' %}<span class="badge Clean">Ready</span>{% elif r.state=='Draft' %}<span class="badge Check">Draft, {{ r.n }}</span>{% else %}<span class="badge Unchecked">{{ r.state }}</span>{% endif %}</td><td class="small">{{ r.when }}</td>
+<td class="right-actions">{% if r.state!='Planned' %}<button type="button" class="small" data-rpreview="{{ r.key }}" data-rname="{{ r.name }}" data-rwhat="{{ r.what }}" data-rwhen="{{ r.when }}">{{ si('eye',14) }} Preview</button><a class="button small ghost" href="/download/report/{{ r.key }}.xlsx" data-dl>{{ icon('download',14) }} Excel</a><a class="button small ghost" href="/download/report/{{ r.key }}.pdf" data-dl>PDF</a>{% else %}<span class="small muted">Builds itself when the round has visits</span>{% endif %}</td></tr>{% endfor %}
+</table></section>
+</section>

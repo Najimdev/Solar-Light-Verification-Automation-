@@ -5,3 +5,5 @@ pyxlsb>=1.0.10      # the allocation workbook is .xlsb
 pillow>=10.0
 numpy>=1.26
 pytesseract>=0.3.10 # reads the lamp number from the photos (also needs the Tesseract program)
+reportlab>=4.0      # printable PDF checklists and round reports (new in Premium Project)
+pyzipper>=0.3.6     # the password-locked proof archive (new in Premium Project)

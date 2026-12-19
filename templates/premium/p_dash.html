@@ -1,0 +1,79 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}
+<section class="pg" id="p-dash" data-title="Dashboard">
+<div class="pagehead"><div><h1>{{ greet }}</h1>
+<p class="muted">{% if kp.sub %}{{ kp.sub }} lamp{{ 's' if kp.sub != 1 }} waiting for your final approval. {% endif %}{{ kp.lamps }} of {{ kp.alloc }} allocated lamps captured so far.</p></div>
+<div class="headactions"><a class="button primary" href="#final" data-go="final">{{ icon('check') }} Review approvals</a>
+<a class="button" href="#queue" data-go="queue">{{ icon('list') }} Start reviewing</a>
+<a class="button" href="#uploads" data-go="uploads">{{ icon('upload') }} Upload exports</a></div></div>
+{% if not kp.cap %}<div class="banner info">{{ icon('info',16) }} <span><b>No lamps yet.</b> Upload the allocation workbook and the SW Maps exports on <a href="#uploads" data-go="uploads">SW Maps uploads</a>. Each export waits at the upload check until you send it to the review queue.</span></div>{% endif %}
+{% for p in problems[:3] %}<div class="banner warn">{{ icon('alert',16) }} <span>{{ p }}</span></div>{% endfor %}
+
+<div class="kpis kpis6 rise">
+  <a class="kpi accent" href="#alloc" data-go="alloc"><span>{{ si('lamp',15) }} Coverage</span><b data-count="{{ kp.cov }}">{{ kp.cov }}%</b><small>{{ kp.lamps }} of {{ kp.alloc }} lamps captured</small><i class="kbar"><i style="width:{{ [kp.cov,100]|min }}%"></i></i></a>
+  <a class="kpi" href="#queue" data-go="queue"><span>{{ icon('list',15) }} Reviewed</span><b data-count="{{ kp.rv }}">{{ kp.rv }}</b><small>{{ (100*kp.rv/kp.cap)|round|int if kp.cap else 0 }}% of {{ kp.cap }} captures</small></a>
+  <a class="kpi good" href="#final" data-go="final"><span>{{ icon('check',15) }} Final approved</span><b data-count="{{ kp.ap }}">{{ kp.ap }}</b><small>{{ kp.sub }} awaiting · {{ kp.ret }} returned</small></a>
+  <a class="kpi bad" href="#queue" data-go="queue" data-qpreset="flag"><span>{{ icon('flag',15) }} Flagged</span><b data-count="{{ kp.flag }}">{{ kp.flag }}</b><small>{{ (100*kp.flag/kp.cap)|round|int if kp.cap else 0 }}% of captures</small></a>
+  <a class="kpi warn" href="#queue" data-go="queue" data-qpreset="check"><span>{{ icon('alert',15) }} To check</span><b data-count="{{ kp.check }}">{{ kp.check }}</b><small>{{ kp.ok }} clean</small></a>
+  <a class="kpi bad" href="#queue" data-go="queue"><span>{{ icon('shield',15) }} High risk</span><b data-count="{{ kp.hi }}">{{ kp.hi }}</b><small>{{ kp.md }} medium · {{ kp.lo }} low</small></a>
+</div>
+
+<section class="card flush rise">
+<div class="cardhead pad"><h2>{{ icon('refresh') }} Justifications by farmer group</h2><span class="small muted">Each cell: how many, and the days the oldest has waited. Red is more than 3 days.</span></div>
+<div class="fukpis"><div><b>{{ J.toemail|length }}</b><span>To email</span></div><div class="{{ 'late' if J.waiting|selectattr('days','gt',3)|list }}"><b>{{ J.waiting|length }}</b><span>Waiting for the team</span></div><div><b>{{ J.responded|length }}</b><span>Responded, to decide</span></div><div><b>{{ J.approved|length }}</b><span>Approved</span></div><div><b>{{ J.recapture|length }}</b><span>Lamps to recapture</span></div><div><b>{{ J.recaptured|length }}</b><span>Recaptured</span></div></div>
+<div class="tblwrap"><table class="tbl compact futbl">
+<tr><th>Farmer group</th><th class="num">To email</th><th>Waiting for the team</th><th>Responded, to decide</th><th class="num">Approved</th><th>Lamps to recapture</th><th class="num">Recaptured</th><th class="num">Turnaround</th></tr>
+{% macro dp(c) %}{% if c[0] %}<span class="dpill{{ ' late' if c[1] > 3 else ' due' if c[1] > 1 }}"><b>{{ c[0] }}</b> · {{ c[1] }} day{{ 's' if c[1] != 1 }}</span>{% else %}<span class="muted">—</span>{% endif %}{% endmacro %}
+{% for g in jgroups %}<tr class="{{ 'laterow' if g.waiting[1] > 3 }}"><td><a href="#just" data-go="just"><b>{{ g.group }}</b></a></td><td class="num">{{ g.toemail[0] }}</td><td>{{ dp(g.waiting) }}</td><td>{{ dp(g.responded) }}</td><td class="num">{{ g.approved }}</td><td>{{ dp(g.recapture) }}</td><td class="num">{{ g.recaptured }}</td><td class="num small">{{ g.turn }}</td></tr>
+{% else %}<tr><td colspan="8" class="muted small">No farmer groups yet.</td></tr>{% endfor %}
+</table></div>
+</section>
+
+<div class="dashgrid rise">
+<section class="card"><h2>{{ icon('list') }} Pipeline</h2>
+<div class="funnel">{% for label, n, go in funnel %}<a class="frow" href="#{{ go }}" data-go="{{ go }}"><span class="flabel">{{ label }}</span><span class="fbar"><span class="grow" style="width: {{ (100*n/funnel[0][1])|round(1) if funnel[0][1] else 0 }}%"></span></span><b>{{ n }}</b><small>{{ (100*n/funnel[0][1])|round|int if funnel[0][1] else 0 }}%</small></a>{% endfor %}</div>
+</section>
+<section class="card"><h2>{{ icon('shield') }} Risk mix</h2>
+{% set tot = kp.cap or 1 %}{% set hh = 100*kp.hi/tot %}{% set mm = 100*kp.md/tot %}
+<div class="donutwrap"><div class="donut spin" style="background: {% if kp.cap %}conic-gradient(var(--bad) 0 {{ hh }}%, var(--orange) {{ hh }}% {{ hh+mm }}%, var(--good) {{ hh+mm }}% 100%){% else %}#ECE6EE{% endif %}"><span><b>{{ kp.cap }}</b><small>captures</small></span></div>
+<ul class="dlegend"><li><i style="background: var(--bad)"></i> High <b>{{ kp.hi }}</b></li><li><i style="background: var(--orange)"></i> Medium <b>{{ kp.md }}</b></li><li><i style="background: var(--good)"></i> Low <b>{{ kp.lo }}</b></li></ul></div>
+<p class="small muted">Risk is weighed by your past decisions: a check you usually confirm counts more, one you usually clear counts less. Review high risk first.</p></section>
+</div>
+
+<div class="dashgrid wide rise">
+<section class="card flush"><div class="cardhead pad"><h2>{{ icon('map') }} Where lamps were captured</h2><span class="legend small"><i class="sw" style="background:#C8323B"></i>Flagged <i class="sw" style="background:#F28B2D"></i>Check <i class="sw" style="background:#1E8E5A"></i>Clean <a class="button small ghost" href="#map" data-go="map">{{ icon('external',14) }} Open the lamp map</a></span></div>
+{{ map_mini|safe }}
+</section>
+<section class="card"><h2>{{ icon('flag') }} Review these first</h2>
+<ul class="prio">{% for L in prio %}<li><a href="#lamp/{{ L.id }}" data-go="lamp/{{ L.id }}"><b>Lamp {{ L.num }}</b> <span class="muted small">{{ L.comm }} · {{ L.group }}</span></a>
+<span class="riskpill {{ 'hi' if L.risk >= 60 else 'md' if L.risk >= 30 else 'lo' }}">{{ L.risk }}</span>
+<div class="small muted clip">{{ L.issue[2] if L.issue }}</div></li>{% else %}<li class="muted small">No flagged lamp is waiting.</li>{% endfor %}</ul>
+</section>
+</div>
+
+<div class="dashgrid rise">
+<section class="card"><h2>{{ icon('users') }} Coverage by farmer group</h2>
+<table class="tbl compact"><tr><th>Group</th><th class="num">Allocated</th><th class="num">Captured</th><th>Progress</th><th>Auto check</th><th class="num">Flagged</th></tr>
+{% for g in groups %}<tr><td><a href="#queue" data-go="queue" data-qgroupset="{{ g.group }}">{{ g.group }}</a></td><td class="num">{{ g.alloc }}</td><td class="num">{{ g.cap }}</td>
+<td><span class="stack grow" title="approved, reviewed, captured of allocated"><span class="s-ap" style="width: {{ 100*g.ap/g.alloc if g.alloc else 0 }}%"></span><span class="s-rv" style="width: {{ 100*(g.rv-g.ap)/g.alloc if g.alloc else 0 }}%"></span><span class="s-cp" style="width: {{ 100*(g.cap-g.rv)/g.alloc if g.alloc else 0 }}%"></span></span></td>
+<td><span class="stack vstack grow"><span class="v-ok" style="width: {{ 100*g.ok/g.cap if g.cap else 0 }}%"></span><span class="v-flag" style="width: {{ 100*g.flag/g.cap if g.cap else 0 }}%"></span><span class="v-nc" style="width: {{ 100*g.check/g.cap if g.cap else 0 }}%"></span></span></td>
+<td class="num">{% if g.flag %}<span class="bad-text">{{ g.flag }}</span>{% else %}0{% endif %}</td></tr>{% else %}<tr><td colspan="6" class="muted small">No farmer groups yet.</td></tr>{% endfor %}</table>
+<p class="legend small"><i class="sw s-approved"></i> Approved <i class="sw s-submitted"></i> Reviewed <i class="sw s-captured"></i> Captured <i class="sw"></i> Not captured · Auto check: <i class="sw v-ok"></i> Clean <i class="sw v-flag"></i> Flagged <i class="sw v-nc"></i> To check</p>
+</section>
+<section class="card"><h2>{{ icon('alert') }} Most common issues</h2>
+<ul class="hbars">{% for msg, n, sev in issues %}<li><span class="hlabel">{{ msg }}</span><span class="hbar {{ sev }}"><span class="grow" style="width: {{ 100*n/issues[0][1] }}%"></span></span><b>{{ n }}</b></li>{% else %}<li class="muted small">No open issue.</li>{% endfor %}</ul>
+<p class="small muted">Excludes flags reviewers cleared.</p></section>
+</div>
+
+<section class="card rise newfeat" data-feat="F6"><h2>{{ icon('clock') }} Lamps captured per day <span class="newtag">New</span></h2>
+{% set mx = (days|map(attribute=1)|max) if days else 1 %}
+<div class="spark">{% for d, n, fl in days %}<div class="sbar{{ ' hl' if fl }}" tabindex="0" data-tip="{{ d }}: {{ n }} lamp{{ '' if n==1 else 's' }} captured{{ ', ' ~ fl ~ ' flagged' if fl else '' }}"><span class="grow" style="height: {{ 8 + (90*n/mx)|round|int }}px"></span><small>{{ d }}</small><b>{{ n }}</b></div>{% else %}<p class="muted small">No captures yet.</p>{% endfor %}</div>
+<p class="small muted">Captures per day, last 14 days with captures. A low day next to a high one is worth a call. Point at a bar for the detail.</p></section>
+
+<section class="card flush rise"><div class="cardhead pad"><h2>{{ icon('users') }} By community</h2><span class="small muted">Who captured each community and how long they spent in the field.</span></div>
+<div class="tblwrap"><table class="tbl compact">
+<tr><th>Community</th><th>Group</th><th>State</th><th>Captured by</th><th>First to last capture</th><th class="num">Time in field</th><th>Progress</th><th>Status</th></tr>
+{% for c in comms %}<tr><td><b>{{ c.comm }}</b></td><td>{{ c.group }}</td><td>{{ c.state or '—' }}</td><td>{{ c.fa }}</td><td>{% if c.first %}{{ c.date }} · {{ c.first }} to {{ c.last }}{% else %}<span class="muted">—</span>{% endif %}</td><td class="num">{{ c.tif or '—' }}</td>
+<td><span class="stack grow"><span class="s-ap" style="width: {{ 100*c.ok/c.alloc if c.alloc else 0 }}%"></span><span class="s-rv" style="width: {{ 100*c.check/c.alloc if c.alloc else 0 }}%"></span><span class="s-cp" style="width: {{ 100*c.flag/c.alloc if c.alloc else 0 }}%"></span></span> <small class="muted">{{ c.cap }}/{{ c.alloc }}</small></td>
+<td>{% if c.flag %}<span class="badge Critical">{{ c.flag }} flagged</span>{% elif c.cap < c.alloc %}<span class="badge Check">{{ c.alloc - c.cap }} to capture</span>{% else %}<span class="badge Clean">Done</span>{% endif %}</td></tr>{% else %}<tr><td colspan="8" class="muted small">No communities yet. Upload the allocation workbook.</td></tr>{% endfor %}
+</table></div></section>
+</section>

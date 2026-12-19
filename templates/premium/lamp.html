@@ -1,0 +1,158 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}
+{% set SECS = [('num','hash','Lamp number'),('comm','users','Community'),('pin','pin','Pin'),('photo','camera','Photos'),('tamper','shield','Tamper check'),('alloc','lamp','Allocation')] %}
+{% macro secal(sec) %}{{ L.alerts|selectattr('sec','equalto',sec)|list }}{% endmacro %}
+{% macro flag(a) -%}
+<div class="flag sev-{{ a.sev }}{{ ' decided is-' ~ a.dec if a.dec }}" data-flag data-alert="{{ a.id }}"><span class="sevdot"></span><span class="msg"><b class="subj">{{ a.title }}.</b> {{ a.text }}{% if a.action %} Coordinator must: {{ a.action|lower if a.action[0] != a.action[0]|lower else a.action }}{% endif %}{% if a.sev == 'High' %} <span class="surechip">High confidence</span>{% endif %}</span>
+<span class="flagbtns"><button type="button" class="chip confirm" data-fact="confirmed" data-alert="{{ a.id }}" data-code="{{ a.code }}">Confirm issue</button><button type="button" class="chip dismiss" data-fact="cleared" data-alert="{{ a.id }}" data-code="{{ a.code }}">Clear issue</button><button type="button" class="chip undo" data-fact="undo" data-alert="{{ a.id }}" data-code="{{ a.code }}">Undo</button></span></div>
+{%- endmacro %}
+{% macro fitem(a) -%}
+<div class="fitem{{ ' decided is-' ~ a.dec if a.dec }}"><button type="button" class="fjump" data-jump="{{ a.sec }}"><span class="dot sev-{{ a.sev }}"></span><span class="ftext">{{ a.text }}</span><span class="st">{{ {'confirmed':'Confirmed','cleared':'Cleared'}.get(a.dec, 'Open') }}</span></button><span class="facts"><button type="button" class="chip confirm" data-fact="confirmed" data-alert="{{ a.id }}" data-code="{{ a.code }}">Confirm</button><button type="button" class="chip dismiss" data-fact="cleared" data-alert="{{ a.id }}" data-code="{{ a.code }}">Clear</button><button type="button" class="chip undo" data-fact="undo" data-alert="{{ a.id }}" data-code="{{ a.code }}">Undo</button></span></div>
+{%- endmacro %}
+{% macro tile(sec, ic, title) -%}
+{% set al = L.alerts|selectattr('sec','equalto',sec)|list %}{% set op = al|rejectattr('dec')|list %}{% set hi = al|rejectattr('dec','equalto','cleared')|selectattr('sev','equalto','High')|list %}
+{% set v = 'Fail' if hi else ('Partial' if al|rejectattr('dec','equalto','cleared')|list else 'Pass') %}
+<a href="#sec-{{ sec }}" class="sumtile v-{{ v }}{{ ' hasopen' if op }}" data-tile="{{ sec }}"><span class="sumt">{{ si(ic,16) if ic in ('lamp','camera','hash') else icon(ic,16) }} {{ title }}</span>
+<span class="vchip v-{{ v }}">{{ {'Pass':'OK','Fail':'Problem','Partial':'Partly OK'}[v] }}</span><b class="tilecount{{ '' if op else ' none' }}">{{ (op|length ~ ' open') if op else ('Decided' if al else '') }}</b><small>{{ caller() }}</small></a>
+{%- endmacro %}
+{% set nopen = L.alerts|rejectattr('dec')|list|length %}{% set ndec = L.alerts|selectattr('dec')|list|length %}
+<div class="rvstick" data-cap="{{ L.id }}" data-num="{{ L.num }}" data-stage="{{ L.stage }}" data-prev="{{ prev_id }}" data-next="{{ next_id }}">
+<div class="rvhead">
+  <div class="navarrows">
+    <a class="iconbtn" href="#queue" data-go="queue" title="Back to the list" aria-label="Back to the list">{{ icon('list') }}</a>
+    <a class="iconbtn{{ ' off' if not prev_id }}" href="#lamp/{{ prev_id }}" data-go="{{ 'lamp/' ~ prev_id if prev_id else '' }}" title="Previous lamp (K)" aria-label="Previous lamp">{{ icon('left') }}</a>
+    <span class="navpos"><b data-navpos>{{ pos if pos > 0 else '–' }}</b> of {{ total }}</span>
+    <a class="iconbtn{{ ' off' if not next_id }}" href="#lamp/{{ next_id }}" data-go="{{ 'lamp/' ~ next_id if next_id else '' }}" title="Next lamp (J)" aria-label="Next lamp">{{ icon('right') }}</a>
+  </div>
+  <div class="capid"><h1>{{ p.item|capitalize }} {{ L.num }} <span class="muted">·</span> {{ L.comm }}</h1>
+    <p class="muted">{{ L.group }} · captured by {{ L.fa }}{% if L.date %}, {{ L.date }} {{ L.time }}{% endif %} · {{ L.export }}{% if p.key != 'solar' %} · {{ p.name }}{% endif %}</p></div>
+  <ol class="ministeps"><li class="done">Captured</li><li class="{{ 'done' if L.stage in ('submitted','approved') else 'current' }}">Review</li><li class="{{ 'done' if L.stage == 'approved' else 'current' if L.stage == 'submitted' }}">Final approval</li></ol>
+  <div class="capbadges"><span class="risk" data-risk="{{ L.risk }}">{{ L.risk }}</span> {% if L.st == 'flag' %}<span class="badge Critical">Flagged</span>{% elif L.st == 'check' %}<span class="badge Unchecked">To check</span>{% else %}<span class="badge Clean">Verified</span>{% endif %} <span class="badge st-{{ L.stage }}">{{ stage_label[L.stage] }}</span></div>
+</div>
+<div class="rvtop">
+<nav class="rvsum">
+  {% call tile('num','hash','Lamp number') %}{% if L.ocr.status == 'match' %}Read {{ L.ocr.read }} on the pole, {{ L.ocr.conf }}% sure{% elif L.ocr.status == 'mismatch' %}Pole reads {{ L.ocr.read }}, {{ L.num }} typed{% elif L.ocr.status == 'unreadable' %}Not readable in the photos{% else %}Number reader not run{% endif %}{% endcall %}
+  {% call tile('comm','users','Community') %}{{ L.comm }}{% if comm %}, as allocated to {{ comm.group }}{% else %}: not in the allocation{% endif %}{% endcall %}
+  {% call tile('pin','pin','Pin') %}{% if L.far_m %}{{ L.far_m }} m from the other {{ L.comm }} lamps{% elif L.lat is none %}No pin{% else %}Among the {{ L.comm }} lamps{% endif %}{% endcall %}
+  {% call tile('photo','camera','Photos') %}{{ L.photos.values()|selectattr('present')|list|length }} of {{ L.photos|length }} photos present{% endcall %}
+  {% call tile('tamper','shield','Tamper check') %}{% set vs = L.photo_report.values()|map(attribute='verdict')|list %}{{ 'Something to ask about' if 'suspect' in vs or 'check' in vs else 'No sign of tampering found' }}{% endcall %}
+  {% call tile('alloc','lamp','Allocation') %}In range {{ settings.lamp_min }} to {{ settings.lamp_max }}, used {{ used }} time{{ 's' if used != 1 }}{% endcall %}
+</nav>
+<div class="rvdec"><div class="rvdechead"><span class="lbl">Your decision</span><button type="button" class="ghost small" data-nextopen>Next open</button></div>
+<a class="issuecount{{ ' alldone' if not nopen }}" href="#flagged-l"><span>Issues decided</span><b data-decided>{{ ndec }} / {{ L.alerts|length }}</b><small>Decide each flag, then submit</small></a></div>
+</div>
+</div>
+<div class="rvgrid">
+<div class="rvmain">
+{% if L.st == 'flag' %}<div class="banner bad verdictline">{{ icon('alert',16) }} <span><b>Flagged.</b> {{ L.issue[1] }}. Ask before approving: every flag is a reason to ask, never an automatic fail.</span></div>
+{% elif L.st == 'check' %}<div class="banner warn verdictline">{{ icon('alert',16) }} <span><b>To check.</b> {{ L.issue[1] }}. Have a look, then confirm or clear it.</span></div>
+{% else %}<div class="banner good verdictline">{{ icon('check',16) }} <span><b>No open issue.</b> The checks found nothing to ask about.</span></div>{% endif %}
+{% if not L.released %}<div class="banner info">{{ icon('info',16) }} <span>This lamp's export is still at the <a href="#ucheck" data-go="ucheck">upload check</a>, so it is not in the review queue yet.</span></div>{% endif %}
+<div class="holdbar mine"><span>{{ icon('users',14) }} <b>{% if L.rev %}Last decision by {{ L.rev }}.{% else %}Nobody has reviewed this lamp yet.{% endif %}</b> <span class="muted small">{{ L.export }}</span></span><span class="holdacts">{% if L.stage != 'none' %}<button type="button" class="small ghost" data-api="/api/stage" data-f-cap="{{ L.id }}" data-f-stage="handback">Hand back</button>{% endif %}</span></div>
+
+{% if mon and mon.hist.get(L.n|string) %}{% set h = mon.hist[L.n|string] %}
+<section class="card lamphist newfeat" id="lamphist"><div class="cardhead"><h2>{{ icon('clock') }} Lamp history: installation and first-year monitoring</h2>{% if h.last %}<a class="button small" href="#survey/{{ h.last.id }}" data-go="survey/{{ h.last.id }}">{{ icon('doc',14) }} Open the latest survey</a>{% endif %}</div>
+<ol class="htl">
+<li class="h-done"><i>{{ icon('check',13) }}</i><b>Installation</b><small>{{ (L.inst_day or L.day)|nicedate }} · {{ L.fa }}</small><span class="stchip s-working">Installed</span><span class="small muted">{{ 'Date installed set' if L.inst_day else 'Capture date (date installed not set)' }}</span></li>
+{% for r in mon.rounds if r.key != 'inst' %}{% set v = h.visits.get(r.key) %}
+<li class="{{ 'h-done' if v else ('h-live' if r.status == 'live' else 'h-plan') }}"><i>{% if v %}{{ icon('check',13) }}{% elif r.status == 'live' %}{{ si('play',11) }}{% else %}{{ icon('clock',13) }}{% endif %}</i><b>{{ r.short }}</b><small>{{ ((v.at[:10]|nicedate) ~ ' · ' ~ v.fa) if v else r.when }}</small>
+{% if v %}<span class="stchip s-{{ v.state or 'none' }}">{{ slabel.get(v.state, 'State not given') }}{{ ' · ' ~ v.hours|round(1)|replace('.0','') ~ ' h' if v.hours }}</span><span class="small muted">{{ v.uses|join(', ') }} · <a href="#survey/{{ v.id }}" data-go="survey/{{ v.id }}">survey</a></span>{% else %}<span class="stchip s-none">{{ 'Due' if r.status == 'live' else 'Planned' if r.status == 'planned' else 'Not visited' }}</span>{% endif %}</li>{% endfor %}
+</ol></section>{% endif %}
+
+<section class="card rvsec" id="sec-num"><button type="button" class="foldbtn" data-foldbtn title="Open or fold this part"></button>
+  <div class="sechead"><h2><span class="secnum">1</span> Lamp number</h2><span class="muted small">Does the number on the pole match the one typed in SW Maps?</span>
+  <div class="headactions"><button type="button" class="ghost small" data-reread="{{ L.id }}">{{ icon('refresh',14) }} Read again</button></div></div>
+  <div class="swstrip"><span class="swlbl">{{ icon('doc',14) }} Captured in SW Maps</span><span class="swf"><small>Lamp number typed</small><b>{{ L.num }}</b></span><span class="swf"><small>Read on the pole</small><b data-readnum>{{ L.ocr.read or ('Not readable' if L.ocr.status == 'unreadable' else 'Not read') }}</b></span><span class="swf"><small>How sure</small><b data-readconf>{{ (L.ocr.conf ~ '%') if L.ocr.conf else '—' }}</b></span><span class="swf"><small>Read from</small><b>{{ (L.ocr.slot ~ ' photo') if L.ocr.slot else '—' }}</b></span></div>
+  <div class="ocrrow">
+    <figure class="ocrcut newfeat" data-feat="F1" data-zoomable title="Click to zoom">{% if L.ocr.status in ('match','mismatch') %}<img src="/ocrcrop/{{ L.id }}" alt="The part of the photo the number reader used">{% else %}<div class="nocut small muted">{{ 'The number reader is not set up on this laptop (Tesseract), so there is no cut-out.' if L.ocr.status == 'not_run' else 'No number was found to cut out.' }}</div>{% endif %}<figcaption>{{ si('scissors',14) }} Cut-out the reader used <span class="newtag">New: zoom</span></figcaption></figure>
+    <div class="scoregrid"><div class="bigscore small {{ 'ok' if L.ocr.status == 'match' else 'bad' if L.ocr.status == 'mismatch' else '' }}"><span>Number match</span><b>{{ {'match':'Same','mismatch':'Different','unreadable':'Not readable'}.get(L.ocr.status, 'Not read') }}</b><ul class="srcs"><li><i>Typed</i> {{ L.num }}</li><li><i>Pole</i> {{ L.ocr.read or '—' }}</li></ul></div>
+    <div class="bigscore small {{ 'ok' if used <= 1 else 'bad' }}"><span>Used before?</span><b>{{ 'No' if used <= 1 else 'Yes' }}</b><ul class="srcs"><li><i>Lamps</i> {{ L.num }} is on {{ used }} lamp{{ 's' if used != 1 }}</li></ul></div></div>
+  </div>
+  {% set al = L.alerts|selectattr('sec','equalto','num')|list %}{% if al %}<div class="secissues"><div class="flaggrid">{% for a in al %}{{ flag(a) }}{% endfor %}</div></div>{% endif %}
+  <p class="small muted">The reading is never guessed: if the number is not clear in the photo it says so. Confirm by eye when it matters.</p>
+</section>
+
+<section class="card rvsec" id="sec-comm"><button type="button" class="foldbtn" data-foldbtn></button>
+  <div class="sechead"><h2><span class="secnum">2</span> Community and allocation</h2><span class="muted small">Was the lamp captured under the right community and group?</span></div>
+  <div class="swstrip"><span class="swlbl">{{ icon('doc',14) }} Captured in SW Maps</span><span class="swf"><small>Community typed</small><b>{{ L.typed_comm or '—' }}</b></span><span class="swf"><small>Farmer group typed</small><b>{{ L.typed_group or '—' }}</b></span><span class="swf"><small>State</small><b>{{ comm.state if comm and comm.state else '—' }}</b></span></div>
+  <div class="scoregrid">
+    <div class="bigscore small {{ 'ok' if comm else 'bad' }}"><span>Community</span><b>{{ 'Found' if comm else 'Not found' }}</b><ul class="srcs"><li><i>Allocation</i> {{ comm.name if comm else '—' }}</li><li class="muted">{{ L.match or '' }}</li></ul></div>
+    <div class="bigscore small {{ 'ok' if comm and comm.group|lower == L.group|lower else 'warn' }}"><span>Farmer group</span><b>{{ 'Matches' if comm and comm.group|lower == L.group|lower else 'Check' }}</b><ul class="srcs"><li><i>Allocation</i> gives {{ L.comm }} to {{ comm.group if comm else '—' }}</li></ul></div>
+    <div class="bigscore small ok"><span>Allocated lamps</span><b>{{ comm_caps|length }} of {{ comm.lamps if comm else '?' }}</b><ul class="srcs"><li><i>{{ L.comm }}</i> {{ [((comm.lamps if comm else 0) - comm_caps|length), 0]|max }} still to capture</li></ul></div>
+  </div>
+  {% set al = L.alerts|selectattr('sec','in',['comm','alloc'])|list %}{% if al %}<div class="secissues"><div class="flaggrid">{% for a in al %}{{ flag(a) }}{% endfor %}</div></div>{% endif %}
+</section>
+
+<section class="card rvsec" id="sec-pin"><button type="button" class="foldbtn" data-foldbtn></button>
+  <div class="sechead"><h2><span class="secnum">3</span> Pin</h2><span class="muted small">Was the pin taken at the pole, among the community's other lamps?</span>
+  <div class="headactions"><a class="button ghost small" href="#map" data-go="map" data-mapto="{{ L.id }}">{{ icon('map',14) }} Open on the lamp map</a></div></div>
+  <div class="locgrid">
+    <div class="rvmap">{{ map_lamp|safe }}</div>
+    <div class="locside">
+      <div class="kv"><small>Pin</small><b>{% if L.lat is not none %}{{ '%.5f'|format(L.lat) }}, {{ '%.5f'|format(L.lon) }}{% else %}No pin{% endif %}</b></div>
+      <div class="kv"><small>GPS accuracy</small><b>{{ (L.acc ~ ' m') if L.acc is not none else '—' }}</b> <span class="small muted">(limit {{ settings.weak_accuracy_m }} m)</span></div>
+      <div class="kv{{ ' bad' if L.far_m and L.far_m > settings.pin_far_m }}"><small>From the community's other lamps</small><b>{{ (L.far_m ~ ' m') if L.far_m is not none else '—' }}</b></div>
+      {% if prev %}<div class="kv"><small>After the previous lamp ({{ prev.num }})</small><b>{{ ((L.dt|string)[11:16]) }} after {{ (prev.dt|string)[11:16] }}</b></div>{% endif %}
+      <div class="kv"><small>Nearest listed places</small><b>{% if near %}{% for n in near %}{{ n.name }} {{ n.km }} km{{ ', ' if not loop.last }}{% endfor %}{% else %}Place list not loaded{% endif %}</b></div>
+    </div>
+  </div>
+  {% set al = L.alerts|selectattr('sec','equalto','pin')|list %}{% if al %}<div class="secissues"><div class="flaggrid">{% for a in al %}{{ flag(a) }}{% endfor %}</div></div>{% endif %}
+</section>
+
+<section class="card rvsec" id="sec-photo"><button type="button" class="foldbtn" data-foldbtn></button>
+  <div class="sechead"><h2><span class="secnum">4</span> Photos</h2><span class="muted small">Are the photos there, of this pole?</span>
+  <div class="headactions">{% if nb %}<button type="button" class="ghost small newfeat" data-feat="F2" data-sbs>{{ si('compare',14) }} Compare with lamp {{ nb.num }} <span class="newtag">New</span></button>{% endif %}</div></div>
+  <div class="picstrip two">
+    {% for slot, ph in L.photos.items() %}{% set rep = L.photo_report.get(slot) %}<div class="pic lamppic"><div class="picthumb" data-zoomable title="Click to zoom">{% if ph.present %}<img src="/photo/{{ L.id }}/{{ slot|urlencode }}" alt="{{ slot }} photo of lamp {{ L.num }}" loading="lazy">{% else %}<div class="nophoto">{{ si('camera',26) }}<span>Missing</span></div>{% endif %}</div>
+    <b>{{ slot }}</b> {% if rep %}<span class="badge {{ 'Clean' if rep.verdict == 'consistent' else 'Critical' if rep.verdict == 'suspect' else 'Check' }}">{{ {'consistent':'no sign of tampering','suspect':'worth asking about','check':'worth a look'}.get(rep.verdict, rep.verdict) }}</span>{% elif not ph.present %}<span class="badge Critical">missing</span>{% endif %}</div>{% endfor %}
+  </div>
+  {% if nb %}<div class="sbsbox" data-sbsbox hidden><p class="small"><b>Side by side:</b> lamp {{ L.num }} and lamp {{ nb.num }} (the nearest {{ L.comm }} lamp). A reused photo shows by eye; the same-photo check also compares every photo's fingerprint.</p>
+  <div class="picstrip two">{% for slot, ph in L.photos.items() %}{% if loop.first %}<div class="pic lamppic"><div class="picthumb" data-zoomable>{% if ph.present %}<img src="/photo/{{ L.id }}/{{ slot|urlencode }}" alt="Lamp {{ L.num }} {{ slot }}">{% endif %}</div><b>Lamp {{ L.num }} · {{ slot }}</b></div>{% endif %}{% endfor %}
+  {% for slot, ph in nb.photos.items() %}{% if loop.first %}<div class="pic lamppic"><div class="picthumb" data-zoomable>{% if ph.present %}<img src="/photo/{{ nb.id }}/{{ slot|urlencode }}" alt="Lamp {{ nb.num }} {{ slot }}">{% endif %}</div><b>Lamp {{ nb.num }} · {{ slot }}</b></div>{% endif %}{% endfor %}</div></div>{% endif %}
+  {% set al = L.alerts|selectattr('sec','equalto','photo')|list %}{% if al %}<div class="secissues"><div class="flaggrid">{% for a in al %}{{ flag(a) }}{% endfor %}</div></div>{% endif %}
+</section>
+
+<section class="card rvsec" id="sec-tamper"><button type="button" class="foldbtn" data-foldbtn></button>
+  <div class="sechead"><h2><span class="secnum">5</span> Tamper check</h2><span class="muted small">Does each photo's file agree with itself and with the export?</span></div>
+  <div class="tline newfeat" data-feat="F3"><span class="newtag">New</span>
+    <ol class="tsteps">{% for slot, rep in L.photo_report.items() %}{% set f = rep.facts %}
+    {% if f.taken %}<li class="ok"><b>{{ (f.taken|string)[11:19] or f.taken }}</b><span>{{ slot }} taken (camera clock)</span></li>{% endif %}
+    {% if f.modified and f.modified != f.taken %}<li class="{{ 'warn' if rep.verdict != 'consistent' else 'ok' }}"><b>{{ (f.modified|string)[11:19] or f.modified }}</b><span>{{ slot }} saved again{{ ' by ' ~ f.software if f.software }}</span></li>{% endif %}{% endfor %}
+    {% if L.dt %}<li class="ok"><b>{{ L.time }}</b><span>Point saved in SW Maps</span></li>{% endif %}
+    <li class="ok"><b>Upload</b><span>Export uploaded, SHA-256 kept</span></li></ol></div>
+  {% set al = L.alerts|selectattr('sec','equalto','tamper')|list %}{% if al %}<div class="secissues"><div class="flaggrid">{% for a in al %}{{ flag(a) }}{% endfor %}</div></div>{% endif %}
+  <details class="more"><summary class="small">What each file says about itself</summary>
+  {% for slot, rep in L.photo_report.items() %}{% set f = rep.facts %}<table class="tbl compact small"><tr><th colspan="2">{{ slot }} · {{ rep.file }}</th></tr><tr><td class="muted">Camera</td><td>{{ f.make }} {{ f.model }}</td></tr><tr><td class="muted">Taken</td><td>{{ f.taken or '—' }}</td></tr><tr><td class="muted">Software</td><td>{{ f.software or '—' }}</td></tr><tr><td class="muted">Size</td><td>{{ f.width }} × {{ f.height }}, {{ ((f.bytes or 0)/1024)|round|int }} KB</td></tr><tr><td class="muted">SHA-256</td><td><code class="sha">{{ (f.sha256 or '')[:16] }}</code></td></tr></table>{% endfor %}</details>
+</section>
+
+<section class="card rvsec folded" id="sec-hist"><button type="button" class="foldbtn" data-foldbtn></button>
+  <div class="sechead"><h2><span class="secnum">6</span> History</h2><span class="muted small">Every step is kept in the audit trail</span></div>
+  <ul class="hist">{% if L.dt %}<li><b>{{ L.date }} {{ L.time }}</b> Captured by {{ L.fa }}</li>{% endif %}{% for r in hist|reverse %}<li><b>{{ r.at[:16]|replace('T',' ') }}</b> {{ r.action|capitalize }} by {{ r.by }}</li>{% endfor %}</ul>
+</section>
+</div>
+<aside class="rvside"><div class="sidecard">
+<section class="flagged" id="flagged-l">
+<div class="fhead"><h2>{{ icon('flag', 16) }} Flagged</h2><span class="muted small"><span data-fopen>{{ nopen }}</span> open</span></div>
+<div class="flist">
+{% for sec, ic, title in SECS %}{% set al = L.alerts|selectattr('sec','equalto',sec)|list %}{% if al %}{% set op = al|rejectattr('dec')|list %}
+ <div class="fsum{{ ' hasopen' if op }}"><div class="fsrow"><a class="fsgo" href="#sec-{{ sec }}" data-jump="{{ sec }}">{{ title }} ›</a><button type="button" class="fsbtn" data-fstoggle aria-expanded="false"><span class="fscount">{{ (op|length ~ ' open') if op else 'Decided' }}</span><span class="chev">›</span></button></div>
+ <div class="fpop">{% for a in al %}{{ fitem(a) }}{% endfor %}</div></div>{% endif %}{% endfor %}
+{% if not L.alerts %}<p class="small muted">No flag on this lamp.</p>{% endif %}
+</div></section>
+<form class="rvdecide" data-decide>
+<h2>Final decision</h2>
+<label class="small">Final comment<textarea rows="1" name="comment" placeholder="Optional">{{ L.comment or '' }}</textarea></label>
+<div class="actions stack">
+  {% if L.stage == 'submitted' %}<button type="button" class="primary{{ ' ready' if not nopen }}" data-stagebtn="approved" data-gonext="1">{{ icon('check') }} Final approve and open next</button>
+  {% else %}<button type="button" class="primary{{ ' ready' if not nopen }}" data-stagebtn="submitted" data-gonext="1" aria-disabled="{{ 'true' if nopen else 'false' }}">{{ icon('check') }} Submit and open next lamp</button>{% endif %}
+  <details class="reworkbox"><summary>{{ icon('refresh', 14) }} Send back to the field team…</summary>
+    <div class="sbkind"><label><input type="radio" name="sb_kind" value="Justification required" checked> <b>Justification required</b><span class="small muted">The coordinator explains, sends a new photo or recaptures. Most cases.</span></label>
+    <label><input type="radio" name="sb_kind" value="Recapture"> <b>Recapture</b><span class="small muted">The lamp must be captured again at the pole.</span></label></div>
+    <textarea rows="3" name="sb_text">{% for a in L.alerts if a.dec != 'cleared' %}{{ a.action or a.title }}
+{% endfor %}</textarea>
+    <button type="button" class="warnbtn" data-stagebtn="returned" data-gonext="1">{{ icon('refresh', 14) }} Send back and open next</button>
+  </details>
+  <div class="row2"><button type="button" class="ghost" data-stagebtn="draft">Save draft</button>{% if L.stage != 'submitted' %}<button type="button" class="ghost" data-stagebtn="approved" data-force="1" data-confirm="Final approve lamp {{ L.num }} now, without a separate review step{{ ' and with ' ~ nopen ~ ' flags still open' if nopen }}?">Final approve now</button>{% else %}<button type="button" class="ghost" data-stagebtn="none">Undo submit</button>{% endif %}</div>
+  <p class="muted small kbd"><kbd>J</kbd>/<kbd>K</kbd> next/previous · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> submit</p>
+</div></form>
+</div></aside>
+</div>

@@ -1,0 +1,4 @@
+{%- macro pswitch(projects) -%}
+<div class="pswitch" role="group" aria-label="Show items from which project"><span class="pslbl">Project</span><button type="button" data-pfset="all" class="on" aria-pressed="true">All projects</button>{% for p in projects %}<button type="button" data-pfset="{{ p.key }}" aria-pressed="false"><i class="pdot {{ 'p-solar' if p.key == 'solar' else 'p-card' }}"></i>{{ p.name }}</button>{% endfor %}<span class="pshint small muted">Applies to every list</span></div>
+{%- endmacro %}
+{%- macro ptag(key, name) -%}<span class="ptag {{ 'p-solar' if key == 'solar' else 'p-card' }}">{{ name or 'Solar Light' }}</span>{%- endmacro %}

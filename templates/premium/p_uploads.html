@@ -1,0 +1,106 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}{% from "premium/_pj.html" import pswitch, ptag %}
+{% set legend %}<div class="legend"><span><i style="background:var(--u-red)"></i>Must fix: decide now</span><span><i style="background:var(--u-amber)"></i>Have a look</span><span><i style="background:var(--u-green)"></i>OK</span><span><i style="background:#BDC1C6"></i>Done or set aside</span></div>{% endset %}
+{% macro aline(a, L) -%}
+<div class="line {{ 'red' if a.sev == 'High' else 'amber' }}"><span class="bar"></span><div><h4>{{ a.title }}</h4><p>{{ a.text }}</p><div class="acts">
+{% if a.code == 'lamp_number_mismatch' and a.evidence.read %}<button type="button" class="small primary" data-api="/api/correct" data-f-cap="{{ L.id }}" data-f-field="lamp" data-f-value="{{ a.evidence.read }}" data-f-alert="{{ a.id }}">Use {{ a.evidence.read }}</button>
+{% else %}<a class="button small primary" href="#lamp/{{ L.id }}" data-go="lamp/{{ L.id }}">Open the lamp</a>{% endif %}
+<button type="button" class="small ghost" data-api="/api/sendback/add" data-f-cap="{{ L.id }}" data-f-alert="{{ a.id }}">Add to Send back</button>
+<button type="button" class="small ghost" data-api="/api/flag" data-f-cap="{{ L.id }}" data-f-alert="{{ a.id }}" data-f-code="{{ a.code }}" data-f-state="cleared">Accept</button>
+</div></div></div>
+{%- endmacro %}
+<section class="pg" id="p-uploads" data-title="Uploaded files">
+<div class="upl">
+<div class="ph"><div><h1>SW Maps uploads</h1><p>Every SW Maps export uploaded, and what the app read from it. Files are never deleted: set one aside and restore it any time. The SHA-256 is taken on arrival, so a changed file is caught.</p></div>
+<div class="btns"><a class="button ghost" href="#alloc" data-go="alloc">{{ si('lamp',16) }} Lamp allocation</a></div></div>
+{{ legend }}
+{{ pswitch(projects) }}
+<div class="top">
+<section class="box" id="upload"><div class="boxhead"><div><h2>Upload files</h2><p>SW Maps exports (KMZ or ZIP with photos), a monitoring survey export, the allocation sheet, a farmer list, or dates installed. Several at once is fine.</p></div></div>
+<form class="uploader" data-upform action="/api/upload">
+<label class="drop"><input type="file" name="file" multiple data-dropin><span class="dropmsg">{{ icon('upload',26) }}<b>Drop files here or click to choose</b><small>KMZ, ZIP, XLSX, XLSB or CSV</small></span><span class="chosen" data-chosen></span></label>
+<div class="uprow"><select name="kind" aria-label="What are you uploading?" data-kind><option value="auto">Let the app work out what each file is (recommended)</option><option value="export">SW Maps export: installation</option><option value="monitoring">SW Maps export: monitoring survey</option><option value="allocation">Allocation (what should be installed)</option><option value="dbfile">Farmer list or other database file</option><option value="install_dates">Dates installed (lamp number and date)</option></select>
+<select name="project" aria-label="Project">{% for p in projects %}<option value="{{ p.key }}">{{ p.name }}</option>{% endfor %}</select>
+<select name="round" aria-label="Monitoring round" data-roundsel hidden><option value="">Round: by the visit date</option>{% for r in mon.rounds if r.key != 'inst' %}<option value="{{ r.key }}">{{ r.name }}</option>{% endfor %}</select>
+<label class="small tog"><input type="checkbox" name="receipt" value="1"> Draft a receipt email</label>
+<button class="primary" type="submit">Upload</button></div></form></section>
+<div class="k2">
+<a class="k red" href="#ucheck" data-go="ucheck"><span>Need you</span><b>{{ held|length }}</b><small>file{{ 's' if held|length != 1 }} at the upload check</small></a>
+<div class="k green"><span>Lamps loaded</span><b>{{ kp.cap }}</b><small>in the queue and reports</small></div>
+<div class="k"><span>Exports uploaded</span><b>{{ exports|length }}</b><small>on this laptop</small></div>
+<a class="k grey" href="#uploads" data-showaside><span>Set aside</span><b>{{ aside|length }}</b><small>inactive, file kept</small></a>
+</div></div>
+<section class="uqbox" id="queue"><h3>Recent uploads: <span data-uqn>{{ [exports|length, 8]|min }}</span></h3>
+<table class="uq"><tbody data-uq-rows>
+{% for x in exports|reverse %}{% if loop.index <= 8 %}<tr data-proj="solar"><td><b>{{ x.file }}</b><div class="muted">{{ ptag('solar','Solar Light') }} {{ x.fa }} · {{ x.n }} lamps</div></td>
+<td><span class="st g">Saved</span> {% if not x.ok %}<span class="st r">Not the approved template</span>{% elif x.released %}<span class="st g">In the queue</span>{% else %}<span class="st a">At the upload check</span>{% endif %}</td>
+<td><progress max="{{ x.n or 1 }}" value="{{ x.n }}"></progress> <span class="muted">{{ x.n }} of {{ x.n }} lamps read</span></td>
+<td>{% if x.ok and not x.released %}<a class="button small ghost" href="#ucheck" data-go="ucheck">Open</a>{% endif %}</td></tr>{% endif %}{% else %}<tr><td class="muted">No upload yet.</td></tr>{% endfor %}
+{% for pk, d in pdata.items() if pk != 'solar' %}{% for e in d.w.exports %}<tr data-proj="{{ pk }}"><td><b>{{ e.label }}</b><div class="muted">{{ ptag(pk, d.p.name) }} {{ e.rows|length }} {{ d.p.item }}s</div></td><td><span class="st g">Saved</span> {% if e.accepted %}<span class="st g">Read</span>{% else %}<span class="st r">Not the template</span>{% endif %}</td><td></td><td></td></tr>{% endfor %}{% endfor %}
+</tbody></table>
+<p class="muted small" style="margin:6px 0 0">Lamp numbers, photo checks and tamper checks run when the file is uploaded. They show as flags on each lamp page.</p></section>
+<details class="box edge-green fold" open><summary><div class="boxhead"><div><h2>Loaded: {{ exports|length }} export{{ 's' if exports|length != 1 }}</h2><p>Where each file sat, template match, points, photos and its fingerprint.</p></div><span class="pill green">OK</span></div></summary>
+<div class="tblwrap"><table class="ftab"><tr><th>Export</th><th>Where it sat</th><th>Template match</th><th class="num">Points</th><th class="num">Photos</th><th>Result</th><th>SHA-256 on arrival</th><th></th></tr>
+{% for x in exports %}<tr data-proj="solar"><td><b>{{ x.file }}</b><div class="sub">{{ x.fa }} · {{ x.comm }}</div></td><td class="small">{{ x.where }}</td><td>{% if x.ok %}<span class="badge Clean">{{ x.score }}%</span> <span class="small muted">of the approved template</span>{% else %}<span class="badge Critical">Rejected</span> <span class="small muted">{{ x.reason }}</span>{% endif %}</td><td class="num">{{ x.n }}</td><td class="num">{{ x.ph }}</td><td>{% if x.flag %}<span class="badge Critical">{{ x.flag }} flagged</span>{% else %}<span class="badge Clean">All clear</span>{% endif %}</td><td><code class="sha" title="{{ x.sha }}">{{ x.sha[:12] }}…</code></td><td class="right-actions">{% if x.upload %}<button type="button" class="small ghost" data-api="/api/upload/{{ x.upload }}/aside">Remove from checks</button>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted small">No export yet.</td></tr>{% endfor %}
+</table></div></details>
+<details class="box edge-grey fold" data-aside><summary><div class="boxhead"><div><h2>Set aside: {{ aside|length }} file{{ 's' if aside|length != 1 }}</h2><p>Not in the queue, dashboard or reports. Open to restore one.</p></div><span class="pill grey">{{ aside|length }}</span></div></summary>
+<div class="tblwrap"><table class="ftab">{% for u in aside %}<tr><td><b>{{ u.name }}</b><div class="sub">Uploaded {{ u.at[:16]|replace('T',' ') }} by {{ u.by }}</div></td><td class="right-actions"><button type="button" class="small ghost" data-api="/api/upload/{{ u.id }}/restore">Restore</button></td></tr>{% else %}<tr><td class="muted small">Nothing set aside.</td></tr>{% endfor %}</table></div></details>
+</div>
+</section>
+
+<section class="pg" id="p-ucheck" data-title="Upload check">
+<div class="upl">
+<div class="ph"><div><h1>Upload check</h1><p>New SW Maps exports wait here. Fix what is red, then send the lamps to the review queue.</p></div>
+<div class="btns"><a class="button ghost" href="#uploads" data-go="uploads">All uploads</a><a class="button" href="#uploads" data-go="uploads">Upload files</a></div></div>
+{{ legend }}
+<div class="kp"><div class="k"><span>Files waiting</span><b>{{ held|length }}</b><small>held at the check</small></div><div class="k"><span>Lamps waiting</span><b>{{ held|map(attribute='lamps')|map('length')|sum }}</b><small>not in the queue yet</small></div><div class="k red"><span>Must fix</span><b>{{ held|sum(attribute='red') }}</b><small>before they go on</small></div><div class="k amber"><span>Have a look</span><b>{{ held|sum(attribute='amber') }}</b><small>can go on</small></div></div>
+{% for h in held %}
+<section class="box {{ 'edge-red' if h.red else 'edge-amber' if h.amber else 'edge-green' }}" data-proj="{{ h.project or 'solar' }}" data-heldcard>
+{% if h.red or h.amber %}<div class="redband" role="status"><span class="dot"></span>{{ h.red }} to fix, {{ h.amber }} to look at · {{ h.label }}</div>{% endif %}
+<div class="boxhead"><div><h2>{{ h.label }}</h2><p>{{ h.fa }} · {{ h.lamps|length }} lamps · uploaded {{ h.upload.at[:16]|replace('T',' ') }}</p></div><div><span class="pill {{ 'red' if h.red else 'amber' if h.amber else 'green' }}">{% if h.red %}Waiting: {{ h.red }} to fix{% elif h.amber %}{{ h.amber }} to look at{% else %}Ready{% endif %}</span></div></div>
+<div class="chips" title="How the team names an export: GROUP_Community_Field assistant_date">
+{% for tone, lbl, val, note in h.chips %}<div class="chip {{ tone }}"><small>{{ lbl }}</small><b>{{ val }}</b><em>{{ note }}</em></div>{% endfor %}
+</div>
+{% for e in h.rejected %}<div class="banner bad small">{{ icon('alert',14) }} <span>{{ e.label }}: {{ e.reason }}</span></div>{% endfor %}
+{% if h.whole %}<div class="sect">Whole file</div>
+<div class="prob"><div class="who"><b>All {{ h.lamps|length }} lamps</b><span>{{ h.fa }}</span></div><div class="what">
+{% for a in h.whole %}<div class="line {{ 'red' if a.sev == 'High' else 'amber' }}"><span class="bar"></span><div><h4>{{ a.title }}</h4><p>{{ a.text }}</p><div class="acts"><button type="button" class="small primary" data-api="/api/sendback/add" data-f-export="{{ h.label }}" data-f-what="{{ a.action }}" data-f-detail="{{ a.text }}" data-f-tone="{{ 'red' if a.sev == 'High' else 'amber' }}" data-f-alert="{{ a.id }}">Ask for the original export</button><button type="button" class="small ghost" data-api="/api/flag" data-f-cap="" data-f-alert="{{ a.id }}" data-f-code="{{ a.code }}" data-f-state="cleared">Accept</button></div></div></div>{% endfor %}
+</div></div>{% endif %}
+<div class="sect">Lamps with a problem: {{ h.probs|length }} of {{ h.lamps|length }}</div>
+{% for L, al in h.probs %}<div class="prob"><div class="who"><a href="#lamp/{{ L.id }}" data-go="lamp/{{ L.id }}"><b>Lamp {{ L.num }}</b></a><span>{{ L.comm }}</span><span>{{ L.fa }} · {{ L.time }}</span></div><div class="what">
+{% for a in al %}{{ aline(a, L) }}{% endfor %}</div></div>{% endfor %}
+{% if h.ok %}<div class="okline">✓ The other {{ h.ok }} lamp{{ 's' if h.ok != 1 }} in this file have no problems.</div>{% endif %}
+{% set nsb = (sb_by_export.get(h.label) or [])|selectattr('state','equalto','ready')|list|length %}
+{% if nsb %}<div class="sbline">{{ nsb }} line{{ 's' if nsb != 1 }} from this file in the Send back list. <a href="#sendback" data-go="sendback"><b>Open the Send back page →</b></a></div>{% endif %}
+<div class="foot"><span class="note">{% if h.red %}{{ h.red }} problem{{ 's are' if h.red != 1 else ' is' }} still open. Fix them to send the {{ h.lamps|length }} lamps to the review queue, or send them on with a reason.{% else %}Nothing must be fixed. Send the lamps on.{% endif %}</span>
+{% if h.red %}<button type="button" class="ghost" data-api="/api/upload/{{ h.upload.id }}/release" data-f-force="1" data-confirm="Send {{ h.lamps|length }} lamps to the review queue with {{ h.red }} open flags?">Send on anyway</button>{% endif %}
+<button type="button" class="primary" data-api="/api/upload/{{ h.upload.id }}/release"{% if h.red %} disabled title="Fix the red lines first"{% endif %}>Send to the review queue</button></div>
+</section>
+{% else %}<section class="box edge-green"><div class="okline">✓ No file is waiting at the upload check.</div></section>{% endfor %}
+</div>
+</section>
+
+<section class="pg" id="p-sendback" data-title="Send back for correction">
+<div class="upl">
+<div class="ph"><div><h1>Send back for correction</h1><p>Problems added at the upload check or from a lamp page, one card per export. Check what to correct, then make the email for that file.</p></div>
+<div class="btns"><a class="button ghost" href="#ucheck" data-go="ucheck">Back to the upload check</a></div></div>
+{{ legend }}
+{% set ready = sendback|selectattr('state','equalto','ready')|list %}{% set sent = sendback|selectattr('state','equalto','sent')|list %}
+<div class="kp"><div class="k green"><span>Ready to send</span><b>{{ ready|map(attribute='export')|unique|list|length }}</b><small>file{{ 's' if ready|map(attribute='export')|unique|list|length != 1 }}, {{ ready|length }} lines</small></div><div class="k"><span>Waiting for correction</span><b>{{ sent|map(attribute='export')|unique|list|length }}</b><small>sent back</small></div><div class="k"><span>Lines sent</span><b>{{ sent|length }}</b><small>in all</small></div><div class="k"><span>Repeat mistakes</span><b>{{ (sendback|map(attribute='what')|list|length) - (sendback|map(attribute='what')|unique|list|length) }}</b><small>the same line more than once</small></div></div>
+{% for exp, rows in sb_by_export.items() %}{% set r2 = rows|selectattr('state','equalto','ready')|list %}{% if r2 %}
+<section class="box edge-amber" data-proj="{{ r2[0].project }}"><div class="boxhead"><div><h2>{{ exp }}</h2><p>To the farmer group's coordinator · {{ r2|length }} line{{ 's' if r2|length != 1 }}</p></div><span class="pill amber">Ready to send</span></div>
+{% for r in r2 %}<div class="prob"><div class="who"><b>{{ 'Lamp ' ~ r.lamp if r.lamp != 'All lamps' else 'All lamps' }}</b><span>{{ r.comm }}</span></div><div class="what"><div class="line {{ r.tone }}"><span class="bar"></span><div><h4>{{ r.what }}</h4><p>{{ r.detail }}</p><div class="acts"><button type="button" class="small ghost" data-api="/api/sendback/{{ r.id }}/remove">Remove</button></div></div></div></div></div>{% endfor %}
+<form class="foot" data-apiform="/api/sendback/email"><input type="hidden" name="export" value="{{ exp }}"><span class="note">One email in the premium mail design, with the sheet of lines attached. The coordinator answers each line.</span><label class="small">Coordinator's name<input name="to_name" placeholder="Optional"></label><button type="submit" class="primary">{{ icon('mail',16) }} Make the email</button></form>
+</section>{% endif %}{% else %}<section class="box edge-green"><div class="okline">✓ Nothing to send back.</div></section>{% endfor %}
+</div>
+</section>
+
+<section class="pg" id="p-alloc" data-title="Lamp allocation">
+<div class="pagehead"><div><h1>{{ si('lamp') }} Lamp allocation</h1><p class="muted">What should be installed: the allocation sheet, by community.</p></div>
+<div class="headactions"><a class="button" href="#uploads" data-go="uploads">{{ icon('upload') }} Upload a new allocation</a></div></div>
+<div class="kpis rise"><div class="kpi accent"><span>Allocated</span><b>{{ kp.alloc }}</b><small>lamps in {{ comms|length }} communities</small></div><div class="kpi good"><span>Captured</span><b>{{ kp.lamps }}</b><small>{{ kp.cov }}%{{ ", " ~ kp.cap ~ " records" if kp.cap != kp.lamps }}</small></div><div class="kpi warn"><span>Not captured yet</span><b>{{ pending|length }}</b><small>no pin to show</small></div><div class="kpi"><span>Lamp numbers</span><b>{{ settings.lamp_min }}–{{ settings.lamp_max }}</b><small>allowed range</small></div></div>
+<section class="card flush"><div class="cardhead pad"><h2>{{ icon('users') }} By community</h2><span class="small muted">{% if alloc_info %}{{ alloc_info.file }} · sheet {{ alloc_info.sheet }} · loaded {{ alloc_info.upload.at[:16]|replace('T',' ') }} · SHA-256 kept{% else %}No allocation uploaded yet.{% endif %}</span></div>
+<div class="tblwrap"><table class="tbl compact"><tr><th>Community</th><th>Farmer group</th><th class="num">Allocated</th><th class="num">Captured</th><th>Progress</th><th>Not captured yet</th></tr>
+{% for c in comms %}<tr><td><b>{{ c.comm }}</b></td><td>{{ c.group }}</td><td class="num">{{ c.alloc }}</td><td class="num">{{ c.cap }}</td><td><span class="stack grow"><span class="s-ap" style="width: {{ [100*c.cap/c.alloc, 100]|min if c.alloc else 0 }}%"></span></span></td><td class="small">{% if c.pend %}<span class="pill light">{{ c.pend|length }} lamp{{ 's' if c.pend|length != 1 }}</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>{% else %}<tr><td colspan="6" class="muted small">Upload the allocation workbook to see what should be installed.</td></tr>{% endfor %}
+</table></div></section>
+</section>

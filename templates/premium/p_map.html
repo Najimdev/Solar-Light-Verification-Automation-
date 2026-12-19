@@ -1,0 +1,47 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}
+{% set pinned = qrows|selectattr('proj','equalto','solar')|selectattr('lat')|list %}
+<section class="pg" id="p-map" data-title="Lamp map">
+<div class="pagehead"><div><h1>{{ icon('map') }} Lamp map <span class="muted">{{ pinned|length }}</span></h1>
+<p class="muted">One numbered pin per captured lamp, fitted to the pins. Click a pin for the lamp card with its photos. Drag to move, scroll or use + and − to zoom.</p></div>
+<div class="headactions"><label class="mapfind">{{ icon('search',15) }}<input type="search" data-mfind placeholder="Go to lamp number" inputmode="numeric" aria-label="Go to lamp number"></label></div></div>
+<div class="card maptools">
+  <div class="roundswitch" role="group" aria-label="Colour the pins by"><span class="small muted">Colour by</span><button type="button" class="fchip on" data-mround="" aria-pressed="true">Installation check</button>{% for r in mon.rounds if r.key != 'inst' %}<button type="button" class="fchip" data-mround="{{ r.key }}" data-mlabel="{{ r.short }}" aria-pressed="false">{{ r.short }}</button>{% endfor %}</div>
+  <div class="chips" role="group" aria-label="Show lamps">
+    <button type="button" class="fchip on" data-mf="" aria-pressed="true">All <b>{{ pinned|length }}</b></button>
+    <button type="button" class="fchip" data-mf="flag" aria-pressed="false"><i class="sw" style="background:#C8323B"></i>Flagged <b>{{ pinned|selectattr('st','equalto','flag')|list|length }}</b></button>
+    <button type="button" class="fchip" data-mf="check" aria-pressed="false"><i class="sw" style="background:#F28B2D"></i>To check <b>{{ pinned|selectattr('st','equalto','check')|list|length }}</b></button>
+    <button type="button" class="fchip" data-mf="ok" aria-pressed="false"><i class="sw" style="background:#1E8E5A"></i>Clean <b>{{ pinned|selectattr('st','equalto','ok')|list|length }}</b></button>
+  </div>
+  <span class="vsep"></span>
+  <div class="chips" role="group" aria-label="Farmer group">
+    <button type="button" class="fchip on" data-mg="" aria-pressed="true">All groups</button>
+    {% for g in groups %}<button type="button" class="fchip" data-mg="{{ g.group }}" aria-pressed="false">{{ g.group }} <b>{{ g.cap }}</b></button>{% endfor %}
+  </div>
+  <span class="grow"></span>
+  <label class="tog"><input type="checkbox" data-cluster> {{ si('layers',15) }} Group by community</label>
+  <label class="tog"><input type="checkbox" data-areas checked> {{ si('eye',15) }} Community areas</label>
+  <label class="tog newfeat" data-feat="F4"><input type="checkbox" data-ghost> {{ si('lamp',15) }} Not captured yet <span class="newtag">New</span></label>
+  <span class="newfeat routepick" data-feat="F5"><select data-rsel aria-label="Whose day to replay">{% for k in route_keys %}{% set fa, day = k.split('|') %}<option value="{{ k }}">{{ fa }}, {{ day }} ({{ routes[k]|length }} lamps)</option>{% else %}<option value="">No route with two pins yet</option>{% endfor %}</select><button type="button" class="small" data-route{% if not route_keys %} disabled{% endif %}>{{ si('play',15) }} Replay the route <span class="newtag">New</span></button></span>
+</div>
+<div class="mapgrid">
+<section class="card flush mapcard" data-mapcard>{{ map_full|safe }}
+<div class="mapctl" role="group" aria-label="Zoom"><button type="button" data-zin aria-label="Zoom in" title="Zoom in">{{ si('plus',16) }}</button><button type="button" data-zout aria-label="Zoom out" title="Zoom out">{{ si('minus',16) }}</button><button type="button" data-fit aria-label="Fit to pins" title="Fit to pins">{{ si('fit',16) }}</button></div>
+<div class="maplegend"><b>Legend</b>
+<span><i class="lg pinlg" style="--c:#C8323B"></i>Flagged, ring pulses</span><span><i class="lg pinlg" style="--c:#F28B2D"></i>To check</span><span><i class="lg pinlg" style="--c:#1E8E5A"></i>Clean</span>
+<span><i class="lg pinlg ghostlg"></i>Not captured yet</span><span><i class="lg arealg"></i>Community area</span><span><i class="lg routelg"></i>Route replay</span></div>
+<div class="mapempty" data-mapempty{% if pinned %} hidden{% endif %}>{{ si('eye',22) }}<b>{{ 'No lamps match these filters' if pinned else 'No pins yet' }}</b>{% if pinned %}<button type="button" class="small" data-mclear>Show all lamps</button>{% endif %}</div>
+<div class="maploading" data-maploading hidden><span class="spin"></span><b>Placing {{ pinned|length }} pins…</b></div>
+<div class="replaybar" data-replay hidden><button type="button" class="iconbtn small" data-rstop aria-label="Stop the replay">{{ icon('x',14) }}</button><div><b data-rhead></b><span data-rcap class="small"></span></div><progress max="100" value="0" data-rprog></progress></div>
+<div class="pinpop" data-pinpop hidden></div>
+</section>
+<aside class="card mapside">
+<h2>{{ icon('users') }} Communities</h2>
+<p class="small muted">Click one to zoom to it.</p>
+<ul class="commlist">{% for c in comms if c.cap %}<li data-comm="{{ c.comm }}" tabindex="0" role="button"><b>{{ c.comm }}</b> <span class="small muted">{{ c.cap }}/{{ c.alloc }}</span>{% if c.flag %}<span class="badge Critical">{{ c.flag }}</span>{% endif %}<span class="stack grow"><span class="s-ap" style="width: {{ [100*c.cap/c.alloc,100]|min if c.alloc else 0 }}%"></span></span></li>{% endfor %}</ul>
+<h2 style="margin-top:14px">{{ icon('alert') }} Not captured yet <span class="muted">{{ pending|length }}</span></h2>
+<p class="small muted">No pin yet. Turn on "Not captured yet" to see faint pins at their community.</p>
+<ul class="pendlist">{% for c in comms if c.pend %}<li><b>{{ c.pend|length }} lamp{{ 's' if c.pend|length != 1 }}</b><span class="small muted">{{ c.comm }} · {{ c.group }}</span></li>{% endfor %}</ul>
+<p class="small muted mapnote2">The map is drawn from the GPS points on this laptop, with no street or satellite tiles, so it works without internet.</p>
+</aside>
+</div>
+</section>

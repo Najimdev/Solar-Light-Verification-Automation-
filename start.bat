@@ -1,7 +1,8 @@
 @echo off
 setlocal
+title Premium Project - keep this window open while you use the app
 cd /d "%~dp0"
-rem The Python environment lives on THIS PC (never in the app folder, which may sit in OneDrive).
+rem Premium Project. The Python environment lives on THIS PC (never in the app folder, which may sit in OneDrive).
 set "ROOT=%LOCALAPPDATA%\SolarLampVerification"
 set "VENV=%ROOT%\venv"
 set "VPY=%VENV%\Scripts\python.exe"

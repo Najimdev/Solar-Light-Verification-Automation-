@@ -1,0 +1,164 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}{% from "premium/_pj.html" import pswitch, ptag %}
+<section class="pg" id="p-projects" data-title="All projects">
+<div class="pagehead"><div><h1>{{ si('layers') }} All projects</h1>
+<p class="muted">Premium Project keeps each farmer project apart: its own database files, SW Maps templates, checks, monitoring rounds and reports. Every review list shows them together, with a switch to see one.</p></div>
+<div class="headactions"><a class="button primary" href="#addproj" data-go="addproj">{{ si('plus') }} Add project</a></div></div>
+<div class="kpis rise">
+  <div class="kpi accent"><span>{{ si('layers',15) }} Projects</span><b>{{ projects|length }}</b><small>{{ plist|selectattr('items')|list|length }} with items</small></div>
+  <div class="kpi"><span>{{ si('lamp',15) }} Lamps installed</span><b>{{ mon.counts.installed }}</b><small>in Solar Light</small></div>
+  <div class="kpi warn"><span>{{ icon('calendar',15) }} Visits due</span><b>{{ mon.fus|sum(attribute='due') }}</b><small>{{ mon.fround.short ~ ' round, ' if mon.fround }}Solar Light</small></div>
+  <div class="kpi bad"><span>{{ icon('flag',15) }} Open issues</span><b>{{ mon.issues|rejectattr('stage','equalto','Closed')|list|length }}</b><small>tracked to repair or closure</small></div>
+</div>
+<div class="projgrid rise">
+  {% for x in plist %}{% set p = x.p %}<article class="card projcard {{ 'live' if x.items else 'draft' }}">
+    <div class="pjtop"><span class="pjicon">{{ si('lamp',22) if p.key == 'solar' else icon('doc',22) }}</span><div><h2>{{ p.name }}</h2><small>{{ p.area or 'No area set' }} · {{ p.item }}s{{ ' · sample data' if p.sample }}</small></div><span class="badge {{ 'Clean' if x.items else 'Check' }}">{{ 'Live' if x.items else 'Set up' }}</span></div>
+    <div class="pjnums"><div><b>{{ x.items }}</b><small>in review</small></div><div><b>{{ x.approved }}</b><small>final approved</small></div><div><b>{{ x.flagged }}</b><small>flagged</small></div></div>
+    {% if p.key == 'solar' and mon.cur.key != 'inst' %}<div class="pjphase"><span>{{ mon.cur.name }}</span><span class="phbar"><i style="width:{{ (100*mon.cc.seen/mon.counts.installed)|round|int if mon.counts.installed else 0 }}%"></i></span></div>{% endif %}
+    <ul class="pjsetup small"><li>{{ icon('doc',14) }} {{ x.files }} database file{{ 's' if x.files != 1 }}</li><li>{{ icon('upload',14) }} {{ x.templates }} SW Maps template{{ 's' if x.templates != 1 }}</li><li>{{ icon('globe',14) }} {{ x.comms }} communities, {{ x.groups }} farmer groups</li>{% if x.held %}<li>{{ icon('flag',14) }} {{ x.held }} {{ p.item }}s at the upload check</li>{% endif %}</ul>
+    <div class="row"><a class="button small primary" href="#{{ 'dash' if p.key == 'solar' else 'p-' ~ p.key }}" data-go="{{ 'dash' if p.key == 'solar' else 'p-' ~ p.key }}">Open project</a><a class="button small" href="#template" data-go="template">Templates</a></div>
+  </article>{% endfor %}
+  <a class="card projcard addcard" href="#addproj" data-go="addproj"><span class="pjplus">{{ si('plus',26) }}</span><b>Add a project</b><small>Name it, upload its database files and add its SW Maps templates.</small></a>
+</div>
+<section class="card rise"><div class="cardhead"><h2>{{ icon('info') }} How a new project is set up</h2></div>
+<ol class="tsteps howsteps">
+<li><b>Name it</b><span class="small muted">What the project gives out, where, and when its monitoring rounds fall.</span></li>
+<li><b>Upload its database files</b><span class="small muted">One or more: allocation workbook, farmer list, serial numbers.</span></li>
+<li><b>Add its SW Maps templates</b><span class="small muted">One for installation, one for each monitoring survey.</span></li>
+<li><b>Match the fields</b><span class="small muted">Tell the app which SW Maps field is the item number, photo, GPS and each survey answer. Checks, counts, rounds and reports follow from that.</span></li>
+</ol></section>
+</section>
+
+{% for pk, d in pdata.items() if pk != 'solar' %}{% set p = d.p %}{% set rel = d.rel %}
+<section class="pg" id="p-p-{{ pk }}" data-title="{{ p.name }}">
+<div class="pagehead"><div><h1>{{ icon('doc') }} {{ p.name }}{% if p.sample %} <span class="badge Check">Sample project</span>{% endif %}</h1>
+<p class="muted">{{ p.area or 'No area set' }} · {{ p.item }}s. It uses its own database files and SW Maps templates, and its {{ p.item }}s join the same review lists, tagged {{ p.name }}.</p></div>
+<div class="row"><a class="button ghost" href="#template" data-go="template">{{ icon('upload',16) }} Templates and fields</a><a class="button" href="#uploads" data-go="uploads">{{ icon('upload',16) }} Upload files</a></div></div>
+<div class="kpis rise"><div class="kpi accent"><span>{{ icon('doc',15) }} Allocated</span><b data-count="{{ d.w.comms|sum(attribute='lamps') }}">{{ d.w.comms|sum(attribute='lamps') }}</b><small>in {{ d.w.comms|length }} communities</small></div>
+<div class="kpi"><span>{{ icon('check',15) }} Captured</span><b data-count="{{ d['items']|length }}">{{ d['items']|length }}</b><small>photo and GPS read</small></div>
+<div class="kpi good"><span>{{ icon('shield',15) }} Final approved</span><b data-count="{{ rel|selectattr('stage','equalto','approved')|list|length }}">{{ rel|selectattr('stage','equalto','approved')|list|length }}</b><small>checked and sealed</small></div>
+<div class="kpi bad"><span>{{ icon('flag',15) }} Flagged</span><b data-count="{{ rel|selectattr('st','equalto','flag')|list|length }}">{{ rel|selectattr('st','equalto','flag')|list|length }}</b><small>wait for review</small></div></div>
+<div class="pcgrid">
+<section class="card"><div class="cardhead"><h2>{{ icon('list') }} Work on this project</h2></div>
+<p class="small muted">Each link opens the shared list with the project switch set to {{ p.name }}.</p>
+<ul class="pclinks">
+<li><a href="#queue" data-pfgo="queue" data-pfkey="{{ pk }}">{{ icon('list',16) }}<span><b>Review queue</b><small>{{ rel|length }} {{ p.item }}s, {{ rel|selectattr('st','equalto','flag')|list|length }} flagged</small></span>{{ icon('right',14) }}</a></li>
+<li><a href="#ucheck" data-pfgo="ucheck" data-pfkey="{{ pk }}">{{ icon('upload',16) }}<span><b>Upload check</b><small>{{ d['items']|rejectattr('released')|list|length }} {{ p.item }}s waiting</small></span>{{ icon('right',14) }}</a></li>
+<li><a href="#archive" data-pfgo="archive" data-pfkey="{{ pk }}">{{ icon('archive',16) }}<span><b>Proof archive</b><small>Sealed {{ p.item }}s</small></span>{{ icon('right',14) }}</a></li>
+<li><a href="#emails" data-pfgo="emails" data-pfkey="{{ pk }}">{{ icon('mail',16) }}<span><b>Emails</b><small>{{ emails|selectattr('project','equalto',pk)|list|length }} drafts</small></span>{{ icon('right',14) }}</a></li></ul></section>
+<section class="card flush"><div class="cardhead pad"><h2>{{ icon('map') }} Communities</h2></div>
+<div class="tblwrap"><table class="tbl compact"><tr><th>Community</th><th>Farmer group</th><th class="num">Allocated</th><th class="num">Captured</th></tr>
+{% for c in d.w.comms %}<tr><td><b>{{ c.name }}</b></td><td>{{ c.group }}</td><td class="num">{{ c.lamps }}</td><td class="num">{{ d['items']|selectattr('comm','equalto',c.name)|list|length }}</td></tr>{% else %}<tr><td colspan="4" class="muted small">No allocation file yet.</td></tr>{% endfor %}</table></div></section>
+</div>
+</section>{% endfor %}
+
+<section class="pg" id="p-addproj" data-title="Add project">
+<div class="pagehead"><div><h1>{{ si('plus') }} Add project</h1>
+<p class="muted">Four steps. The project is created when you press Create project.</p></div></div>
+<form data-apiform="/api/project" data-addproj>
+<section class="card rise addstep"><div class="cardhead"><h2><span class="stepn">1</span> Name the project</h2></div>
+<div class="formgrid">
+  <label>Project name<input type="text" name="name" data-apname placeholder="For example: Clean cookstoves"></label>
+  <label>What is each item called?<select name="item"><option>Lamp</option><option>Card</option><option>Cookstove</option><option>Seedling</option><option>Kit</option><option>Item</option></select></label>
+  <label>State or area<input name="area" placeholder="For example: Osun"></label>
+  <label>Start date<input type="date" name="start"></label>
+</div>
+<div class="small muted">Monitoring rounds, months after install:</div>
+<div class="chips aprounds">{% for m in [3,6,12,24] %}<label class="achip{{ ' on' if m != 24 }}"><input type="checkbox" name="rounds" value="{{ m }}" {{ 'checked' if m != 24 }} hidden data-apr> {{ m }}</label>{% endfor %}</div>
+</section>
+<section class="card rise addstep"><div class="cardhead"><h2><span class="stepn">2</span> Upload database files</h2><span class="small muted">One or more Excel or CSV files</span></div>
+<label class="drop">{{ icon('upload',22) }}<b>Add files</b><span class="small muted">Allocation workbook, farmer list, serial numbers…</span><input type="file" name="dbfile" multiple accept=".xlsx,.xlsb,.csv,.xlsm" data-apfiles hidden></label>
+<ul class="tpllist" data-apflist></ul><p class="small muted" data-apfempty>No files yet.</p>
+</section>
+<section class="card rise addstep"><div class="cardhead"><h2><span class="stepn">3</span> Add SW Maps templates</h2><span class="small muted">The first is the installation template; any more are monitoring surveys</span></div>
+<label class="button small">{{ si('plus',14) }} Add template files (.swmt)<input type="file" name="template" multiple accept=".swmt" data-aptpls hidden></label>
+<ul class="tpllist" data-aptlist></ul><p class="small muted" data-aptempty>No templates yet.</p>
+</section>
+<section class="card rise addstep"><div class="cardhead"><h2><span class="stepn">4</span> Create, then match the fields</h2></div>
+<p class="small">After it is created, open <a href="#template" data-go="template">Templates and fields</a> to match each SW Maps field. The checks, counts, rounds and reports this project gets depend on it.</p>
+<ul class="apcheck" data-apcheck><li data-apc="name">Project name</li><li data-apc="files">At least one database file</li><li data-apc="tpls">At least one SW Maps template</li></ul>
+<div class="row"><button type="submit" class="button primary" data-createproj>{{ icon('check',16) }} Create project</button></div>
+</section></form>
+</section>
+
+<section class="pg" id="p-template" data-title="Templates and fields">
+<div class="pagehead"><div><h1>{{ icon('upload') }} SW Maps templates and fields</h1>
+<p class="muted">Match each field in the SW Maps template to what the app needs. The checks, counts, monitoring rounds and reports for the project follow from this.</p></div>
+<form class="headactions row" data-upform action="/api/template"><select name="project" aria-label="Project">{% for p in projects %}<option value="{{ p.key }}">{{ p.name }}</option>{% endfor %}</select><select name="purpose" aria-label="Used for"><option value="installation">Installation</option><option value="monitoring">Monitoring survey</option></select><label class="button">{{ icon('upload') }} Add a template (.swmt)<input type="file" name="file" accept=".swmt" hidden data-autosubmit></label></form></div>
+<div class="roundtabs" data-ttabs>{% for t in tpages %}<button type="button" data-ttab="{{ t.key }}" class="{{ 'on' if loop.first }}">{{ t.pname }}: {{ t.purpose }}<small>{{ t.name }} {{ t.version }}</small></button>{% endfor %}</div>
+{% for t in tpages %}
+<div class="tplbody" data-tpl="{{ t.key }}" data-tproject="{{ t.project }}" data-tname="{{ t.name }}"{% if not loop.first %} hidden{% endif %}>
+<div class="tplgrid">
+<section class="card flush"><div class="cardhead pad"><h2>{{ icon('list') }} Fields in this template</h2><span class="small muted">{{ t.fields|length }} fields · {{ t.file }}</span></div>
+<div class="tblwrap"><table class="tbl compact" data-tmap><tr><th>SW Maps field</th><th>Type and choices</th><th>Used in the app as</th></tr>
+{% for f, typ, ch, m in t.fields %}<tr><td><code>{{ f }}</code></td><td class="small muted">{{ typ|lower }}{{ ': ' ~ ch if ch }}</td><td><select data-tf="{{ f }}" aria-label="Use {{ f }} as">{% for a in appfields %}<option{% if a == m %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></td></tr>
+{% endfor %}</table></div></section>
+<section class="card"><div class="cardhead"><h2>{{ si('spark') }} What this template turns on</h2></div>
+<ul class="tfeats" data-tfeats>
+{% if t.purpose == 'installation' %}{% for name, needs in [('Number reader check','Item number|Number photo'),('Duplicate number check','Item number'),('GPS distance check','GPS latitude|GPS longitude'),('Timing check','Date and time'),('Photo tamper and same-photo checks','Item photo'),('No-pole check','Item photo'),('Counts per community','Community'),('Group packs and email','Farmer group'),('Installation report','Item number|Community')] %}
+<li data-needs="{{ needs }}"><i>{{ icon('check',14) }}</i><span><b>{{ name }}</b><small data-tneed>Needs {{ needs|replace('|',' and ') }}</small></span></li>{% endfor %}
+{% else %}{% for name, needs in [('Monitoring rounds','Item number|Date and time'),('Still in place and missing counts','Still in place'),('State over time','Item state'),('Light hours a night','Hours of use'),('Use case chart','Use case'),('Photo checks on the visit','Monitoring photo'),('Same spot check','GPS latitude|GPS longitude'),('Follow-ups per field assistant','Field assistant'),('Round reports and year-one summary','Item number|Item state')] %}
+<li data-needs="{{ needs }}"><i>{{ icon('check',14) }}</i><span><b>{{ name }}</b><small data-tneed>Needs {{ needs|replace('|',' and ') }}</small></span></li>{% endfor %}{% endif %}
+<li class="later"><i>{{ icon('clock',14) }}</i><span><b>Running age and next round due</b><small>Needs the date installed. It is not in the SW Maps file, so it is set later on the lamp profile or by a bulk upload.</small></span></li></ul>
+<p class="small muted">GPS and the date and time come from the SW Maps export itself, so they are always there.</p>
+<div class="row"><button type="button" class="button small primary" data-tsave>{{ icon('save',14) }} Save the mapping</button></div>
+</section></div></div>
+{% else %}<section class="card"><p class="muted small">No template yet.</p></section>{% endfor %}
+<section class="card"><div class="cardhead"><h2>{{ icon('doc') }} Database files</h2></div>
+<div class="tblwrap"><table class="tbl compact"><tr><th>File</th><th>Project</th><th>What it is</th><th>Loaded</th><th>SHA-256</th></tr>
+{% if alloc_info %}<tr><td><b>{{ alloc_info.file }}</b></td><td>Solar Light</td><td>Allocation workbook: {{ alloc_info.communities }} communities, {{ alloc_info.lamps }} lamps</td><td class="small">{{ alloc_info.upload.at[:16]|replace('T',' ') }}</td><td><code class="sha">{{ alloc_info.upload.sha256[:12] }}</code></td></tr>{% endif %}
+{% for d in dbfiles %}<tr><td><b>{{ d.name }}</b></td><td>{{ (projects|selectattr('key','equalto',d.project)|first or {'name': d.project}).name }}</td><td>{{ d.kind }}</td><td class="small">{{ d.at[:16]|replace('T',' ') }}</td><td><code class="sha">{{ d.sha256[:12] }}</code></td></tr>{% endfor %}
+</table></div></section>
+</section>
+
+<section class="pg" id="p-lprof" data-title="Lamp profile">
+<div class="pagehead"><div><h1>{{ si('lamp') }} Lamp profile</h1>
+<p class="muted">Every lamp has one profile: farmer, place, photos, condition at each round, use, issues and proof.</p></div>
+<form class="headactions" id="lpbulk" data-upform action="/api/upload"><input type="hidden" name="kind" value="install_dates"><label class="button small ghost">{{ icon('upload',14) }} Upload dates installed (Excel)<input type="file" name="file" accept=".xlsx,.xlsb,.csv" hidden data-autosubmit></label></form></div>
+<div class="card lpfind"><label class="lpq">{{ icon('search',16) }}<input type="search" data-lpq placeholder="Pole number, farmer or community" aria-label="Find a lamp by pole number, farmer or community"></label>
+<ul class="lpres" data-lpres hidden></ul></div>
+<div data-lprof><div class="emptystate">{{ si('lamp',26) }}<b>Find a lamp</b><span class="small muted">Type its pole number, the farmer's name or the community.</span></div></div>
+</section>
+
+<section class="pg" id="p-vpack" data-title="Community proof packs">
+<div class="pagehead"><div><h1>{{ icon('archive') }} Community proof packs</h1>
+<p class="muted">Pick a community and download one pack an auditor or customer can carry there to check every lamp in person.</p></div></div>
+{{ pswitch(projects) }}
+{% set vcomms = [] %}{% for pk, d in pdata.items() %}{% for c in d.rel|map(attribute='comm')|unique|sort %}{% set _ = vcomms.append((pk, d.p.name, c, d.rel|selectattr('comm','equalto',c)|list)) %}{% endfor %}{% endfor %}
+<div class="roundtabs" data-vpcs>{% for pk, pn, c, ls in vcomms %}<button type="button" data-proj="{{ pk }}" data-vpc="{{ c }}" data-vproj="{{ pk }}" class="{{ 'on' if loop.first }}">{{ c }}<small>{{ ls|length }} {{ ls[0].pitem }}s · {{ ls[0].group }}</small></button>{% else %}<p class="muted small">No community has lamps in review yet.</p>{% endfor %}</div>
+{% if vcomms %}<form class="vpgrid" data-apiform="/api/vpack" data-vpform><input type="hidden" name="comm" value="{{ vcomms[0][2] }}" data-vpcomm><input type="hidden" name="project" value="{{ vcomms[0][0] }}" data-vpproj>
+<section class="card"><div class="cardhead"><h2>{{ icon('download') }} <span data-vptitle>{{ vcomms[0][2] }}</span> verification pack</h2></div>
+<label class="vpfor">Pack for<select name="who" data-vpfor><option>Auditor</option><option>Customer</option><option>Field team</option></select></label>
+<ul class="vplist">
+<li><label><input type="checkbox" name="inc" value="checklist" checked> Lamp list and printable checklist (PDF)</label><small>Pole number, farmer, GPS, condition, a tick box for each lamp</small></li>
+<li><label><input type="checkbox" name="inc" value="map" checked> Map with every pin (PDF page)</label></li>
+<li><label><input type="checkbox" name="inc" value="kml" checked> Offline map file (KML) for Google Maps or Maps.me</label><small>Works with no network in the community</small></li>
+<li><label><input type="checkbox" name="inc" value="photos" checked> Latest photos of each lamp</label></li>
+<li><label><input type="checkbox" name="inc" value="history" checked> Condition history across rounds (Excel)</label></li>
+<li><label><input type="checkbox" name="inc" value="seal" checked> Proof seal, so changes after download show</label></li></ul>
+<div class="row"><button type="submit" class="button primary" data-vpdl>{{ icon('download',16) }} Download pack</button><button type="button" class="button" data-vpprint>{{ icon('print',16) }} Preview checklist</button><button type="submit" class="button ghost" name="email" value="1">{{ icon('mail',16) }} Email it to the auditor</button></div>
+</section>
+<section class="card flush"><div class="cardhead pad"><h2>{{ icon('list') }} What is in it</h2><span class="small muted" data-vpsum></span></div>
+<div class="tblwrap"><table class="tbl compact" data-vptable></table></div></section>
+</form>{% endif %}
+</section>
+
+<section class="pg" id="p-emails" data-title="Emails">
+<div class="pagehead"><div><h1>{{ icon('mail') }} Emails</h1>
+<p class="muted">Every mail the app writes uses the premium mail design from the prepaid card app. Each one is saved as a draft and opened in Outlook. Nothing is sent until you press Send there.</p></div></div>
+{{ pswitch(projects) }}
+<ol class="mailsteps"><li><b>The app writes the draft</b><small>From the checks, send back, justifications, follow-ups or proof packs, with the Excel attached</small></li><li><b>You look it over here</b><small>To, Cc, subject and the full mail</small></li><li><b>Draft in Outlook</b><small>Opens in Outlook. You change anything and press Send</small></li></ol>
+{% if emails %}<div class="mailgrid">
+<section class="card flush"><div class="tblwrap"><table class="tbl rows mailtbl" data-mailtbl>
+<tr><th>Email</th><th>To</th><th>Status</th></tr>
+{% for e in emails %}<tr class="clickable" data-proj="{{ e.project }}" data-mailrow="{{ e.id }}" data-to="{{ e.recipient }}" data-cc="{{ e.cc }}" data-subj="{{ e.subject }}" data-att="{{ (e.attach|fromjson)|join(', ') if e.attach else '' }}" data-file="{{ e.file }}"><td><span class="mkind">{{ e.kind }}</span> {{ ptag(e.project, (projects|selectattr('key','equalto',e.project)|first or {'name':''}).name) }}<div><b>{{ e.subject }}</b></div><small class="muted">{{ e.at[:16]|replace('T',' ') }} · {{ e.by }}</small></td><td class="small">{{ e.recipient or 'Not set' }}</td><td><span class="badge {{ 'likely' if e.status != 'Draft' else 'Unchecked' }}" data-mailst>{{ e.status }}</span></td></tr>{% endfor %}
+</table></div></section>
+<section class="gsprev mailprev" aria-live="polite">
+<div class="gsmail"><form class="hd" data-mailto><div><b>To</b> <input name="to" data-mto aria-label="To" placeholder="Address the coordinator, field assistant or auditor"></div>
+<div><b>Cc</b> <input name="cc" data-mcc aria-label="Cc" placeholder="Optional"></div>
+<div><b>Subject</b> <span data-msubj></span></div>
+<div><b>Attached</b> <span data-matt></span></div><button type="submit" class="small ghost">Save recipients</button></form>
+<iframe class="gsframe" title="Email preview" data-mframe></iframe>
+<div class="row mailacts"><button type="button" class="button primary" data-mdraft>{{ icon('external',16) }} Draft in Outlook</button><a class="button ghost" href="#" data-mdl data-dl>{{ icon('download',16) }} Download the .eml</a><span class="small muted" data-mfile></span></div></div>
+</section></div>
+{% else %}<section class="card"><p class="muted">No email yet. Drafts appear here when you make one from Send back, Justifications, Follow-up visits, Group packs or Community proof packs.</p></section>{% endif %}
+</section>

@@ -1,0 +1,6 @@
+{% from "premium/_icons.html" import icon %}
+<p class="small muted">Sealed {{ s.at[:16]|replace('T',' ') }} by {{ m.by }}. Every file below is fingerprinted. Change any of them and the check fails.</p>
+{% if ok %}<div class="banner good small">{{ icon('check',16) }} <span>Intact: nothing changed since sealing.</span></div>{% else %}<div class="banner bad small">{{ icon('alert',16) }} <span>Check failed: {{ why }}.</span></div>{% endif %}
+{% if L %}<div class="sealpics">{% for slot, ph in L.photos.items() if ph.present %}<figure class="thumb"><img src="/photo/{{ L.id }}/{{ slot|urlencode }}" alt="{{ slot }}"><figcaption>{{ slot }}</figcaption></figure>{% endfor %}</div>
+<table class="tbl compact small"><tr><td class="muted">Community</td><td>{{ L.comm }}</td></tr><tr><td class="muted">Captured by</td><td>{{ L.fa }}</td></tr><tr><td class="muted">Number read</td><td>{{ L.ocr.read or 'not read' }}{{ ', same as typed' if L.ocr.status == 'match' }}</td></tr><tr><td class="muted">Decisions</td><td>{{ L.rev }} · {{ L.comment or 'no comment' }}</td></tr><tr><td class="muted">Seal fingerprint</td><td><code class="sha">{{ s.sha[:20] }}…</code></td></tr></table>{% endif %}
+<ul class="sealfiles small">{% for n, h in m.files.items() %}<li>{{ icon('check',14) }} {{ n }} <code class="sha">{{ h[:10] }}</code></li>{% endfor %}</ul>

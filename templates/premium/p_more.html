@@ -1,0 +1,68 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}
+<section class="pg" id="p-packs" data-title="Group packs & email">
+<div class="pagehead"><div><h1>{{ icon('mail') }} Group packs and email</h1><p class="muted">One pack per farmer group: a workbook of its lamps and flags for the field coordinator, then their answers back in.</p></div></div>
+<div class="cols">{% for g in groups %}<section class="card"><h2>{{ icon('users') }} {{ g.group }}</h2>
+<div class="fukpis small3"><div><b>{{ g.cap }}</b><span>Lamps</span></div><div class="{{ 'late' if g.flag }}"><b>{{ g.flag }}</b><span>Flagged</span></div><div><b>{{ g.check }}</b><span>To check</span></div></div>
+<div class="row wrap"><a class="button primary small" href="/download/grouppack/{{ g.group|urlencode }}.xlsx" data-dl>{{ icon('download',14) }} Make the pack</a><button type="button" class="small ghost" data-api="/api/grouppack/email" data-f-group="{{ g.group }}">{{ icon('mail',14) }} Email draft</button>
+<form class="inlineup" data-upform action="/api/answers"><label class="button small ghost">{{ icon('upload',14) }} Get the answers back<input type="file" name="file" accept=".xlsx" hidden data-autosubmit></label></form></div></section>{% else %}<section class="card"><p class="muted small">No farmer groups yet. They come from the allocation workbook and the exports.</p></section>{% endfor %}</div>
+</section>
+
+<section class="pg" id="p-archive" data-title="Proof archive">
+<div class="pagehead"><div><h1>{{ icon('archive') }} Proof archive <span class="muted">{{ sealed|length }}</span></h1>
+<p class="muted">Each final-approved lamp is sealed here with its photos, pin, number reading, decisions and history. Every file is fingerprinted and the fingerprints go in the audit trail, so any later change shows up (R29).</p></div>
+<span class="newfeat headactions" data-feat="F8">{% if to_seal %}<button type="button" class="button" data-api="/api/seal">{{ si('seal') }} Seal {{ to_seal|length }} approved</button>{% endif %}<button type="button" class="primary" data-seal{% if not sealed %} disabled{% endif %}>{{ si('seal') }} Check integrity</button></span></div>
+<div class="card flush"><table class="tbl rows"><tr><th>Lamp</th><th>Group · community</th><th>Field assistant</th><th>Outcome</th><th>Sealed</th><th></th></tr>
+{% for L in sealed %}<tr data-proj="{{ L.proj }}"><td><b>{{ L.pitem|capitalize }} {{ L.num }}</b></td><td>{{ L.group }}<div class="small muted">{{ L.comm }}</div></td><td>{{ L.fa }}</td><td><span class="badge Clean">Final approved</span></td><td class="small">{{ L.seal.at[:16]|replace('T',' ') }} · <code class="sha">{{ L.seal.sha[:10] }}</code></td><td class="right-actions"><span class="sealok" data-sealok="{{ L.id }}" hidden>{{ icon('check',14) }} Intact</span> <button type="button" class="small ghost" data-sealview="{{ L.id }}" data-num="{{ L.num }}">Open seal</button></td></tr>
+{% else %}<tr><td colspan="6" class="muted small">Nothing sealed yet. A lamp is sealed when it gets final approval.</td></tr>{% endfor %}
+</table></div>
+<form class="card" data-apiform="/api/archive"><h2>{{ icon('lock') }} Share with managers or back up</h2><p>Packs the sealed lamps into one <b>AES-256 encrypted ZIP</b> with all their photos and details, opening on <b>START_HERE.html</b>.</p>
+<div class="row"><label class="small">Password for the ZIP (8 characters or more)<input type="password" name="password" minlength="8" required autocomplete="new-password"></label><button type="submit" class="small"{% if not sealed %} disabled{% endif %}>{{ icon('download',14) }} Make the encrypted pack</button></div></form>
+</section>
+
+<section class="pg" id="p-audit" data-title="Audit trail">
+<div class="pagehead"><div><h1>{{ icon('shield') }} Audit trail</h1>
+<p class="muted">Every action is time-stamped and chained: each entry's fingerprint includes the one before it. If anyone edits or deletes a past entry, the chain check fails from that point.</p></div>
+<a class="button primary" href="/download/audit.xlsx" data-dl>{{ icon('download') }} Export audit report</a></div>
+{% if audit_ok %}<div class="banner good">{{ icon('check',16) }} <span>Chain intact: all {{ audit|length if audit|length < 300 else 'the' }} entries check out.</span></div>
+{% else %}<div class="banner bad">{{ icon('alert',16) }} <span>Chain broken from entry {{ audit_bad }}: an entry was changed or deleted.</span></div>{% endif %}
+<div class="card flush"><div class="tblwrap"><table class="tbl small"><tr><th>#</th><th>When</th><th>Who</th><th>Action</th><th>Detail</th><th>Fingerprint</th></tr>
+{% for a in audit %}<tr><td>{{ a.id }}</td><td class="small">{{ a.at[:16]|replace('T',' ') }}</td><td>{{ a.by }}</td><td>{{ a.action }}</td><td class="small">{{ a.detail[:160] }}</td><td><code class="sha">{{ a.hash[:12] }}</code></td></tr>{% else %}<tr><td colspan="6" class="muted small">Nothing yet.</td></tr>{% endfor %}
+</table></div></div>
+</section>
+
+<section class="pg" id="p-settings" data-title="Settings">
+<div class="pagehead"><div><h1>Settings</h1></div></div>
+<div class="cols">
+<form class="card" data-apiform="/api/settings"><h2>{{ icon('users') }} You</h2>
+<p class="small">Logins are off, so the app writes this name on every decision, email and audit entry.</p>
+<div class="formrow"><label>Your name<input name="user_name" value="{{ user }}" required></label></div>
+<div class="btnrow"><button type="submit" class="primary">Save</button></div></form>
+<form class="card" data-apiform="/api/settings"><h2>{{ icon('gear') }} Check limits</h2>
+<div class="formrow"><label>Pin far from the community after <span class="inputtag">METRES</span><input name="pin_far_m" inputmode="numeric" value="{{ settings.pin_far_m }}"></label><label>Weak GPS above <span class="inputtag">METRES</span><input name="weak_accuracy_m" inputmode="numeric" value="{{ settings.weak_accuracy_m }}"></label></div>
+<div class="formrow"><label>Too quick between two lamps under <span class="inputtag">SECONDS</span><input name="min_gap_s" inputmode="numeric" value="{{ settings.min_gap_s }}"></label><label>Lamp numbers from<input name="lamp_min" inputmode="numeric" value="{{ settings.lamp_min }}"></label><label>to<input name="lamp_max" inputmode="numeric" value="{{ settings.lamp_max }}"></label></div>
+<input type="hidden" name="switches" value="1">
+<div class="subsec newfeat" data-feat="F7"><span class="newtag">New</span><h3>Switch a check on or off <span class="muted small" data-swcount></span></h3><p class="small muted">Every check has a switch (BRD R24). A check that is off raises no flags; its earlier flags are hidden, not deleted.</p>
+<div class="switches">{% for n, key, codes in checks %}<label class="switch"><input type="checkbox" name="on" value="{{ key }}" data-check="{{ n }}" {{ 'checked' if settings[key] }}><span></span>{{ n }}</label>{% endfor %}</div>
+<div class="nopole" data-nopole><b>{{ si('photo',15) }} The no-pole check flags {{ nopole|length }} lamp{{ 's' if nopole|length != 1 }} now</b><ul>{% for L in nopole %}<li><a href="#lamp/{{ L.id }}" data-go="lamp/{{ L.id }}">Lamp {{ L.num }}</a> · {{ L.comm }} · the Full picture shows no upright pole</li>{% else %}<li class="muted">None.</li>{% endfor %}</ul></div></div>
+<div class="btnrow"><button type="submit" class="primary">Save limits</button></div></form>
+<form class="card" data-apiform="/api/settings"><h2>{{ icon('calendar') }} Monitoring rounds</h2>
+<p class="small">Months after the date installed. A round is open from the first lamp's due date minus the window to the last lamp's due date plus the window.</p>
+<div class="formrow"><label>Round months<input name="round_months" value="{{ settings.round_months|join(', ') }}"></label><label>Window <span class="inputtag">DAYS</span><input name="window_days" inputmode="numeric" value="{{ settings.window_days }}"></label></div>
+<div class="btnrow"><button type="submit" class="primary">Save rounds</button></div></form>
+<form class="card" data-apiform="/api/settings"><h2>{{ si('hash') }} Reading numbers (OCR)</h2><p class="small">Tesseract reads the number in the Up close photo first, then the Full picture, upright and turned. It never guesses.
+{% if not ocr_ok %}<b class="bad-text">Tesseract is not installed on this laptop, so the number reader is off.</b>{% endif %}</p>
+<div class="formrow"><label>Least sure to accept <span class="inputtag">%</span><input name="ocr_conf" inputmode="numeric" value="{{ settings.ocr_conf }}"></label></div>
+<div class="btnrow"><button type="submit" class="ghost">Save</button></div></form>
+<section class="card"><h2>{{ icon('map') }} Place list (community check)</h2><p class="small">{% if places_ok %}The Nigerian place list is loaded: the nearest-place check runs within {{ settings.places_km }} km.{% else %}No place list yet. It is downloaded once from geonames.org (needs internet).{% endif %}</p><button type="button" class="small ghost" data-api="/api/places">{{ icon('download',14) }} {{ 'Download again' if places_ok else 'Download the place list' }}</button></section>
+<section class="card"><h2>{{ icon('doc') }} Approved SW Maps templates</h2><p class="small">{% for t in tpages if t.project == 'solar' %}{{ t.name }} {{ t.version }} · {{ t.fields|length }} fields ({{ t.purpose }}){{ '; ' if not loop.last }}{% endfor %}. An export that doesn't match is held at the upload check.</p><a class="button small ghost" href="#template" data-go="template">See the fields</a></section>
+<section class="card" id="team"><h2>{{ icon('users') }} Team sharing (OneDrive)</h2><p class="small">Not set up in this version: everything stays on this laptop. Team sharing with logins and two-step approval can be added later.</p></section>
+</div>
+</section>
+
+<section class="pg" id="p-whatsnew" data-title="What's new">
+<div class="whatsnew">
+<header class="wn-hero"><span class="wn-tag">Update</span><h1>What's new in version {{ version }}</h1><p class="muted">Premium Project: every lamp is checked, mapped, sealed and followed through the first year in one place.</p></header>
+<ul class="wnlist">{% for f in feats %}<li><span class="wnnum">{{ f.id }}</span><b>{{ f.name }}</b><span>{{ f.what }}</span><button type="button" class="small" data-try="{{ loop.index0 }}">{{ si('play',13) }} Try it</button></li>{% endfor %}</ul>
+<div class="wn-actions"><button type="button" class="primary" data-tour>{{ si('gift',16) }} Take the tour</button><a class="button" href="#dash" data-go="dash">Continue to the app</a></div>
+</div>
+</section>
