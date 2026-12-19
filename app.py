@@ -1,26 +1,33 @@
-"""Solar Lamp Verification: a local web app (127.0.0.1 only) that checks SW Maps lamp captures.
+"""Premium Project: a local web app (127.0.0.1 only) that checks, reviews and monitors farmer projects.
+
+Solar Light is the first project: SW Maps lamp captures are checked (numbers, pins, photos, tamper,
+timing), reviewed and approved, sealed as proof, then followed through first-year monitoring.
+More projects can be added, each with its own database files and SW Maps templates.
 
 Run it with start.bat / start.sh, or:  python app.py
-Data (uploads, decisions, audit trail) stays in the data folder on this computer.
+Everything (uploads, decisions, emails, audit trail) stays in the data folder on this computer.
 """
 import io
 import json
 import os
+import re
 import sys
 import threading
 import webbrowser
-from collections import Counter, defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime
 from pathlib import Path
 
-from flask import (Flask, Response, abort, flash, jsonify, redirect, render_template, request, send_file, url_for)
+from flask import Flask, Response, abort, jsonify, render_template, request, send_file
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
+from solar import allocation, analysis, ingest, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
+from premium import db as dbm, mail, mapsvg, monitor as mon_mod, packs, view  # noqa: E402
+from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
-APP_NAME = "Solar Lamp Verification"
+APP_NAME = "Premium Project"
+VERSION = "1.0"
 
 
 def data_dir():
@@ -33,390 +40,1008 @@ def data_dir():
 app = Flask(__name__)
 app.secret_key = os.environ.get("SOLAR_SECRET", "solar-local-only")
 app.config["MAX_CONTENT_LENGTH"] = 600 * 1024 * 1024
+app.jinja_env.filters["fromjson"] = lambda s: json.loads(s or "[]")
+
+
+def nicedate(v):
+    """2026-11-24 -> 24 Nov 2026 (anything else is shown as it is)."""
+    d = dbm.parse_day(v) if v else None
+    return f"{d.day} {d:%b %Y}" if d else (v or "")
+
+
+app.jinja_env.filters["nicedate"] = nicedate
 DATA = data_dir()
 DATA.mkdir(parents=True, exist_ok=True)
+(DATA / "exports").mkdir(exist_ok=True)
 S = store.Store(DATA)
+D = dbm.DB(S)
 PLACES = Places(DATA)
-LOCK = threading.RLock()
-CACHE = {"sig": None, "exports": [], "comms": [], "info": None, "result": None, "problems": [], "ocr": {}}
-USER = os.environ.get("SOLAR_USER") or "M&E"
+W = Work(S, D, PLACES, DATA, os.environ.get("SOLAR_USER") or "")
 
 
-# ------------------------------------------------------------------ the analysis, cached until something changes
-def settings():
-    return dict(analysis.DEFAULTS, **S.get("settings", {}))
+def user():
+    return S.get("user_name") or os.environ.get("SOLAR_USER") or "M&E"
 
 
-def workspace():
-    """(exports, communities, result): rebuilt only when an upload or a setting changed."""
-    with LOCK:
-        ups = S.uploads()
-        sig = (tuple((u["id"], u["sha256"]) for u in ups), json.dumps(S.get("settings", {}), sort_keys=True), PLACES.ready, ocr.available())
-        if CACHE["sig"] == sig:
-            return CACHE["exports"], CACHE["comms"], CACHE["result"]
-        templates = template.available()
-        comms, info, exports, problems = [], None, [], []
-        for u in ups:
-            data = Path(u["path"]).read_bytes()
-            if u["kind"] == "allocation":
-                try:
-                    comms, info = allocation.load(u["name"], data)
-                except Exception as e:     # noqa: BLE001
-                    problems.append(f"{u['name']}: {e}")
-            else:
-                ex, pr = ingest.read_upload(u["name"], data, templates)
-                exports += ex
-                problems += pr
-        # an export that arrives twice (the same zip inside two uploads) counts once
-        seen, uniq = set(), []
-        for e in exports:
-            key = (e.sha256, e.layer_file)
-            if key not in seen:
-                seen.add(key)
-                uniq.append(e)
-        result = analysis.analyse(uniq, comms, templates, PLACES, settings(), CACHE["ocr"]) if templates else {"captures": [], "alerts": [], "progress": [], "settings": settings()}
-        CACHE.update(sig=sig, exports=uniq, comms=comms, info=info, result=result, problems=problems)
-        return uniq, comms, result
+def ok(msg, **kw):
+    return jsonify(ok=True, toast=msg, **kw)
 
 
-def decisions():
-    return S.decisions()
+def bad(msg, code=400):
+    return jsonify(ok=False, toast=msg), code
 
 
-def alert_state(a, dec):
-    return dec.get(a["id"], {}).get("state", "open")
+def changed():
+    W.invalidate()
 
 
-@app.context_processor
-def inject():
-    ex, comms, res = workspace()
-    dec = decisions()
-    open_n = sum(1 for a in res["alerts"] if a["sev"] in ("High", "Medium") and alert_state(a, dec) in ("open", "returned"))
-    ans_n = sum(1 for a in res["alerts"] if alert_state(a, dec) == "answered")
-    return {"app_name": APP_NAME, "nav_open": open_n, "nav_answered": ans_n, "user": USER, "ocr_ok": ocr.available(), "places_ok": PLACES.ready,
-            "csrf": "", "SEV_CLASS": {"High": "bad", "Medium": "warn", "Low": "low", "Info": "info"}, "ST_LABEL": reports.ST_LABEL, "ST_COLOUR": reports.ST_COLOUR}
+def item(cap_id):
+    for p in D.projects():
+        items, _ = W.items(p["key"])
+        for L in items:
+            if L["id"] == cap_id:
+                return L, items, p
+    return None, [], None
 
 
-@app.template_filter("dt")
-def _dt(v, fmt="%d %b %Y %H:%M"):
-    return v.strftime(fmt) if v else ""
+def due_date(days=3):
+    return mail.M.due_text(request.form.get("due", ""), days)
 
 
-@app.template_filter("mins")
-def _mins(m):
-    if m is None:
-        return ""
-    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
+def save_email(project, kind, key, to, cc, subject, plain, rich, attach=(), status="Draft"):
+    name = f"{datetime.now():%Y%m%d_%H%M%S}_{safe_name(kind)}_{safe_name(key)}.eml"
+    path = DATA / "exports" / name
+    path.write_bytes(mail.build_eml(to, cc, subject, plain, rich, attach))
+    return D.add_email(user(), project=project, kind=kind, key=key, recipient=to, cc=cc, subject=subject, plain=plain, rich=rich,
+                       file=name, attach=json.dumps([Path(a).name for a in attach]), status=status)
 
 
-# ------------------------------------------------------------------ pages
+# ------------------------------------------------------------------ the app page
 @app.route("/")
-def dashboard():
-    ex, comms, res = workspace()
-    dec = decisions()
-    prog = res["progress"]
-    groups = defaultdict(lambda: {"allocated": 0, "captured": 0, "pending": 0, "clean": 0, "communities": 0, "alerts": 0})
-    for p in prog:
-        g = groups[p["group"] or "Unassigned"]
-        g["allocated"] += p["allocated"]
-        g["captured"] += p["captured"]
-        g["pending"] += p["pending"]
-        g["clean"] += p["clean"]
-        g["communities"] += 1
-    for a in res["alerts"]:
-        if a["sev"] in ("High", "Medium") and alert_state(a, dec) in ("open", "returned"):
-            groups[a["group"]]["alerts"] += 1
-    tot = {k: sum(g[k] for g in groups.values()) for k in ("allocated", "captured", "pending", "clean", "alerts")}
-    times = [c["time"] for c in res["captures"] if c["time"]]
-    return render_template("dashboard.html", groups=dict(sorted(groups.items())), tot=tot, prog=[p for p in prog], exports=ex, info=CACHE["info"], problems=CACHE["problems"],
-                           ups=S.uploads(), first=min(times) if times else None, last=max(times) if times else None, has_alloc=bool(comms),
-                           templates=template.available(), nrec=len(res["captures"]))
+def index():
+    ctx = view.build(W, user())
+    ctx["checks_js"] = [[name, key] for name, key, _ in CHECKS]
+    ctx["rounds_js"] = [[r["key"], r["short"]] for r in ctx["mon"]["rounds"]]
+    return render_template("premium/index.html", app_name=APP_NAME, version=VERSION, icons=icons(), **ctx)
 
 
-@app.route("/upload", methods=["POST"])
-def upload():
-    kind = request.form.get("kind", "swmaps")
-    files = [f for f in request.files.getlist("file") if f and f.filename]
-    if not files:
-        flash("Choose a file first.", "bad")
-        return redirect(url_for("dashboard"))
-    for f in files:
-        data = f.read()
-        if kind == "allocation":
-            try:
-                comms, info = allocation.load(f.filename, data)
-            except Exception as e:     # noqa: BLE001
-                flash(f"{f.filename}: {e}", "bad")
-                continue
-            for u in S.uploads("allocation"):
-                S.set_active(u["id"], False, USER)           # one allocation at a time: the newest replaces the old
-            S.add_upload(f.filename, data, "allocation", USER)
-            flash(f"✓ Allocation read: {info['communities']} communities, {info['lamps']} lamps, groups {', '.join(info['groups'])}. Target column: {info['columns']['lamps']}.", "good")
-        else:
-            ex, problems = ingest.read_upload(f.filename, data, template.available())
-            if not ex:
-                flash(f"{f.filename}: no SW Maps export found inside" + (f" ({'; '.join(problems[:2])})" if problems else "") + ".", "bad")
-                continue
-            S.add_upload(f.filename, data, "swmaps", USER)
-            ok = [e for e in ex if e.accepted]
-            flash(f"✓ {f.filename}: {len(ok)} export(s) accepted" + (f", {len(ex) - len(ok)} rejected (see the list below)" if len(ok) != len(ex) else "") + ".",
-                  "good" if ok else "warn")
-    return redirect(url_for("dashboard"))
+_ICONS = {}
 
 
-@app.route("/upload/<int:uid>/remove", methods=["POST"])
-def remove_upload(uid):
-    S.set_active(uid, False, USER)
-    flash("Removed from the checks. The file is kept; Restore brings it back.", "good")
-    return redirect(url_for("dashboard"))
+def icons():
+    """The icons the page's script draws (same pictures as in the templates)."""
+    if not _ICONS:
+        from flask import render_template_string
+        for n in ["download", "print", "clock", "archive", "camera", "right", "doc", "calendar", "list", "check", "refresh", "upload", "flag",
+                  "left", "gear", "home", "map", "mail", "shield", "search", "external", "x", "alert", "users", "info", "lock"]:
+            _ICONS[n] = render_template_string('{% from "premium/_icons.html" import icon %}{{ icon(n, 16) }}', n=n)
+        for n in ["lamp", "layers", "plus", "eye", "play", "seal"]:
+            _ICONS[n] = render_template_string('{% from "premium/sicons.html" import si %}{{ si(n, 16) }}', n=n)
+    return _ICONS
 
 
-@app.route("/upload/<int:uid>/restore", methods=["POST"])
-def restore_upload(uid):
-    S.set_active(uid, True, USER)
-    return redirect(url_for("dashboard"))
-
-
-@app.route("/map")
-def map_page():
-    ex, comms, res = workspace()
-    dec = decisions()
-    gj = reports.geojson(res, dec)
-    for f in gj["features"]:
-        pass
-    ids = {}
-    by = reports.index_alerts(res)
-    for c in res["captures"]:
-        ids[f"{c['lamp_typed']}|{c['export_label']}"] = c["id"]
-    for f, c in zip(gj["features"], [c for c in res["captures"] if c["lat"] is not None]):
-        f["properties"]["id"] = c["id"]
-    return render_template("map.html", gj=gj, groups=sorted({c["group"] for c in res["captures"] if c["group"]}),
-                           pending=[p for p in res["progress"] if p["pending"]])
-
-
-@app.route("/alerts")
-def alerts():
-    ex, comms, res = workspace()
-    dec = decisions()
-    q = {k: request.args.get(k, "") for k in ("group", "sev", "state", "code", "q")}
-    rows = []
-    for a in res["alerts"]:
-        a = dict(a, state=alert_state(a, dec), answer=dec.get(a["id"], {}).get("answer", ""), note=dec.get(a["id"], {}).get("note", ""), by=dec.get(a["id"], {}).get("by", ""))
-        if q["group"] and a["group"] != q["group"]:
-            continue
-        if q["sev"] and a["sev"] != q["sev"]:
-            continue
-        if q["state"] and a["state"] != q["state"]:
-            continue
-        if q["code"] and not a["code"].startswith(q["code"]):
-            continue
-        if q["q"] and q["q"].lower() not in (a["text"] + a["community"] + str(a["lamp"]) + a["capturer"]).lower():
-            continue
-        rows.append(a)
-    kinds = Counter(a["code"].split("_")[0] for a in res["alerts"])
-    return render_template("alerts.html", rows=rows, q=q, groups=sorted({a["group"] for a in res["alerts"]}), total=len(res["alerts"]), kinds=kinds)
-
-
-@app.route("/alerts/<aid>/decide", methods=["POST"])
-def decide(aid):
-    state = request.form.get("state", "answered")
-    S.decide(aid, state, USER, answer=request.form.get("answer"), note=request.form.get("note"))
-    nxt = request.form.get("next") or url_for("alerts")
-    return redirect(nxt)
-
-
-@app.route("/lamp/<cid>")
-def lamp(cid):
-    ex, comms, res = workspace()
-    dec = decisions()
-    c = next((x for x in res["captures"] if x["id"] == cid), None)
-    if not c:
+@app.route("/frag/lamp/<cid>")
+def frag_lamp(cid):
+    L, items, p = item(cid)
+    if not L:
         abort(404)
-    al = [dict(a, state=alert_state(a, dec), answer=dec.get(a["id"], {}).get("answer", "")) for a in res["alerts"] if a["capture"] == cid]
-    sib = [x for x in res["captures"] if x["comm_obj"] and c["comm_obj"] and x["comm_obj"].key == c["comm_obj"].key and x["id"] != cid and x["lat"] is not None]
-    return render_template("lamp.html", c=c, alerts=al, sibs=sib, status=reports.lamp_status(c, reports.index_alerts(res), dec))
+    rel = [x for x in items if x["released"] or x["upload"] == L["upload"]]
+    q = sorted([x for x in items if x["released"]], key=lambda x: (-(x["stage"] == "submitted"), -x["risk"]))
+    pos = next((i for i, x in enumerate(q) if x["id"] == cid), -1)
+    nb = lamp_neighbour(L, rel)
+    w = W.workspace(p["key"])
+    mon = W.monitoring(p["key"], items, w["comms"]) if p["key"] == "solar" else None
+    comm = next((c for c in w["comms"] if c.name == L["comm"]), None)
+    comm_caps = [x for x in items if x["comm"] == L["comm"]]
+    used = sum(1 for x in items if x["n"] is not None and x["n"] == L["n"])
+    prevs = sorted([x for x in items if x["fa"] == L["fa"] and x["dt"] and L["dt"] and x["dt"] < L["dt"]], key=lambda x: x["dt"])
+    prev = prevs[-1] if prevs else None
+    near = PLACES.nearest(L["lat"], L["lon"], 2) if (PLACES.ready and L["lat"] is not None) else []
+    hist = [r for r in S.audit_rows(2000) if cid in (r["detail"] or "")][:40]
+    return render_template("premium/lamp.html", L=L, p=p, pos=pos + 1, total=len(q), prev_id=q[pos - 1]["id"] if pos > 0 else "",
+                           next_id=q[pos + 1]["id"] if 0 <= pos < len(q) - 1 else "", nb=nb, mon=mon, comm=comm, comm_caps=comm_caps, used=used,
+                           prev=prev, near=near, hist=hist, map_lamp=mapsvg.lamp(L, rel), settings=W.settings(p["key"]),
+                           stage_label=dbm.STAGE_LABEL, slabel=mon_mod.SLABEL, just=D.justs().get(cid))
+
+
+@app.route("/frag/survey/<int:vid>")
+def frag_survey(vid):
+    v = D.visit(vid)
+    if not v:
+        abort(404)
+    items, _ = W.items(v["project"])
+    L = next((x for x in items if x["n"] is not None and str(x["n"]) == v["lamp"]), None)
+    mon = W.monitoring(v["project"], items, W.workspace(v["project"])["comms"])
+    rnd = next((r for r in mon["rounds"] if r["key"] == v["round"]), {"name": v["round"], "short": v["round"]})
+    h = mon["hist"].get(v["lamp"], {})
+    prev = None
+    for r in mon["rkeys"]:
+        if r == v["round"]:
+            break
+        if h.get("visits", {}).get(r):
+            prev = h["visits"][r]
+    return render_template("premium/survey.html", v=v, L=L, rnd=rnd, prev=prev, states=mon_mod.STATES, slabel=mon_mod.SLABEL, uses=mon_mod.USES,
+                           issue=next((i for i in D.missues(v["project"]) if i["visit"] == vid), None))
+
+
+@app.route("/frag/email/<int:eid>")
+def frag_email(eid):
+    e = D.email(eid)
+    if not e:
+        abort(404)
+    return Response(mail.preview_doc(e["rich"]), mimetype="text/html")
+
+
+@app.route("/frag/seal/<cap>")
+def frag_seal(cap):
+    s = D.seals().get(cap)
+    if not s:
+        abort(404)
+    L, _, _ = item(cap)
+    ok_, why = packs.check_seal(DATA, cap, s["sha"])
+    return render_template("premium/seal.html", s=s, L=L, m=json.loads(s["manifest"]), ok=ok_, why=why)
 
 
 @app.route("/photo/<cid>/<slot>")
 def photo(cid, slot):
-    ex, comms, res = workspace()
-    c = next((x for x in res["captures"] if x["id"] == cid), None)
-    if not c or slot not in c["photos"] or not c["photos"][slot]["present"]:
+    L, items, p = item(cid)
+    if not L:
         abort(404)
-    e = next(x for x in ex if x.id == c["export"])
-    return Response(e.photos[c["photos"][slot]["file"].lower()], mimetype="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+    b = W.photo(p["key"], cid, slot)
+    if not b:
+        abort(404)
+    return Response(b, mimetype="image/jpeg", headers={"Cache-Control": "max-age=3600"})
 
 
 @app.route("/ocrcrop/<cid>")
 def ocrcrop(cid):
-    ex, comms, res = workspace()
-    c = next((x for x in res["captures"] if x["id"] == cid), None)
-    if not c or not c.get("ocr_crop"):
+    for pk in [p["key"] for p in D.projects()]:
+        c = next((x for x in W.workspace(pk)["res"]["captures"] if x["id"] == cid), None)
+        if c and c.get("ocr_crop"):
+            return Response(c["ocr_crop"], mimetype="image/jpeg")
+    abort(404)
+
+
+@app.route("/mphoto/<int:vid>")
+def mphoto(vid):
+    v = D.visit(vid)
+    if not v or not v["photo"] or not Path(v["photo"]).exists():
         abort(404)
-    return Response(c["ocr_crop"], mimetype="image/jpeg")
+    return send_file(v["photo"], mimetype="image/jpeg", max_age=3600)
 
 
-@app.route("/groups")
-def groups_page():
-    ex, comms, res = workspace()
-    dec = decisions()
-    names = sorted({p["group"] for p in res["progress"] if p["group"]})
-    cards = []
-    for g in names:
-        s = reports.summary_table(res, g)
-        al = [a for a in res["alerts"] if a["group"] == g and a["sev"] in ("High", "Medium")]
-        s["answered"] = sum(1 for a in al if alert_state(a, dec) == "answered")
-        s["approved"] = sum(1 for a in al if alert_state(a, dec) == "approved")
-        s["returned"] = sum(1 for a in al if alert_state(a, dec) == "returned")
-        s["open"] = len(al) - s["answered"] - s["approved"]
-        cards.append((g, s, reports.progress_rows(res, g)))
-    due = (date.today() + timedelta(days=5)).strftime("%A %d %B %Y")
-    return render_template("groups.html", cards=cards, due=due)
-
-
-def _group_or_404(g):
-    ex, comms, res = workspace()
-    if g not in {p["group"] for p in res["progress"]}:
+@app.route("/download/<path:name>")
+def download(name):
+    p = DATA / "exports" / Path(name).name
+    if not p.exists():
         abort(404)
-    return ex, res
+    return send_file(p, as_attachment=True, download_name=p.name)
 
 
-@app.route("/groups/<g>/pack.xlsx")
-def pack_xlsx(g):
-    ex, res = _group_or_404(g)
-    S.audit(USER, "downloaded group pack", g)
-    return Response(reports.excel_pack(res, decisions(), g, ex), mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f'attachment; filename="{g}_solar_lamps.xlsx"'})
+# ------------------------------------------------------------------ uploads
+def detect_purpose(name, data, project):
+    """'monitoring' when the export matches one of the project's monitoring templates."""
+    mt = W.templates(project, "monitoring")
+    if not mt:
+        return "installation"
+    ex, _ = ingest.read_upload(name, data, mt)
+    return "monitoring" if any(e.accepted for e in ex) else "installation"
 
 
-@app.route("/groups/<g>/lamps.geojson")
-def pack_geojson(g):
-    ex, res = _group_or_404(g)
-    return Response(json.dumps(reports.geojson(res, decisions(), g)), mimetype="application/geo+json", headers={"Content-Disposition": f'attachment; filename="{g}_lamps.geojson"'})
+@app.route("/api/upload", methods=["POST"])
+def api_upload():
+    project = request.form.get("project") or "solar"
+    kind = request.form.get("kind") or "auto"
+    rnd = request.form.get("round") or ""
+    files = [f for f in request.files.getlist("file") if f and f.filename]
+    if not files:
+        return bad("Choose a file first.")
+    msgs, made = [], []
+    for f in files:
+        data = f.read()
+        low = f.filename.lower()
+        k = kind
+        if k == "auto":
+            if low.endswith((".xlsx", ".xlsb", ".csv", ".xlsm")):
+                try:
+                    allocation.load(f.filename, data)
+                    k = "allocation"
+                except Exception:      # noqa: BLE001
+                    k = "dbfile"
+            else:
+                k = "export"
+        if k == "allocation":
+            try:
+                comms, info = allocation.load(f.filename, data)
+            except Exception as e:     # noqa: BLE001
+                msgs.append(f"{f.filename}: {e}")
+                continue
+            for u in W.uploads(project):
+                if u["kind"] == "allocation":
+                    S.set_active(u["id"], False, user())
+            uid, new = S.add_upload(f.filename, data, "allocation", user())
+            S.set_active(uid, True, user())
+            D.set_upx(uid, project=project, purpose="allocation", released=1)
+            msgs.append(f"Allocation read: {info['communities']} communities, {info['lamps']} lamps.")
+        elif k == "dbfile":
+            uid, new = S.add_upload(f.filename, data, "dbfile", user())
+            D.set_upx(uid, project=project, purpose="dbfile", released=1)
+            if new:
+                D.run("insert into dbfiles(project,upload,kind) values(?,?,?)", project, uid, request.form.get("dbkind") or "Other")
+            n = read_farmer_list(project, f.filename, data)
+            msgs.append(f"{f.filename} saved" + (f": farmer names for {n} lamps." if n else "."))
+        elif k == "install_dates":
+            try:
+                n, miss = read_install_dates(project, f.filename, data, "bulk upload")
+            except Exception as e:     # noqa: BLE001
+                msgs.append(f"{f.filename}: {e}.")
+                continue
+            msgs.append(f"Date installed set for {n} lamps" + (f"; {miss} rows had no lamp number or date." if miss else "."))
+        else:
+            purpose = "monitoring" if k == "monitoring" else detect_purpose(f.filename, data, project)
+            tpls = (W.templates(project, "monitoring") + W.templates(project, "installation")) if purpose == "monitoring" else W.templates(project)
+            if not tpls:
+                msgs.append(f"{f.filename}: this project has no SW Maps template yet. Add one on Templates and fields first.")
+                continue
+            ex, problems = ingest.read_upload(f.filename, data, tpls)
+            if not ex:
+                msgs.append(f"{f.filename}: no SW Maps export found inside" + (f" ({'; '.join(problems[:2])})" if problems else "") + ".")
+                continue
+            uid, new = S.add_upload(f.filename, data, "swmaps", user())
+            if not new:
+                msgs.append(f"{f.filename} was uploaded before, so it was not added again.")
+                continue
+            D.set_upx(uid, project=project, purpose=purpose, round=rnd, released=1 if purpose == "monitoring" else 0)
+            if purpose == "monitoring":
+                u = next(x for x in S.uploads() if x["id"] == uid)
+                n, pr = W.ingest_monitoring(project, u, rnd, user())
+                msgs.append(f"{f.filename}: {n} monitoring visits read" + (f" ({pr[0]})" if pr else "") + ".")
+            else:
+                acc = [e for e in ex if e.accepted]
+                made.append((uid, f.filename, acc))
+                msgs.append(f"{f.filename}: {len(acc)} export(s) accepted" + (f", {len(ex) - len(acc)} not matching the template" if len(acc) != len(ex) else "")
+                            + ". They wait at the upload check.")
+    changed()
+    if made and request.form.get("receipt") == "1":
+        for uid, fname, acc in made:
+            rows = sum(len(e.rows) for e in acc)
+            subject, plain, rich = mail.receipt(D.project(project)["name"], user(), "", Path(fname).stem, f"{datetime.now():%d %b %Y %H:%M}",
+                                                rows, sum(len(e.photos) for e in acc), f"{round(max([e.score for e in acc] or [0]) * 100)}%")
+            save_email(project, "Receipt", Path(fname).stem, "", "", subject, plain, rich)
+    return ok(" ".join(msgs) or "Nothing was added.", go="ucheck" if made else None)
 
 
-@app.route("/groups/<g>/lamps.kmz")
-def pack_kmz(g):
-    ex, res = _group_or_404(g)
-    return Response(reports.kmz(res, decisions(), ex, g), mimetype="application/vnd.google-earth.kmz", headers={"Content-Disposition": f'attachment; filename="{g}_lamps.kmz"'})
+def read_farmer_list(project, name, data):
+    """A farmer list with a lamp number column and a farmer name column: names show on lamp profiles."""
+    try:
+        sheets = allocation._sheets(name, data)
+    except Exception:          # noqa: BLE001
+        return 0
+    for rows in sheets.values():
+        for r_i, row in enumerate(rows[:15]):
+            heads = [template.norm(c) for c in row]
+            ln = next((i for i, h in enumerate(heads) if ("lamp" in h or "pole" in h or "item" in h) and "number" in h), None)
+            fn = next((i for i, h in enumerate(heads) if "farmer" in h and "name" in h), None)
+            if fn is None:
+                fn = next((i for i, h in enumerate(heads) if h == "farmer"), None)
+            hh = next((i for i, h in enumerate(heads) if "household" in h), None)
+            if ln is None or fn is None:
+                continue
+            out = []
+            for row2 in rows[r_i + 1:]:
+                row2 = list(row2) + [None] * 30
+                n = analysis.lamp_int(row2[ln])
+                if n is not None and row2[fn]:
+                    out.append((str(n), str(row2[fn]).strip(), str(row2[hh]).strip() if hh is not None and row2[hh] else ""))
+            if out:
+                D.set_farmers(project, out, user(), name)
+                return len(out)
+    return 0
 
 
-def _leaflet():
-    return (ROOT / "static/leaflet/leaflet.js").read_text("utf-8"), (ROOT / "static/leaflet/leaflet.css").read_text("utf-8")
+def read_install_dates(project, name, data, how):
+    sheets = allocation._sheets(name, data)
+    for rows in sheets.values():
+        for r_i, row in enumerate(rows[:15]):
+            heads = [template.norm(c) for c in row]
+            ln = next((i for i, h in enumerate(heads) if "number" in h or h in ("lamp", "pole")), None)
+            dn = next((i for i, h in enumerate(heads) if "date" in h or "installed" in h), None)
+            if ln is None or dn is None:
+                continue
+            n = miss = 0
+            for row2 in rows[r_i + 1:]:
+                row2 = list(row2) + [None] * 10
+                lamp, day = analysis.lamp_int(row2[ln]), dbm.parse_day(row2[dn])
+                if lamp is None or not day:
+                    if any(x not in (None, "") for x in row2[:5]):
+                        miss += 1
+                    continue
+                D.set_install(project, str(lamp), day, user(), how)
+                n += 1
+            return n, miss
+    raise ValueError("no sheet has a lamp number column and a date column")
 
 
-@app.route("/groups/<g>/map.html")
-def pack_html(g):
-    ex, res = _group_or_404(g)
-    js, css = _leaflet()
-    return Response(reports.html_map(res, decisions(), js, css, g, f"{g} solar lamps"), mimetype="text/html", headers={"Content-Disposition": f'attachment; filename="{g}_lamp_map.html"'})
+@app.route("/api/upload/<int:uid>/<action>", methods=["POST"])
+def api_upload_action(uid, action):
+    if action == "aside":
+        S.set_active(uid, False, user())
+        msg = "Set aside: kept, but left out of the checks."
+    elif action == "restore":
+        S.set_active(uid, True, user())
+        msg = "Restored to the checks."
+    elif action == "release":
+        D.set_upx(uid, released=1, released_at=datetime.now().isoformat(timespec="seconds"))
+        D.audit(user(), "sent to the review queue", f"upload {uid}" + (" with open flags" if request.form.get("force") else ""))
+        msg = "Sent to the review queue" + (" with its open flags." if request.form.get("force") else ".")
+    else:
+        abort(404)
+    changed()
+    return ok(msg)
 
 
-@app.route("/groups/<g>/mapimage.png")
-def pack_png(g):
-    ex, res = _group_or_404(g)
-    return Response(reports.map_png(res, decisions(), g), mimetype="image/png")
+# ------------------------------------------------------------------ review
+@app.route("/api/flag", methods=["POST"])
+def api_flag():
+    f = request.form
+    L = item(f["cap"])[0] if f.get("cap") else None
+    if f.get("cap") and not L:
+        abort(404)
+    if f["state"] not in ("confirmed", "cleared", "undo"):
+        return bad("Unknown decision.")
+    D.decide_flag(f["alert"], f.get("cap", ""), f.get("code", ""), f["state"], user(), lamp=L["num"] if L else "whole file")
+    if L and f["state"] == "confirmed" and f.get("sendback") != "0":
+        a = next((a for a in L["alerts"] if a["id"] == f["alert"]), None)
+        if a:
+            D.add_sendback(user(), project=L["proj"], export=L["export"], cap=L["id"], lamp=L["num"], comm=L["comm"], alert=a["id"],
+                           tone="red" if a["sev"] == "High" else "amber", what=a["action"] or a["title"], detail=a["text"])
+    if f["state"] == "undo":
+        D.run("update sendback set state='removed' where alert=? and state='ready'", f["alert"])
+    changed()
+    return ok({"confirmed": "Issue confirmed. It goes in the send-back note.", "cleared": "Issue cleared.", "undo": "Decision undone."}[f["state"]])
 
 
-@app.route("/groups/<g>/email.eml")
-def pack_eml(g):
-    ex, res = _group_or_404(g)
-    due = request.args.get("due") or (date.today() + timedelta(days=5)).strftime("%A %d %B %Y")
-    msg = reports.eml(res, decisions(), g, ex, due, leaflet=_leaflet())
-    S.audit(USER, "made email draft", f"{g}, due {due}")
-    return Response(bytes(msg), mimetype="message/rfc822", headers={"Content-Disposition": f'attachment; filename="{g}_solar_lamps_draft.eml"'})
+@app.route("/api/flags/bulk", methods=["POST"])
+def api_flags_bulk():
+    title_, state = request.form["title"], request.form["state"]
+    caps = set(request.form.getlist("cap"))
+    n = 0
+    for p in D.projects():
+        items, _ = W.items(p["key"])
+        for L in items:
+            if caps and L["id"] not in caps:
+                continue
+            hit = False
+            for a in L["alerts"]:
+                if a["title"] == title_ and a["dec"] != state:
+                    D.decide_flag(a["id"], L["id"], a["code"], state, user(), lamp=L["num"])
+                    hit = True
+            n += hit
+    changed()
+    return ok(f"{'Confirmed' if state == 'confirmed' else 'Cleared'} on {n} lamp{'s' if n != 1 else ''}. Undo is on each lamp page.")
 
 
-@app.route("/all/lamps.geojson")
-def all_geojson():
-    ex, comms, res = workspace()
-    return Response(json.dumps(reports.geojson(res, decisions())), mimetype="application/geo+json", headers={"Content-Disposition": 'attachment; filename="solar_lamps.geojson"'})
+@app.route("/api/correct", methods=["POST"])
+def api_correct():
+    L, _, _ = item(request.form["cap"])
+    if not L:
+        abort(404)
+    value = request.form["value"].strip()
+    D.correct(L["id"], request.form.get("field", "lamp"), value, user(), lamp=L["num"])
+    if request.form.get("alert"):
+        D.decide_flag(request.form["alert"], L["id"], "lamp_number_mismatch", "cleared", user(), lamp=L["num"])
+    changed()
+    return ok(f"Lamp number corrected to {value}. The SW Maps file is not changed.")
 
 
-@app.route("/all/pack.xlsx")
-def all_xlsx():
-    ex, comms, res = workspace()
-    return Response(reports.excel_pack(res, decisions(), None, ex), mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": 'attachment; filename="solar_lamps_all_groups.xlsx"'})
+@app.route("/api/stage", methods=["POST"])
+def api_stage():
+    f = request.form
+    L, items, p = item(f["cap"])
+    if not L:
+        abort(404)
+    stage = f["stage"]
+    if stage == "handback":
+        D.set_stage(L["id"], "none", user(), lamp=L["num"])
+        changed()
+        return ok("Lamp handed back to the queue.")
+    open_ = [a for a in L["alerts"] if not a["dec"]]
+    if stage in ("submitted", "approved") and open_ and not f.get("force"):
+        return bad(f"Decide each flag first: confirm or clear it ({len(open_)} still open).")
+    if stage == "approved" and L["stage"] != "submitted" and not f.get("force"):
+        return bad("Submit the lamp first. Final approval comes after the review.")
+    D.set_stage(L["id"], stage, user(), comment=f.get("comment"), lamp=L["num"], sb_kind=f.get("sb_kind"), sb_text=f.get("sb_text"))
+    msg = {"draft": "Draft saved.", "submitted": "Submitted for final approval.", "approved": "Final approved.",
+           "returned": "Returned.", "none": "Review undone."}[stage]
+    if stage == "returned" and f.get("sb_text"):
+        kind = f.get("sb_kind") or "Justification required"
+        for line in [x.strip() for x in f["sb_text"].splitlines() if x.strip()]:
+            D.add_sendback(user(), project=L["proj"], export=L["export"], cap=L["id"], lamp=L["num"], comm=L["comm"], alert="",
+                           tone="red" if kind == "Recapture" else "amber", what=kind, detail=line)
+        D.set_just(L["id"], user(), project=L["proj"], lamp=L["num"], grp=L["group"], comm=L["comm"], kind=kind, what=f["sb_text"], state="toemail")
+        msg = f"Sent back to {L['group']}. It is in Send back and in Justifications, to email."
+    if stage == "approved":
+        seal_lamp(L)
+        msg = "Final approved and sealed in the proof archive."
+    changed()
+    return ok(msg, next=f.get("next") or "")
 
 
-@app.route("/answers", methods=["POST"])
-def answers():
+@app.route("/api/bulk/approve", methods=["POST"])
+def api_bulk_approve():
+    n, kept = 0, []
+    for p in D.projects():
+        items, _ = W.items(p["key"])
+        sub = [L for L in items if L["released"] and L["stage"] == "submitted" and L["st"] == "ok"]
+        spot = {L["id"] for L in sub[::7]} if len(sub) >= 7 else set()     # every 7th is kept back for a person to open
+        for L in sub:
+            if L["id"] in spot:
+                kept.append(L["num"])
+                continue
+            D.set_stage(L["id"], "approved", user(), comment="approved in bulk (Verified)", lamp=L["num"])
+            seal_lamp(L)
+            n += 1
+    changed()
+    if not n and not kept:
+        return ok("No submitted lamp marked Verified is waiting.")
+    return ok(f"{n} lamps approved and sealed." + (f" {len(kept)} kept back as spot checks: {', '.join(kept)}." if kept else ""))
+
+
+def seal_lamp(L):
+    photos = [(slot, W.photo(L["proj"], L["id"], slot)) for slot, p in L["photos"].items() if p["present"]]
+    photos = [(s, b) for s, b in photos if b]
+    hist = [r for r in S.audit_rows(5000) if L["id"] in (r["detail"] or "")]
+    sha, manifest = packs.seal(DATA, L, photos, hist, user())
+    D.run("insert or replace into seals(cap,project,lamp,at,sha,manifest) values(?,?,?,?,?,?)", L["id"], L["proj"], L["num"],
+          datetime.now().isoformat(timespec="seconds"), sha, json.dumps(manifest))
+    D.audit(user(), "sealed", f"lamp {L['num']} ({L['id']}) seal {sha}")
+
+
+@app.route("/api/seal", methods=["POST"])
+def api_seal():
+    n = 0
+    seals = D.seals()
+    for p in D.projects():
+        items, _ = W.items(p["key"])
+        for L in items:
+            if L["stage"] == "approved" and L["id"] not in seals:
+                seal_lamp(L)
+                n += 1
+    return ok(f"{n} lamps sealed." if n else "Every approved lamp is already sealed.")
+
+
+@app.route("/api/seal/check", methods=["POST"])
+def api_seal_check():
+    res, bad_ = {}, []
+    for cap, s in D.seals().items():
+        ok_, why = packs.check_seal(DATA, cap, s["sha"])
+        res[cap] = ok_
+        if not ok_:
+            bad_.append(f"lamp {s['lamp']}: {why}")
+    D.audit(user(), "seal integrity checked", f"{len(res)} seals, {len(bad_)} failed")
+    msg = (f"All {len(res)} sealed lamps check out. Nothing changed since sealing." if not bad_ else
+           f"{len(bad_)} of {len(res)} seals fail: " + "; ".join(bad_[:3]))
+    return jsonify(ok=True, toast=msg, results=res, warn=bool(bad_))
+
+
+@app.route("/api/archive", methods=["POST"])
+def api_archive():
+    pw = request.form.get("password", "")
+    if len(pw) < 8:
+        return bad("Use a password of at least 8 characters.")
+    by_cap = {}
+    for p in D.projects():
+        for L in W.items(p["key"])[0]:
+            by_cap[L["id"]] = L
+    data, n = packs.encrypted_archive(DATA, D.seals(), by_cap, pw, APP_NAME)
+    name = f"proof_archive_{datetime.now():%Y-%m-%d_%H%M%S}.zip"
+    (DATA / "exports" / name).write_bytes(data)
+    D.audit(user(), "encrypted archive made", f"{name}: {n} lamps, sha256 {packs.sha(data)}")
+    return ok(f"Encrypted pack made with {n} lamps. Keep the password apart from the file.", download=f"/download/{name}")
+
+
+# ------------------------------------------------------------------ send back and justifications
+@app.route("/api/sendback/add", methods=["POST"])
+def api_sendback_add():
+    f = request.form
+    L = item(f["cap"])[0] if f.get("cap") else None
+    if L:
+        a = next((a for a in L["alerts"] if a["id"] == f.get("alert")), None)
+        i = D.add_sendback(user(), project=L["proj"], export=L["export"], cap=L["id"], lamp=L["num"], comm=L["comm"], alert=f.get("alert", ""),
+                           tone="red" if (a and a["sev"] == "High") else "amber", what=(a["action"] if a else f.get("what", "")),
+                           detail=(a["text"] if a else f.get("detail", "")))
+    else:
+        i = D.add_sendback(user(), project=f.get("project", "solar"), export=f["export"], cap="", lamp="All lamps", comm="Whole file",
+                           alert=f.get("alert", ""), tone=f.get("tone", "amber"), what=f.get("what", ""), detail=f.get("detail", ""))
+    return ok("Added to Send back." if i else "Already in the Send back list.")
+
+
+@app.route("/api/sendback/<int:sid>/remove", methods=["POST"])
+def api_sendback_remove(sid):
+    D.run("update sendback set state='removed' where id=?", sid)
+    D.audit(user(), "removed from send back", str(sid))
+    return ok("Line removed.")
+
+
+@app.route("/api/sendback/email", methods=["POST"])
+def api_sendback_email():
+    export = request.form["export"]
+    rows = [r for r in D.sendback(state="ready") if r["export"] == export]
+    if not rows:
+        return bad("No lines to send for this file.")
+    proj = D.project(rows[0]["project"])
+    lines = [[r["lamp"], r["detail"], r["what"]] for r in rows]
+    subject, plain, rich = mail.sendback(proj["name"], user(), export, request.form.get("to_name") or "", lines, due_date(3))
+    xl = DATA / "exports" / f"Corrections_{safe_name(export)}.xlsx"
+    xl.write_bytes(packs.sheet(["Lamp", "Community", "What is wrong", "What to do", "Corrected? (Yes/No)", "Explanation"],
+                               [[r["lamp"], r["comm"], r["detail"], r["what"], "", ""] for r in rows], "Corrections"))
+    eid = save_email(proj["key"], "Send back", export, "", "", subject, plain, rich, [str(xl)])
+    D.run(f"update sendback set state='sent', email=? where id in ({','.join(str(r['id']) for r in rows)})", eid)
+    D.audit(user(), "send back email", f"{export}: {len(rows)} lines")
+    return ok("Email draft made. Look it over on the Emails page, then open it in Outlook.", go="emails", email=eid)
+
+
+@app.route("/api/just/email", methods=["POST"])
+def api_just_email():
+    by_group = {}
+    for c in request.form.getlist("cap"):
+        L = item(c)[0]
+        if L:
+            by_group.setdefault(L["group"], []).append(L)
+    if not by_group:
+        return bad("Tick at least one lamp.")
+    due = due_date(3)
+    js = D.justs()
+    for g, ls in by_group.items():
+        proj = D.project(ls[0]["proj"])
+        lines = [[L["num"], L["issue"][2] if L["issue"] else (js.get(L["id"]) or {}).get("what", ""), L["action"] or "Explain or recapture."] for L in ls]
+        subject, plain, rich = mail.sendback(proj["name"], user(), f"{g}: {len(ls)} lamp{'s' if len(ls) > 1 else ''} to explain", f"{g} coordinator",
+                                             lines, due)
+        rows = [[L["num"], L["comm"], L["fa"], L["issue"][2] if L["issue"] else "", L["action"], "", ""] for L in ls]
+        xl = DATA / "exports" / f"Justifications_{safe_name(g)}_{date.today():%Y-%m-%d}.xlsx"
+        xl.write_bytes(packs.sheet(["Lamp", "Community", "Field assistant", "What was found", "What to do", "ANSWER", "Recaptured? (Yes/No)"], rows,
+                                   "Justifications"))
+        eid = save_email(proj["key"], "Justification", g, "", "", subject, plain, rich, [str(xl)])
+        for L in ls:
+            D.set_just(L["id"], user(), project=L["proj"], lamp=L["num"], grp=L["group"], comm=L["comm"], kind="Justification required",
+                       what=L["issue"][2] if L["issue"] else "", state="waiting", email=eid, asked=date.today().isoformat())
+    return ok(f"Email drafts made for {len(by_group)} group{'s' if len(by_group) > 1 else ''}, with the lamp sheet attached.", go="emails")
+
+
+@app.route("/api/just/answer", methods=["POST"])
+def api_just_answer():
+    cap = request.form["cap"]
+    D.set_just(cap, user(), answer=request.form["answer"].strip(), answered=date.today().isoformat(), state="responded")
+    D.audit(user(), "justification answer added", f"{cap}: {request.form['answer'][:100]}")
+    return ok("Answer saved.")
+
+
+@app.route("/api/just/decide", methods=["POST"])
+def api_just_decide():
+    cap, d = request.form["cap"], request.form["decision"]
+    L = item(cap)[0]
+    state = {"approve": "approved", "return": "waiting", "recapture": "recapture", "recaptured": "recaptured"}[d]
+    D.set_just(cap, user(), state=state)
+    if d == "approve" and L:
+        for a in L["alerts"]:
+            if a["dec"] != "cleared":
+                D.decide_flag(a["id"], cap, a["code"], "cleared", user(), lamp=L["num"])
+        D.set_stage(cap, "submitted", user(), comment="justification approved", lamp=L["num"])
+    D.audit(user(), f"justification {state}", cap)
+    changed()
+    return ok({"approve": "Approved. It goes to final approval.", "return": "Returned to the coordinator.",
+               "recapture": "Marked for recapture.", "recaptured": "Marked as recaptured."}[d])
+
+
+@app.route("/api/just/remind", methods=["POST"])
+def api_just_remind():
+    eid = int(request.form["email"])
+    js = [j for j in D.justs().values() if j.get("email") == eid and j["state"] == "waiting"]
+    if not js:
+        return bad("Nothing is still waiting on this email.")
+    g = js[0]["grp"]
+    oldest = max(((date.today() - (dbm.parse_day(j["asked"]) or date.today())).days for j in js), default=0)
+    proj = D.project(js[0]["project"])
+    subject, plain, rich = mail.reminder(proj["name"], user(), g, [["Lamps to explain or recapture", len(js), oldest]], oldest, due_date(2))
+    rid = save_email(proj["key"], "Reminder", g, "", "", subject, plain, rich)
+    for j in js:
+        D.set_just(j["cap"], user(), reminders=(j.get("reminders") or 0) + 1, last_reminder=date.today().isoformat())
+    return ok(f"Reminder drafted for {g}.", go="emails", email=rid)
+
+
+@app.route("/api/answers", methods=["POST"])
+def api_answers():
     f = request.files.get("file")
     if not f or not f.filename:
-        flash("Choose the filled workbook first.", "bad")
-        return redirect(url_for("groups_page"))
-    ex, comms, res = workspace()
-    known = {a["id"] for a in res["alerts"]}
+        return bad("Choose the filled workbook first.")
+    data = f.read()
+    known = {}
+    for p in D.projects():
+        for L in W.items(p["key"])[0]:
+            for a in L["alerts"]:
+                known[a["id"]] = L
     n = miss = 0
-    for r in reports.read_answers(f.read()):
-        if r["alert_id"] in known:
-            S.decide(r["alert_id"], "answered", USER, answer=r["answer"])
+    try:
+        rows = reports.read_answers(data)
+    except Exception as e:     # noqa: BLE001
+        return bad(f"{f.filename} could not be read ({e}).")
+    for r in rows:
+        L = known.get(r["alert_id"])
+        if L:
+            D.set_just(L["id"], user(), project=L["proj"], lamp=L["num"], grp=L["group"], comm=L["comm"], answer=r["answer"],
+                       answered=date.today().isoformat(), state="recaptured" if r["recaptured"] else "responded")
             n += 1
         else:
             miss += 1
-    flash(f"✓ {n} answer(s) read from {f.filename}" + (f"; {miss} row(s) did not match any current alert (the data may have changed since the pack was made)" if miss else "") + ".", "good" if n else "warn")
-    return redirect(url_for("alerts", state="answered"))
+    D.audit(user(), "answers read back", f"{f.filename}: {n} answers, {miss} not matched")
+    return ok(f"{n} answer(s) read from {f.filename}" + (f"; {miss} row(s) matched no current flag." if miss else "."), go="just")
 
 
-@app.route("/audit")
-def audit_page():
-    ok, bad = S.audit_check()
-    return render_template("audit.html", rows=S.audit_rows(), ok=ok, bad=bad)
+def _decs():
+    return {a: {"state": "approved" if r["state"] == "cleared" else "open", "answer": ""} for a, r in D.flagdecs().items()}
 
 
-@app.route("/settings", methods=["GET", "POST"])
-def settings_page():
-    if request.method == "POST":
-        cur = S.get("settings", {})
-        for k, v in analysis.DEFAULTS.items():
-            if k in request.form:
-                try:
-                    cur[k] = type(v)(float(request.form[k])) if not isinstance(v, bool) else bool(request.form[k])
-                except ValueError:
-                    pass
-        cur["run_ocr"] = "run_ocr" in request.form
-        S.put("settings", cur)
-        S.audit(USER, "changed settings", json.dumps(cur))
-        flash("✓ Settings saved. The checks are running again with them.", "good")
-        return redirect(url_for("settings_page"))
-    return render_template("settings.html", s=settings(), templates=template.available(), tess=ocr.TESSERACT)
+@app.route("/download/grouppack/<group>.xlsx")
+def grouppack(group):
+    w = W.workspace("solar")
+    data = reports.excel_pack(w["res"], _decs(), group, w["exports"])
+    D.audit(user(), "group pack made", group)
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"{safe_name(group)}_lamps_and_flags.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
-@app.route("/settings/places", methods=["POST"])
-def get_places():
+@app.route("/api/grouppack/email", methods=["POST"])
+def api_grouppack_email():
+    group = request.form["group"]
+    w = W.workspace("solar")
+    ls = [L for L in W.items("solar")[0] if L["group"] == group and L["released"]]
+    xl = DATA / "exports" / f"{safe_name(group)}_lamps_and_flags_{date.today():%Y-%m-%d}.xlsx"
+    xl.write_bytes(reports.excel_pack(w["res"], _decs(), group, w["exports"]))
+    subject, plain, rich = mail.grouppack("Solar Light", user(), group, len(ls), sum(L["st"] == "flag" for L in ls),
+                                          sum(L["st"] == "check" for L in ls), due_date(3))
+    eid = save_email("solar", "Group pack", group, "", "", subject, plain, rich, [str(xl)])
+    return ok(f"Email draft made for {group}.", go="emails", email=eid)
+
+
+# ------------------------------------------------------------------ emails
+@app.route("/api/email/<int:eid>/open", methods=["POST"])
+def api_email_open(eid):
+    e = D.email(eid)
+    if not e:
+        abort(404)
+    p = DATA / "exports" / e["file"]
+    if not p.exists():
+        p.write_bytes(mail.build_eml(e["recipient"], e["cc"], e["subject"], e["plain"], e["rich"]))
+    opened = mail.open_in_mail(p)
+    D.run("update emails set status='In Outlook' where id=?", eid)
+    D.audit(user(), "draft opened in Outlook" if opened else "draft saved for Outlook", e["file"])
+    if opened:
+        return ok("Saved and opened in Outlook. Nothing is sent until you press Send there.")
+    return ok(f"Saved as {e['file']}. Open the file to see the draft in Outlook; nothing is sent until you press Send there.",
+              download=f"/download/{e['file']}")
+
+
+@app.route("/api/email/<int:eid>/to", methods=["POST"])
+def api_email_to(eid):
+    e = D.email(eid)
+    if not e:
+        abort(404)
+    to, cc = request.form.get("to", "").strip(), request.form.get("cc", "").strip()
+    D.run("update emails set recipient=?, cc=? where id=?", to, cc, eid)
+    attach = [str(DATA / "exports" / n) for n in json.loads(e["attach"] or "[]")]
+    (DATA / "exports" / e["file"]).write_bytes(mail.build_eml(to, cc, e["subject"], e["plain"], e["rich"], attach))
+    D.audit(user(), "email recipients set", f"#{eid} to {to} cc {cc}")
+    return ok("Recipients saved on the draft.")
+
+
+# ------------------------------------------------------------------ monitoring
+@app.route("/api/visit/<int:vid>", methods=["POST"])
+def api_visit(vid):
+    v = D.visit(vid)
+    if not v:
+        abort(404)
+    f = request.form
+    kw = {k: f[k] for k in ("still", "state", "battery", "damage", "feedback") if k in f}
+    if "hours" in f:
+        try:
+            kw["hours"] = float(f["hours"]) if f["hours"] else None
+        except ValueError:
+            return bad("Hours must be a number.")
+    if "uses" in f:
+        kw["uses"] = [u for u in f["uses"].split("|") if u]
+    if f.get("accept"):
+        kw["accepted"] = 1
+    if kw:
+        D.update_visit(vid, user(), **kw)
+        D.audit(user(), "survey accepted" if f.get("accept") else "survey answer changed", f"visit {vid} lamp {v['lamp']}: {json.dumps(kw)[:150]}")
+    return ok("Survey accepted." if f.get("accept") else "Answer saved.")
+
+
+@app.route("/api/visit/<int:vid>/reread", methods=["POST"])
+def api_visit_reread(vid):
+    v = D.visit(vid)
+    if not v:
+        abort(404)
+    items, _ = W.items(v["project"])
+    L = next((x for x in items if x["n"] is not None and str(x["n"]) == v["lamp"]), None)
+    pb = Path(v["photo"]).read_bytes() if v["photo"] and Path(v["photo"]).exists() else None
+    inst = [(s, W.photo(v["project"], L["id"], s)) for s, p in L["photos"].items() if p["present"]] if L else []
+    pr = mon_mod.photo_checks(dict(v, photo_name=Path(v["photo"]).name if v["photo"] else ""), pb, L, [(s, b) for s, b in inst if b])
+    pr.update({k: v["pr"].get(k) for k in ("has", "export")})
+    D.update_visit(vid, user(), pr=pr)
+    return ok("Photo read again: " + ("it agrees with the survey." if pr["agree"] else pr["note"]))
+
+
+@app.route("/api/missue", methods=["POST"])
+def api_missue():
+    f = request.form
+    i = D.add_missue(f.get("project", "solar"), f["lamp"], f.get("round", ""), f.get("state", ""), f.get("problem") or "Repair needed",
+                     f.get("owner") or "Field team", user(), visit=int(f["visit"]) if f.get("visit") else None)
+    return ok(f"Repair #{i} raised. It is on the Monitoring issues board.")
+
+
+@app.route("/api/missue/<int:iid>/move", methods=["POST"])
+def api_missue_move(iid):
+    stage = request.form["stage"]
+    if stage not in dbm.BOARD:
+        return bad("Unknown stage.")
+    D.move_missue(iid, stage, user())
+    return ok(f"Issue #{iid} moved to {stage}.")
+
+
+@app.route("/api/followplan", methods=["POST"])
+def api_followplan():
+    day = dbm.parse_day(request.form.get("day"))
+    if not day:
+        return bad("Give a date.")
+    D.set_followplan(request.form.get("project", "solar"), request.form["round"], request.form["comm"], day, user())
+    return ok(f"Visit planned for {request.form['comm']} on {day:%d %b %Y}.")
+
+
+@app.route("/api/followup/email", methods=["POST"])
+def api_followup_email():
+    comm = request.form["comm"]
+    items, _ = W.items("solar")
+    mon = W.monitoring("solar", items, W.workspace("solar")["comms"])
+    fu = next((x for x in mon["fus"] if x["comm"] == comm), None)
+    if not fu or not fu["due"]:
+        return bad(f"Nothing is still to visit in {comm}.")
+    rnd = mon["fround"]
+    i = mon["rkeys"].index(rnd["key"])
+    prev_key = mon["rkeys"][i - 1] if i > 0 else None
+    rows = []
+    for L in fu["lamps"]:
+        last = mon["hist"][str(L["n"])].get(prev_key) if prev_key else None
+        rows.append([L["num"], L.get("farmer") or "", mon_mod.SLABEL.get(last, "Installed") if last else "Installed", fu["date"]])
+    subject, plain, rich = mail.followup("Solar Light", user(), fu["fa"], comm, fu["group"], rnd["name"], rows, fu["visited"], fu["inst"],
+                                         fu["date"], due_date(5))
+    xl = DATA / "exports" / f"Followup_{safe_name(comm)}_{date.today():%Y-%m-%d}.xlsx"
+    xl.write_bytes(packs.sheet(["Pole", "Farmer", "State at the last visit", "Planned visit", "Latitude", "Longitude"],
+                               [r + [L["lat"], L["lon"]] for r, L in zip(rows, fu["lamps"])], "Follow-up"))
+    eid = save_email("solar", "Follow-up", comm, "", "", subject, plain, rich, [str(xl)])
+    return ok(f"Follow-up email drafted for {fu['fa']}.", go="emails", email=eid)
+
+
+@app.route("/download/report/<key>.<ext>")
+def report(key, ext):
+    items, _ = W.items("solar")
+    mon = W.monitoring("solar", items, W.workspace("solar")["comms"])
+    rel = [L for L in items if L["released"]]
+    if key == "year":
+        rnd = {"key": mon["rkeys"][-1] if mon["rkeys"] else "inst", "name": "Year-one summary", "when": ""}
+    else:
+        rnd = next((r for r in mon["rounds"] if r["key"] == key), None)
+        if not rnd:
+            abort(404)
+    if ext == "xlsx":
+        data, mt = packs.round_report("Solar Light", rnd, mon, rel), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    elif ext == "pdf":
+        data, mt = packs.round_report_pdf("Solar Light", rnd, mon, rel), "application/pdf"
+    else:
+        abort(404)
+    D.audit(user(), "report made", f"{rnd['name']} ({ext}) sha256 {packs.sha(data)}")
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"{safe_name(rnd['name'])}.{ext}", mimetype=mt)
+
+
+# ------------------------------------------------------------------ lamp profiles, install dates, proof packs
+@app.route("/api/install", methods=["POST"])
+def api_install():
+    raw = request.form.get("day", "")
+    day = dbm.parse_day(raw)
+    if raw and not day:
+        return bad("Give the date as day, month and year.")
+    lamps = [x for x in request.form.getlist("lamp") if x]
+    for lamp in lamps:
+        D.set_install(request.form.get("project", "solar"), lamp, day, user())
+    changed()
+    if not day:
+        return ok("Date installed removed.")
+    return ok(f"Date installed set to {day:%d %b %Y}" + (f" for {len(lamps)} lamps." if len(lamps) > 1 else "."))
+
+
+@app.route("/api/vpack", methods=["POST"])
+def api_vpack():
+    f = request.form
+    comm, who = f["comm"], f.get("who", "Auditor")
+    choices = set(f.getlist("inc")) or {"checklist", "map", "kml", "photos", "history", "seal"}
+    proj = f.get("project", "solar")
+    items, _ = W.items(proj)
+    ls = sorted([L for L in items if L["comm"] == comm and L["released"]], key=lambda L: L["n"] or 0)
+    if not ls:
+        return bad(f"No lamps in {comm} yet.")
+    visits = D.visits(proj)
+
+    def visits_of(L):
+        return [v for v in visits if v["lamp"] == str(L["n"])]
+
+    def photo_of(L):
+        out = []
+        for s, p in L["photos"].items():
+            b = W.photo(proj, L["id"], s) if p["present"] else None
+            if b:
+                out.append((f"installation_{s}.jpg", b))
+        vs = [v for v in visits_of(L) if v["photo"] and Path(v["photo"]).exists()]
+        if vs:
+            out.append((f"{vs[-1]['round']}_monitoring.jpg", Path(vs[-1]["photo"]).read_bytes()))
+        return out
+    comm_obj = next((c for c in W.workspace(proj)["comms"] if c.name == comm), None)
+    lga = (comm_obj.lba or comm_obj.area) if comm_obj else ""
+    pname = D.project(proj)["name"]
+    data, fname, manifest = packs.proof_pack(DATA, pname, comm, who, ls, choices, photo_of, visits_of, lga=lga, group=ls[0]["group"], fa=ls[0]["fa"])
+    D.run("insert into packs(project,comm,who,file,sha,at,by) values(?,?,?,?,?,?,?)", proj, comm, who, fname, packs.sha(data),
+          datetime.now().isoformat(timespec="seconds"), user())
+    D.audit(user(), "community proof pack made", f"{fname} for {who}: {len(ls)} lamps, sha256 {packs.sha(data)}")
+    if f.get("email"):
+        last = {v["lamp"]: v for v in visits}
+        rows = [[L["num"], L.get("farmer") or "", mon_mod.SLABEL.get((last.get(str(L["n"])) or {}).get("state"), "Installed")] for L in ls[:5]]
+        subject, plain, rich = mail.proofpack(pname, user(), who, comm, lga, ls[0]["group"], rows, len(ls), ls[0]["fa"],
+                                              f"{fname}: checklist (PDF), map, offline map file (KML), latest photos")
+        eid = save_email(proj, "Proof pack", comm, "", "", subject, plain, rich, [str(DATA / "exports" / fname)])
+        return ok(f"{comm} pack made and an email drafted.", go="emails", email=eid)
+    return ok(f"{comm} pack made for the {who.lower()}.", download=f"/download/{fname}")
+
+
+# ------------------------------------------------------------------ setup: settings, templates, projects
+@app.route("/api/settings", methods=["POST"])
+def api_settings():
+    f = request.form
+    project = f.get("project", "solar")
+    cur = {}
+    for k in ("pin_far_m", "weak_accuracy_m", "min_gap_s", "lamp_min", "lamp_max", "ocr_conf", "ocr_digits", "window_days"):
+        if f.get(k, "").strip():
+            try:
+                cur[k] = int(float(f[k]))
+            except ValueError:
+                return bad(f"{k.replace('_', ' ').capitalize()} must be a number.")
+    if f.get("round_months", "").strip():
+        months = sorted({int(x) for x in re.findall(r"\d+", f["round_months"])})
+        if not months:
+            return bad("Round months must be numbers, like 3, 6, 12.")
+        cur["round_months"] = months
+    if f.get("switches") == "1":
+        on = set(f.getlist("on"))
+        for name, key, _ in CHECKS:
+            cur[key] = key in on
+    if f.get("user_name", "").strip():
+        S.put("user_name", f["user_name"].strip())
+    W.save_settings(project, cur)
+    S.audit(user(), "changed settings", json.dumps(cur))
+    return ok("Saved. The checks run again with these settings.")
+
+
+@app.route("/api/places", methods=["POST"])
+def api_places():
     try:
         PLACES.download()
-        S.audit(USER, "downloaded place list", f"{len(PLACES.names)} places")
-        flash(f"✓ {len(PLACES.names):,} Nigerian places loaded.", "good")
+        S.audit(user(), "downloaded place list", f"{len(PLACES.names)} places")
+        changed()
+        return ok(f"{len(PLACES.names):,} Nigerian places loaded.")
     except Exception as e:     # noqa: BLE001
-        flash(f"Could not download the place list ({e}). Put NG.zip from geonames.org in {DATA} and restart.", "bad")
-    return redirect(url_for("settings_page"))
+        return bad(f"Could not download the place list ({e}). Put NG.zip from geonames.org in {DATA} and restart.")
 
 
-@app.route("/settings/template", methods=["POST"])
-def add_template():
+@app.route("/api/template", methods=["POST"])
+def api_template():
     f = request.files.get("file")
-    if f and f.filename.lower().endswith(".swmt"):
-        data = f.read()
-        dest = template.TEMPLATE_DIR / Path(f.filename).name
-        dest.write_bytes(data)
+    project = request.form.get("project", "solar")
+    purpose = request.form.get("purpose", "installation")
+    if not f or not f.filename.lower().endswith(".swmt"):
+        return bad("Choose an SW Maps template file (.swmt).")
+    dest = W.template_dir(project) / Path(f.filename).name
+    dest.write_bytes(f.read())
+    try:
+        t = template.load(dest)
+    except Exception as e:     # noqa: BLE001
+        dest.unlink()
+        return bad(f"That is not a readable SW Maps template ({e}).")
+    D.run("insert into templates(project,purpose,name,version,path,at) values(?,?,?,?,?,?)", project, purpose, t.name, t.version, str(dest),
+          datetime.now().isoformat(timespec="seconds"))
+    D.audit(user(), "template added", f"{project}: {t.name} {t.version} ({purpose})")
+    changed()
+    return ok(f"{t.name} added: {len(t.fields)} fields. Match them below.", go="template")
+
+
+@app.route("/api/fieldmap", methods=["POST"])
+def api_fieldmap():
+    try:
+        mapping = json.loads(request.form["mapping"])
+    except ValueError:
+        return bad("The field matching could not be read.")
+    D.set_fieldmap(request.form["project"], request.form["template"], mapping, user())
+    changed()
+    return ok("Field matching saved. The checks run again with it.")
+
+
+@app.route("/api/project", methods=["POST"])
+def api_project():
+    f = request.form
+    name = f.get("name", "").strip()
+    if not name:
+        return bad("Still needed: a name.")
+    key = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24] or "project"
+    if D.project(key):
+        return bad("A project with this name exists already.")
+    files = [x for x in request.files.getlist("dbfile") if x and x.filename]
+    tpls = [x for x in request.files.getlist("template") if x and x.filename]
+    miss = [m for m, ok_ in (("a database file", files), ("an SW Maps template", tpls)) if not ok_]
+    if miss:
+        return bad("Still needed: " + " and ".join(miss) + ".")
+    loaded = []
+    for x in tpls:
+        data = x.read()
+        tmp = W.template_dir(key) / Path(x.filename).name
+        tmp.write_bytes(data)
         try:
-            template.load(dest)
-        except Exception as e:     # noqa: BLE001
-            dest.unlink()
-            flash(f"That is not a readable SW Maps template ({e}).", "bad")
-            return redirect(url_for("settings_page"))
-        S.audit(USER, "added template", f.filename)
-        flash("✓ Template added. Exports are accepted only when they match an approved template.", "good")
-    else:
-        flash("Choose a .swmt file.", "bad")
-    return redirect(url_for("settings_page"))
+            loaded.append((template.load(tmp), tmp))
+        except Exception:      # noqa: BLE001
+            tmp.unlink()
+            return bad(f"{x.filename} is not a readable SW Maps template.")
+    D.add_project(key, name, (f.get("item") or "Item").lower(), f.get("area", ""), user(), note=f.get("start", ""))
+    months = sorted({int(x) for x in f.getlist("rounds") if x.isdigit()}) or [3, 6, 12]
+    W.save_settings(key, {"round_months": months, "lamp_min": 0, "lamp_max": 10 ** 9})
+    for i, (t, path) in enumerate(loaded):
+        purpose = f.get(f"purpose_{i}") or ("installation" if i == 0 else "monitoring")
+        D.run("insert into templates(project,purpose,name,version,path,at) values(?,?,?,?,?,?)", key, purpose, t.name, t.version, str(path),
+              datetime.now().isoformat(timespec="seconds"))
+    for i, x in enumerate(files):
+        data = x.read()
+        try:
+            allocation.load(x.filename, data)
+            uid, _ = S.add_upload(x.filename, data, "allocation", user())
+            D.set_upx(uid, project=key, purpose="allocation", released=1)
+        except Exception:      # noqa: BLE001
+            uid, _ = S.add_upload(x.filename, data, "dbfile", user())
+            D.set_upx(uid, project=key, purpose="dbfile", released=1)
+            read_farmer_list(key, x.filename, data)
+        D.run("insert into dbfiles(project,upload,kind) values(?,?,?)", key, uid, f.get(f"kind_{i}") or "Other")
+    changed()
+    return ok(f"{name} is set up. Match its fields next.", go="template")
+
+
+@app.route("/api/reread/<cid>", methods=["POST"])
+def api_reread(cid):
+    for k in [k for k in W.ocr_cache if k and k[0] == cid]:
+        W.ocr_cache.pop(k, None)
+    changed()
+    L = item(cid)[0]
+    o = (L or {}).get("ocr") or {}
+    if o.get("status") in (None, "not_run"):
+        return ok("The number reader is not set up on this computer (Tesseract is missing), so nothing was read.", warn=True)
+    return ok(f"Read again: {o.get('read') or 'not readable'}" + (f", {o.get('conf')}% sure." if o.get("conf") else "."))
+
+
+@app.route("/download/audit.xlsx")
+def audit_export():
+    ok_, bad_ = S.audit_check()
+    data = packs.audit_xlsx(S.audit_rows(100000), ok_, bad_)
+    S.audit(user(), "audit report exported", f"sha256 {packs.sha(data)}")
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"audit_trail_{date.today():%Y-%m-%d}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @app.route("/health")
 def health():
-    return jsonify(ok=True, app=APP_NAME)
+    return jsonify(ok=True, app=APP_NAME, version=VERSION)
 
 
 def main():

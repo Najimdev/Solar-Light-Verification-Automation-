@@ -5,3 +5,4 @@ data/
 *.db
 .venv/
 tesseract/
+demo_files/

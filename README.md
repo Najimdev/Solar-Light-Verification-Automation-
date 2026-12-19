@@ -1,34 +1,50 @@
-# Solar Lamp Verification
+# Premium Project
 
-A local web app (it only listens on `127.0.0.1`) that checks SW Maps solar lamp captures against the
-allocation: how many lamps were allocated, captured and are still pending, whether each pin, community,
-photo and lamp number holds up, and whether any photo or export shows signs of tampering. It builds one
-pack per farmer group, so that group's field coordinator (FC) answers every item for their group.
+A local web app for the farmer premium projects, with **Solar Light** as the first project. It only
+listens on `127.0.0.1`, so nothing leaves the laptop. It covers the whole project:
 
-Built on the design of the SW Map Review app (Prepaid-Card-Automation): the same look, local-only data,
-Tesseract OCR, duplicate-photo fingerprints, a tamper-evident audit trail and unsent Outlook drafts.
+* **Installation report.** SW Maps exports are checked against the allocation (counts, pins, community,
+  lamp numbers read from the photos, reused photos, tamper signs), reviewed lamp by lamp, approved and sealed.
+* **First-year monitoring.** Monitoring survey exports are read into rounds (3, 6 and 12 months after
+  installation by default): each lamp's state, hours of light, battery, damage and use, with photo checks
+  against the installation photo, follow-up visits and a repairs board.
+* **Proof.** Community proof packs for an auditor or customer to verify in the field (printable checklist,
+  map, offline KML, photos, history and a seal), a sealed archive with an integrity check, and an audit trail.
+* **More projects.** Each project has its own database files, SW Maps templates and field matching.
+
+Emails are drafted in the premium mail design of the prepaid card app and opened in Outlook as unsent
+drafts. Nothing is ever sent by the app.
 
 ## Run it
 
 1. Install **Python 3.10+** (tick "Add Python to PATH" on Windows).
-2. Optional but wanted: install **Tesseract OCR** (<https://github.com/UB-Mannheim/tesseract/wiki>, or `apt install tesseract-ocr`) so the lamp number is read from the photos.
-3. Double-click `start.bat` (Windows) or run `./start.sh`. The first run installs the packages.
-4. **Settings → Place list**: download the GeoNames list of Nigerian places once (about 3 MB) for the community check.
+2. Optional but wanted: install **Tesseract OCR** (<https://github.com/UB-Mannheim/tesseract/wiki>) so the lamp number is read from the photos.
+3. Double-click `start.bat`. The first run installs the packages (two are new in this version: reportlab for the PDFs and pyzipper for the locked archive).
+4. **Settings → Place list**: download the list of Nigerian places once for the community check.
 
-Data (uploads, decisions, audit trail) lives in `%LOCALAPPDATA%\SolarLampVerification\data`
-(`~/.local/share/SolarLampVerification/data` elsewhere); set `SOLAR_DATA` to move it. Keep it off OneDrive.
+To try it with made-up data first, double-click `start_demo.bat`: it runs a separate sample copy on
+port 5058 with its own data folder, and writes six sample files into `demo_files` to upload in order.
 
-## Use it
+Data (uploads, decisions, audit trail) lives in `%LOCALAPPDATA%\SolarLampVerification\data`; set `SOLAR_DATA`
+to move it. Keep it off OneDrive. Data from the earlier Solar Lamp Verification app carries over.
 
-| Step | Where |
-|---|---|
-| Upload the allocation workbook (`.xlsb`, `.xlsx` or `.csv`) | Progress |
-| Upload SW Maps exports: a zip, a zip of zips, a KMZ, or a CSV with its Media folder. File names do not matter | Progress |
-| See allocated / captured / pending by group and community, capture dates and time in the field | Progress |
-| Every lamp as a pin, coloured by status; click for photos and alerts | Lamp map |
-| Review each alert, record the FC's answer, approve or return it | Alerts |
-| Excel pack, GeoJSON, KMZ, stand-alone HTML map and an unsent email draft per farmer group | Group packs |
-| Read the FC's filled workbook back in | Group packs → Get the answers back |
+## Acceptance
+
+`ACCEPTANCE.md` is the tick list of every screen and action.
+
+## Install dates and farmer names
+
+The SW Maps installation template has no installation date or farmer name. Add them later:
+
+* **Date installed:** on a lamp's profile, or upload an Excel with a lamp number column and a date column
+  (on the Lamp profile page, or under SW Maps uploads as "Dates installed"). Until a date is set, rounds count from the SW Maps capture date.
+* **Farmer names:** upload a farmer list (a lamp number column and a farmer name column) as a database file.
+
+## Monitoring surveys
+
+Monitoring needs its own SW Maps template. Add it under **Projects → Templates and fields** as a monitoring
+template, check how each field is matched (lamp number, state, hours, battery, damage, use, photo), then upload
+each round's export under SW Maps uploads with the round picked. `start_demo.bat` includes a sample template.
 
 ## What it checks
 
@@ -76,4 +92,4 @@ under Group packs. Nothing is ever sent by the app.
 
 ## Tests
 
-`python -m pytest tests -q` runs on synthetic data; no farmer data is stored in this repository.
+`python -m pytest tests -q` runs on made-up data (`tools/make_demo.py`); no farmer data is stored in this repository.

@@ -1,0 +1,91 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ app_name }}</title>
+<link rel="icon" href="/static/brand/logo.png">
+<link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
+<link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
+<link rel="stylesheet" href="/static/premium/premium.css?v={{ version }}">
+</head>
+<body class="app side-pinned" data-pf="all">
+<a class="skiplink" href="#content">Skip to the page</a>
+<aside class="side pinned" id="side" aria-label="Main menu"><div class="side-inner">
+  <div class="brandrow"><a class="brand" href="#dash" data-go="dash" title="Solar Light dashboard">
+    <span class="logo"><img src="/static/brand/logo.png" alt="ofi"></span>
+    <span class="brandtext lbl"><b>{{ app_name }}</b><small>Farmer projects, checked and monitored</small></span>
+  </a><button type="button" class="iconbtn sidepin" data-side-pin title="Keep the menu open" aria-label="Keep the menu open" aria-pressed="true">{{ icon('pin', 16) }}</button>
+  <button type="button" class="iconbtn sideclose" data-side-close title="Close the menu" aria-label="Close the menu">{{ icon('x', 16) }}</button></div>
+  <nav aria-label="Pages">
+  {% for g in navgroups %}{% if g.section %}<div class="navhead"><span class="lbl">{{ g.section }}</span></div>{% endif %}<a href="#{{ g.go }}" data-go="{{ g.go }}" data-group="{{ g.key }}" title="{{ g.label }}">{{ si(g.icon) if g.si else icon(g.icon) }}<span class="lbl">{{ g.label }}</span>{% if g.n %}<span class="pill">{{ g.n }}</span>{% endif %}</a>
+  {% endfor %}
+  </nav>
+  <div class="online" tabindex="0"><div class="navhead"><span class="lbl">On this laptop</span></div>
+    <ul class="lbl"><li><span class="dot-on inline"></span><b>{{ user }}</b><small>Logins are off</small></li></ul></div>
+  <div class="me">
+    <span class="avatar" title="{{ user }}">{{ user[:2]|upper }}</span>
+    <span class="who lbl"><b>{{ user }}</b><small>Reviews and final approval</small><a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }} · What's new</a><a class="verlink tourlink" href="#dash" data-tour>Tour of what's new</a></span>
+    <a class="iconbtn lbl" href="#settings" data-go="settings" title="Your name and settings" aria-label="Your name and settings">{{ icon('gear') }}</a>
+  </div>
+</div></aside>
+<div class="sidescrim" data-side-close hidden></div>
+<div class="shell">
+<header class="topbar">
+  <button type="button" class="iconbtn menubtn" data-side-open aria-controls="side" aria-expanded="false" aria-label="Open the menu">{{ icon('menu') }}</button>
+  <nav class="crumbs" aria-label="You are here"><ol data-crumbs></ol></nav>
+  <div class="projsw"><button type="button" class="projbtn" data-projsw aria-expanded="false" aria-haspopup="true" title="Switch project">{{ si('layers',16) }}<span class="pjname" data-pjname>Solar Light</span>{{ icon('down',14) }}</button>
+    <div class="projpanel" data-projpanel hidden><div class="nphead"><b>Projects</b></div>
+      <ul class="pjmenu" data-pjmenu>{% for p in projects %}<li><a href="#{{ 'dash' if p.key == 'solar' else 'p-' ~ p.key }}" data-go="{{ 'dash' if p.key == 'solar' else 'p-' ~ p.key }}">{{ si('lamp',16) if p.key == 'solar' else icon('doc',16) }}<span><b>{{ p.name }}</b><small>{{ p.area or 'No area set' }}{{ ' · sample' if p.sample }}</small></span>{{ icon('check',14) }}</a></li>{% endfor %}</ul>
+      <div class="pjfoot"><a href="#projects" data-go="projects">{{ si('layers',14) }} All projects</a><a href="#addproj" data-go="addproj">{{ si('plus',14) }} Add project</a></div></div></div>
+  <div class="topacts">
+    <button type="button" class="findbtn" data-find title="Find a lamp or a page (Ctrl+K)">{{ icon('search', 16) }}<span>Find a lamp or page</span><kbd>Ctrl K</kbd></button>
+    <button type="button" class="newbtn" data-tour title="A short tour of the 8 new features">{{ si('gift', 16) }}<span>8 new features</span></button>
+    <span class="syncchip" title="Team sharing is not set up: everything stays on this laptop"><i></i><span>On this laptop only</span></span>
+    <div class="notif">
+      <button type="button" class="iconbtn bell" data-bell aria-expanded="false" title="What needs you">{{ icon('bell') }}{% if bell %}<span class="pill">{{ bell|length }}</span>{% endif %}</button>
+      <div class="notifpanel" data-bell-panel hidden>
+        <div class="nphead"><b>What needs you</b><small>{{ today.strftime('%d %b') }}</small></div>
+        <ul class="nplist"{% if not bell %} hidden{% endif %}>
+          {% for go, ic, text in bell %}<li><a href="#{{ go }}" data-go="{{ go }}">{{ icon(ic,16) }}<span>{{ text|safe }}</span></a></li>{% endfor %}
+        </ul>
+        <div class="npempty" data-npempty{% if bell %} hidden{% endif %}>{{ icon('check',22) }}<b>You're all caught up</b><small>New uploads, flags and answers show here.</small></div>
+        <div class="npfoot"><button type="button" class="small ghost" data-markread{% if not bell %} hidden{% endif %}>Mark all as read</button></div>
+      </div>
+    </div>
+  </div>
+</header>
+<main class="main" id="content" tabindex="-1">
+<nav class="grouptabs" data-tabs aria-label="Pages in this section" hidden></nav>
+{% include "premium/p_screens.html" %}
+{% include "premium/p_dash.html" %}
+{% include "premium/p_review.html" %}
+<section class="pg" id="p-lamp" data-title="Lamp"><div data-lampfrag><div class="emptystate">{{ si('lamp',26) }}<b>Pick a lamp</b><span class="small muted">Open one from the review queue, the map or a lamp profile.</span><a class="button small" href="#queue" data-go="queue">Open the review queue</a></div></div></section>
+{% include "premium/p_uploads.html" %}
+{% include "premium/p_map.html" %}
+{% include "premium/p_more.html" %}
+{% include "premium/p_proj.html" %}
+<section class="pg" id="p-survey" data-title="Monitoring survey"><div data-surveyfrag><div class="emptystate">{{ icon('doc',26) }}<b>Pick a survey</b><span class="small muted">Open one from Monitoring rounds or a lamp profile.</span><a class="button small" href="#rounds" data-go="rounds">Open Monitoring rounds</a></div></div></section>
+{% include "premium/p_multi.html" %}
+{% include "premium/p_arch.html" %}
+</main>
+</div>
+<nav class="tabbar" aria-label="Main pages">
+  <a href="#dash" data-go="dash" data-tb="dash">{{ icon('home') }}<span>Home</span></a>
+  <a href="#queue" data-go="queue" data-tb="review">{{ icon('list') }}<span>Review</span></a>
+  <a href="#map" data-go="map" data-tb="map">{{ icon('map') }}<span>Map</span></a>
+  <a href="#uploads" data-go="uploads" data-tb="uploads">{{ icon('upload') }}<span>Uploads</span></a>
+  <button type="button" data-side-open aria-controls="side">{{ icon('menu') }}<span>All pages</span></button>
+</nav>
+<div class="coach" data-coach hidden role="dialog" aria-live="polite" aria-label="Tour of what's new"><span class="coachstep" data-coachstep></span><b class="coachtitle" data-coachtitle></b><p data-coachtext></p>
+<div class="coachacts"><button type="button" class="small ghost" data-coachprev>Back</button><button type="button" class="small" data-coachtry>{{ si('play',14) }} Try it</button><button type="button" class="small primary" data-coachnext>Next</button></div><button type="button" class="iconbtn small coachx" data-coachclose aria-label="Close the tour">{{ icon('x',14) }}</button></div>
+<div class="scrim" data-scrim hidden></div>
+<aside class="sealdrawer" data-drawer hidden role="dialog" aria-label="Details"><div class="drawhead"><b data-drawtitle></b><button type="button" class="iconbtn small" data-drawclose aria-label="Close">{{ icon('x',14) }}</button></div><div class="drawbody" data-drawbody></div></aside>
+<div class="loadbar" aria-hidden="true"></div>
+<div class="toasts" role="status" aria-live="polite" data-toasts></div>
+<div class="palette" data-palette hidden role="dialog" aria-modal="true" aria-label="Find a lamp or a page">
+  <div class="palbox"><div class="palin">{{ icon('search', 18) }}<input type="search" data-pal-input placeholder="Lamp number, community, farmer group, field assistant… or a page" autocomplete="off"><kbd>Esc</kbd></div>
+  <ul class="pallist" data-pal-list role="listbox"></ul>
+  <div class="palfoot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Ctrl K</kbd> opens this anywhere</span></div></div>
+</div>
+<button type="button" class="totop" data-totop title="Back to the top">{{ icon('top') }}</button>
+<script>window.LAMPS={{ lamps_json|safe }};window.ROUTES={{ route_json|safe }};window.PAGES={{ {'pages': pages, 'icons': icons, 'feats': feats, 'slabel': slabel, 'checks': checks_js, 'user': user, 'rounds': rounds_js}|tojson }};</script>
+<script src="/static/premium/premium.js?v={{ version }}"></script>
+</body></html>

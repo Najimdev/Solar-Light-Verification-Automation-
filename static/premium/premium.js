@@ -1,0 +1,801 @@
+/* Premium Project: page script.
+   One page holds every screen; the hash picks which one shows. Lamp and survey
+   pages load as fragments from the server. Every action posts to /api/... and
+   the page reloads with the result, so what you see is always what is saved.
+   Loading cue is the prepaid card app's: a thin bar at the top and a spinner
+   on the pressed button. */
+(function () {
+"use strict";
+const P = window.PAGES || {}, PG = P.pages || {}, IC = P.icons || {}, SL = P.slabel || {}, RN = P.rounds || [];
+const LAMPS = window.LAMPS || [], ROUTES = (window.ROUTES || {}).routes || {};
+const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const mq = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+const RM = () => mq.matches;
+const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ic = k => IC[k] || "";
+const lampById = id => LAMPS.find(x => String(x.id) === String(id));
+let cur = null, dirty = false;
+
+/* ---------- loading cue (card app) */
+const loadBar = $(".loadbar") || (() => { const d = document.createElement("div"); d.className = "loadbar"; document.body.appendChild(d); return d; })();
+let busyN = 0;
+function busy(btn, ms) {
+  busyN++; document.body.classList.add("busy"); loadBar.classList.add("on");
+  if (btn && btn.tagName === "BUTTON") btn.classList.add("spin");
+  if (ms) setTimeout(() => idle(btn), ms);
+}
+function idle(btn) {
+  busyN = Math.max(0, busyN - 1);
+  if (!busyN) { document.body.classList.remove("busy"); loadBar.classList.remove("on"); }
+  if (btn && btn.classList) btn.classList.remove("spin");
+}
+window.addEventListener("pageshow", () => { busyN = 0; document.body.classList.remove("busy"); loadBar.classList.remove("on"); $$("button.spin").forEach(b => b.classList.remove("spin")); });
+
+/* ---------- toasts */
+function toast(t, kind) {
+  const box = $("[data-toasts]"); if (!box || !t) return;
+  const d = document.createElement("div"); d.className = "toast " + (kind || "ok"); d.textContent = t; box.appendChild(d);
+  setTimeout(() => { d.classList.add("out"); setTimeout(() => d.remove(), 400); }, kind === "warn" ? 5200 : 3400);
+}
+
+/* ---------- talking to the server */
+function reload(go) {
+  try { sessionStorage.setItem("pscroll", JSON.stringify([go || location.hash.slice(1), scrollY])); } catch (e) {}
+  if (go && location.hash.slice(1) !== go) { location.hash = go; }
+  location.reload();
+}
+function download(url) {
+  const f = document.createElement("iframe"); f.hidden = true; f.src = url; document.body.appendChild(f);
+  setTimeout(() => f.remove(), 60000);
+}
+function post(url, data, btn, opts) {
+  opts = opts || {};
+  busy(btn);
+  return fetch(url, { method: "POST", body: data, headers: { "X-Requested-With": "fetch" } })
+    .then(r => r.json().catch(() => ({ ok: false, toast: "The app answered with an error (" + r.status + "). Nothing was changed." })))
+    .then(j => {
+      if (!j.ok) { idle(btn); toast(j.toast || "That did not work.", "warn"); return j; }
+      if (opts.quiet) { idle(btn); if (j.toast && !opts.silent) toast(j.toast, j.warn ? "warn" : "ok"); return j; }
+      try { sessionStorage.setItem("ptoast", JSON.stringify([j.toast || "", j.warn ? "warn" : "ok"])); } catch (e) {}
+      if (j.download) { download(j.download); setTimeout(() => reload(j.go || opts.go), 1800); }
+      else reload(j.go || opts.go);
+      return j;
+    })
+    .catch(() => { idle(btn); toast("Could not reach the app. Is the black start window still open?", "warn"); return { ok: false }; });
+}
+function fields(el) {
+  const fd = new FormData();
+  Object.keys(el.dataset).forEach(k => { if (/^f[A-Z]/.test(k)) fd.append(k.charAt(1).toLowerCase() + k.slice(2), el.dataset[k]); });
+  return fd;
+}
+
+/* ---------- page switching */
+const TABS = { review: [["queue", "Review queue", "list"], ["final", "Final approval", "check"], ["just", "Justifications", "refresh"]],
+               uploads: [["uploads", "Uploaded files", "upload"], ["ucheck", "Upload check", "flag"], ["sendback", "Send back for correction", "left"]] };
+const GTITLE = { review: ["Review", "list"], uploads: ["SW Maps uploads", "upload"] };
+function base(pid) { return String(pid || "").split("/")[0]; }
+function crumbs(pid) {
+  const b = base(pid), ol = $("[data-crumbs]"); if (!ol || !PG[b]) return;
+  let [, label, sect] = PG[b];
+  if (sect === "Projects") {
+    if (b === "projects") { ol.innerHTML = '<li><span aria-current="page" class="here">' + ic("layers") + " All projects</span></li>"; return; }
+    ol.innerHTML = '<li><a href="#projects" data-go="projects">' + ic("layers") + '<span>Projects</span></a></li><li><span aria-current="page" class="here">' + esc(label) + "</span></li>"; return;
+  }
+  let h = b === "dash" ? '<li><span aria-current="page" class="here">' + ic("home") + " Solar Light</span></li>" : '<li><a href="#dash" data-go="dash">' + ic("home") + "<span>Solar Light</span></a></li>";
+  if (b === "dash") { ol.innerHTML = h; return; }
+  if (sect) h += '<li><span class="sect">' + esc(sect) + "</span></li>";
+  if (b === "lamp") h += '<li><a href="#queue" data-go="queue">Review queue</a></li>';
+  if (b === "survey") h += '<li><a href="#rounds" data-go="rounds">Monitoring rounds</a></li>';
+  ol.innerHTML = h + '<li><span aria-current="page" class="here">' + esc(label) + "</span></li>";
+}
+function tabs(pid) {
+  const b = base(pid), nav = $("[data-tabs]"); if (!nav || !PG[b]) return;
+  const g = PG[b][0], T = TABS[g];
+  if (!T || b === "lamp") { nav.hidden = true; nav.innerHTML = ""; return; }
+  const pill = { final: $$('[data-qtable] tr[data-stage="submitted"]').length, ucheck: $$("#p-ucheck [data-heldcard]").length };
+  nav.hidden = false;
+  nav.innerHTML = '<span class="gtitle">' + ic(GTITLE[g][1]) + "<b>" + GTITLE[g][0] + "</b></span><ul>" + T.map(t => '<li><a href="#' + t[0] + '" data-go="' + t[0] + '" class="' + (t[0] === b ? "on" : "") + '"' + (t[0] === b ? ' aria-current="page"' : "") + ">" + ic(t[2]) + "<span>" + t[1] + "</span>" + (pill[t[0]] ? '<span class="pill">' + pill[t[0]] + "</span>" : "") + "</a></li>").join("") + "</ul>";
+}
+function pjName(pid) {
+  const n = $("[data-pjname]"); if (!n) return; const b = base(pid), sect = PG[b] ? PG[b][2] : "";
+  n.textContent = /^p-/.test(b) ? PG[b][1] : sect === "Projects" ? "All projects" : "Solar Light";
+  $$("[data-pjmenu] a").forEach(a => a.classList.toggle("on", (a.dataset.go === "dash" && n.textContent === "Solar Light") || a.dataset.go === b));
+}
+function swap(pid) {
+  const b = base(pid), sec = b === "final" ? "queue" : b, el = document.getElementById("p-" + sec);
+  if (!el) return;
+  $$(".pg").forEach(p => p.classList.remove("on")); void el.offsetWidth; el.classList.add("on");
+  $$(".side nav a").forEach(a => { const on = a.dataset.group === PG[b][0] && b !== "whatsnew"; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  cur = b; crumbs(pid); tabs(pid); pjName(pid);
+  document.title = PG[b][1] + " · Premium Project";
+  if (sec === "queue") queueMode(b === "final");
+  countUp(el);
+  if (b === "map") enterMap();
+  if (b === "rounds") applyRounds();
+  if (b === "lamp") loadLamp(pid.split("/")[1]);
+  if (b === "survey") loadSurvey(pid.split("/")[1]);
+  allScreens(b === "screens");
+  tabbar();
+}
+function go(pid, push) {
+  pid = String(pid || ""); const b = base(pid);
+  if (!PG[b]) pid = "dash";
+  if (dirty && !/^(lamp|survey)$/.test(base(pid))) { dirty = false; reload(pid); return; }
+  if (push !== false && location.hash !== "#" + pid) { try { history.pushState(null, "", "#" + pid); } catch (e) {} }
+  if (pid === cur && !/\//.test(pid)) { window.scrollTo({ top: 0, behavior: RM() ? "auto" : "smooth" }); return; }
+  const run = () => { swap(pid); window.scrollTo(0, 0); };
+  if (document.startViewTransition && !RM() && cur && b !== cur) document.startViewTransition(run); else run();
+}
+window.addEventListener("popstate", () => go(location.hash.slice(1) || "dash", false));
+
+/* ---------- small things */
+function countUp(scope) {
+  $$("[data-count]", scope).forEach(b => {
+    const n = +b.dataset.count, suf = b.textContent.trim().endsWith("%") ? "%" : "";
+    if (RM() || !window.requestAnimationFrame || !n) { b.textContent = n + suf; return; }
+    let t0 = null; const step = ts => { t0 = t0 || ts; const k = Math.min(1, (ts - t0) / 900); b.textContent = Math.round(n * (1 - Math.pow(1 - k, 3))) + suf; if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+function riskTint(scope) { $$(".risk", scope).forEach(s => { const v = +s.dataset.risk; s.classList.add(v >= 60 ? "high" : v >= 30 ? "mid" : "low"); }); }
+function openDrawer(title, html) { $("[data-drawtitle]").textContent = title; $("[data-drawbody]").innerHTML = html; $("[data-drawer]").hidden = false; const s = $("[data-scrim]"); if (s) s.hidden = false; const c = $("[data-drawclose]"); if (c) c.focus(); }
+function closeDrawer() { const d = $("[data-drawer]"); if (d) d.hidden = true; const s = $("[data-scrim]"); if (s) s.hidden = true; }
+function closeLayers() { const p = $("[data-palette]"); if (p) p.hidden = true; closeZoom(); hidePop(); closeDrawer(); endTour(); const b = $("[data-bell-panel]"); if (b) b.hidden = true; projPanel(false); }
+function flash(el) { if (!el) return; el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
+
+/* ---------- project filter, shared by every list */
+let PF = "all";
+function setPF(v, quiet) {
+  PF = v || "all"; document.body.dataset.pf = PF;
+  try { localStorage.setItem("ppf", PF); } catch (e) {}
+  $$("[data-pfset]").forEach(b => { const on = b.dataset.pfset === PF; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  $$("[data-proj]").forEach(el => { if (el.closest(".pswitch") || el.hasAttribute("data-pfkeep")) return; el.classList.toggle("pfhide", PF !== "all" && el.dataset.proj !== PF); });
+  applyQ(cur === "final"); bcount();
+  const un = $("[data-uqn]"); if (un) un.textContent = $$("[data-uq-rows] tr").filter(r => !r.classList.contains("pfhide")).length;
+  if (!quiet) { const b = $('[data-pfset="' + PF + '"]'); toast(PF === "all" ? "Every list now shows items from all projects." : "Every list now shows " + (b ? b.textContent.trim() : PF) + " only."); }
+}
+function bcount() { $$(".bcol").forEach(c => { const n = $("[data-bcount]", c); if (n) n.textContent = $$(".bcard", c).filter(x => !x.classList.contains("pfhide")).length; }); }
+
+/* ---------- review queue */
+function queueMode(final) { const t = $("[data-qtitle]"); if (t) t.textContent = final ? "Waiting for final approval" : "Review queue"; applyQ(final, true); }
+function val(s) { const e = $(s); return e ? e.value : ""; }
+function applyQ(final, skel) {
+  const tbl = $("[data-qtable]"); if (!tbl) return;
+  const v = val("[data-qverdict]"), g = val("[data-qgroup]"), is = val("[data-qissue]"), fa = val("[data-qfa]"), st = val("[data-qstage]"), q = val("[data-qsearch]").toLowerCase().trim();
+  let n = 0; const vis = [];
+  $$("tr.clickable", tbl).forEach(r => {
+    const d = r.dataset;
+    const ok = (!v || d.st === v) && (!g || d.group === g) && (!is || d.issue === is) && (!fa || d.fa === fa) && (!st || d.stage === st)
+      && (!q || r.textContent.toLowerCase().includes(q)) && (!final || d.stage === "submitted") && (PF === "all" || d.proj === PF);
+    r.classList.toggle("hide", !ok); if (ok) { n++; vis.push(r); }
+  });
+  const c = $("[data-qcount]"); if (c) c.textContent = n;
+  const em = $("[data-qempty]"); if (em) em.hidden = n > 0; tbl.classList.toggle("isempty", n === 0);
+  const sb = $("[data-samebulk]");
+  if (sb) { sb.hidden = !(is && n > 0); $("[data-sbn]").textContent = n; $("[data-sbissue]").textContent = is; }
+  if (skel && !RM()) { const s = $("[data-qskel]"); if (s) { s.classList.add("show"); setTimeout(() => s.classList.remove("show"), 380); } }
+}
+function sortQ() {
+  const tbl = $("[data-qtable]"); if (!tbl) return; const how = val("[data-qsort]") || "prio";
+  const rows = $$("tr.clickable", tbl), body = rows.length ? rows[0].parentNode : null; if (!body) return;
+  const key = { prio: r => -(+r.dataset.risk || 0), high: r => -(+r.dataset.risk || 0), low: r => +r.dataset.risk || 0,
+                num: r => r.dataset.num, new: r => r.dataset.dt ? -Date.parse(r.dataset.dt) || 0 : 0 }[how];
+  rows.sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; }).forEach(r => body.appendChild(r));
+}
+function clearQ() { ["[data-qverdict]", "[data-qgroup]", "[data-qissue]", "[data-qfa]", "[data-qstage]", "[data-qsearch]"].forEach(s => { const e = $(s); if (e) e.value = ""; }); applyQ(cur === "final"); }
+["[data-qverdict]", "[data-qgroup]", "[data-qissue]", "[data-qfa]", "[data-qstage]"].forEach(s => { const e = $(s); if (e) e.addEventListener("change", () => applyQ(cur === "final")); });
+const qs = $("[data-qsearch]"); if (qs) qs.addEventListener("input", () => applyQ(cur === "final"));
+const qso = $("[data-qsort]"); if (qso) qso.addEventListener("change", sortQ);
+
+/* ---------- lamp page (fragment) */
+let lampId = null;
+function frag(url, box, after) {
+  if (!box) return Promise.resolve();
+  busy(null); box.classList.add("loading");
+  return fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(h => {
+    box.innerHTML = h; box.classList.remove("loading"); idle(null); riskTint(box); countUp(box); if (after) after(box);
+  }).catch(st => { idle(null); box.classList.remove("loading"); box.innerHTML = '<div class="emptystate">' + ic("search") + "<b>" + (st === 404 ? "This item is not in the data any more." : "Could not load this page.") + '</b><a class="button small" href="#queue" data-go="queue">Back to the list</a></div>'; });
+}
+function loadLamp(id, force) {
+  if (!id) { const f = LAMPS.find(L => L.st === "flag") || LAMPS[0]; if (!f) return Promise.resolve(); id = f.id; }
+  if (id === lampId && !force) return Promise.resolve();
+  lampId = id;
+  return frag("/frag/lamp/" + encodeURIComponent(id), $("[data-lampfrag]"), () => { counts(); spy(); });
+}
+function stick() { return $("#p-lamp .rvstick") || {}; }
+function counts() {
+  const page = $("#p-lamp"); if (!page) return;
+  const ids = {}; $$(".flag[data-flag]", page).forEach(f => { ids[f.dataset.alert] = ids[f.dataset.alert] || f.classList.contains("decided"); });
+  const total = Object.keys(ids).length, d = Object.values(ids).filter(Boolean).length;
+  const dc = $("[data-decided]", page); if (dc) dc.textContent = d + " / " + total;
+  const ic_ = $(".issuecount", page); if (ic_) ic_.classList.toggle("alldone", d === total);
+  const fo = $("[data-fopen]", page); if (fo) fo.textContent = total - d;
+  $$('[data-stagebtn][data-gonext]', page).forEach(b => { if (b.dataset.stagebtn === "returned") return; b.classList.toggle("ready", d === total); b.setAttribute("aria-disabled", d === total ? "false" : "true"); });
+  $$(".sumtile.hasopen", page).forEach(tl => { const s = $("#sec-" + tl.dataset.tile, page); const open = s ? $$(".flag:not(.decided)", s).length : 0; const c = $(".tilecount", tl); if (c) c.textContent = open ? open + " open" : "Decided"; tl.classList.toggle("decided", !open); });
+}
+function decide(btn) {
+  const k = btn.dataset.fact, alert = btn.dataset.alert, cap = btn.closest("[data-wholefile]") ? "" : (stick().dataset ? stick().dataset.cap : "");
+  const fd = new FormData(); fd.append("alert", alert); fd.append("cap", cap || ""); fd.append("code", btn.dataset.code || ""); fd.append("state", k);
+  const inLamp = !!btn.closest("#p-lamp");
+  post("/api/flag", fd, btn, { quiet: inLamp }).then(j => {
+    if (!j.ok || !inLamp) return; dirty = true;
+    $$('[data-alert="' + CSS.escape(alert) + '"].flag, .fitem[data-alert="' + CSS.escape(alert) + '"]').forEach(x => {
+      const st = $("[data-st]", x); x.classList.remove("is-confirmed", "is-cleared", "is-dismissed");
+      if (k === "undo") { x.classList.remove("decided"); if (st) st.textContent = "Open"; }
+      else { x.classList.add("decided", "is-" + k); if (st) st.textContent = k === "confirmed" ? "Confirmed" : "Cleared"; }
+    });
+    counts();
+  });
+}
+function nextOpen() {
+  const s = $("#p-lamp .flag:not(.decided)"); if (!s) { toast("Every flag is decided. You can submit."); return; }
+  const sec = s.closest(".rvsec"); if (sec) sec.classList.remove("folded");
+  s.scrollIntoView({ behavior: RM() ? "auto" : "smooth", block: "center" }); s.classList.remove("shake"); void s.offsetWidth; s.classList.add("shake");
+}
+function stage(btn) {
+  const s = stick().dataset || {}, form = btn.closest("form") || $("#p-lamp [data-decide]");
+  if (btn.getAttribute("aria-disabled") === "true" && !btn.dataset.force) { toast("Decide each flag first: confirm or clear it.", "warn"); nextOpen(); return; }
+  if (btn.dataset.confirm && !confirm(btn.dataset.confirm)) return;
+  const fd = form ? new FormData(form) : new FormData();
+  fd.append("cap", s.cap); fd.append("stage", btn.dataset.stagebtn);
+  if (btn.dataset.force) fd.append("force", "1");
+  const nxt = btn.dataset.gonext && s.next ? "lamp/" + s.next : (btn.dataset.gonext ? "queue" : location.hash.slice(1));
+  dirty = false; post("/api/stage", fd, btn, { go: nxt });
+}
+function lampNav(d) { const s = stick().dataset || {}; const id = d > 0 ? s.next : s.prev; if (id) go("lamp/" + id); else toast(d > 0 ? "This is the last lamp in the list." : "This is the first lamp in the list."); }
+function jumpSec(id) {
+  const page = $("#p-" + (cur === "final" ? "queue" : cur)) || document;
+  const s = $("#sec-" + id, page) || $("#sec-" + id); if (!s) return; s.classList.remove("folded");
+  s.scrollIntoView({ behavior: RM() ? "auto" : "smooth", block: "start" }); flash(s);
+}
+function spy() { if (cur !== "lamp") return; let c2 = null; $$("#p-lamp .rvsec").forEach(s => { if (s.getBoundingClientRect().top < 240) c2 = s.id.replace("sec-", ""); }); $$("#p-lamp [data-tile]").forEach(t => t.classList.toggle("here", t.dataset.tile === c2)); }
+function zoom(el) {
+  const pic = el.querySelector("img,svg"); if (!pic) return; closeZoom();
+  const plate = el.classList.contains("ocrcut");
+  const z = document.createElement("div"); z.className = "zoomer"; z.setAttribute("role", "dialog"); z.setAttribute("aria-label", "Zoomed picture");
+  z.innerHTML = '<div class="zbox"><div class="zimg"></div><div class="zbar"><span class="small">' + (plate ? "The part of the Up close photo the number reader used" : esc(el.title && el.title !== "Click to zoom" ? el.title : "Photo")) + '</span><label class="small">Zoom <input type="range" min="1" max="4" step="0.1" value="1" data-zrange aria-label="Zoom"></label>' + (plate && el.closest("#p-lamp") ? '<button type="button" class="small" data-zreread>Read again</button>' : "") + '<button type="button" class="small ghost" data-zclose>Close</button></div></div>';
+  $(".zimg", z).appendChild(pic.cloneNode(true)); document.body.appendChild(z);
+  const img = $(".zimg > *", z); $("[data-zrange]", z).addEventListener("input", e => { img.style.transform = "scale(" + e.target.value + ")"; });
+  $("[data-zclose]", z).addEventListener("click", closeZoom);
+  const rr = $("[data-zreread]", z); if (rr) rr.addEventListener("click", () => { closeZoom(); const b = $("#p-lamp [data-reread]"); if (b) reread(b); });
+}
+function closeZoom() { const z = $(".zoomer"); if (z) z.remove(); }
+function reread(btn) {
+  const id = btn.dataset.reread, c = $("#p-lamp .ocrcut"); if (c) c.classList.add("reading");
+  post("/api/reread/" + encodeURIComponent(id), new FormData(), btn, { quiet: true }).then(j => { if (c) c.classList.remove("reading"); if (j.ok) { dirty = true; loadLamp(id, true); } });
+}
+function sbs(btn) { const b = $("#p-lamp [data-sbsbox]"); if (!b) return; b.hidden = !b.hidden; btn.setAttribute("aria-expanded", !b.hidden); btn.classList.toggle("on", !b.hidden); if (!b.hidden) b.scrollIntoView({ behavior: RM() ? "auto" : "smooth", block: "nearest" }); }
+
+/* ---------- monitoring survey (fragment) */
+let surveyId = null;
+function loadSurvey(vid, force) {
+  if (!vid) { const r = $('[data-rtable] tr[data-go^="survey/"]'); if (!r) { const b = $("[data-surveyfrag]"); if (b && !b.innerHTML.trim()) b.innerHTML = '<div class="emptystate">' + ic("search") + '<b>No survey uploaded yet.</b><span class="small muted">Upload a monitoring export under SW Maps uploads, with the round picked.</span></div>'; return Promise.resolve(); } vid = r.dataset.go.split("/")[1]; }
+  if (vid === surveyId && !force) return Promise.resolve();
+  surveyId = vid;
+  return frag("/frag/survey/" + encodeURIComponent(vid), $("[data-surveyfrag]"), box => {
+    const h = $("[data-hours]", box), o = $("[data-hoursout]", box);
+    if (h) { h.addEventListener("input", () => { if (o) o.textContent = h.value + " h"; }); h.addEventListener("change", () => answer(box, "hours", h.value, null)); }
+  });
+}
+function answer(box, field, value, btn) {
+  const el = box && box.matches && box.matches("[data-vid]") ? box : $("[data-vid]", box), vid = el && el.dataset; if (!vid) return;
+  const fd = new FormData(); fd.append(field, value); dirty = true;
+  post("/api/visit/" + vid.vid, fd, btn, { quiet: true, silent: true }).then(j => { if (j.ok) toast("Answer saved."); });
+}
+
+/* ---------- uploads and forms */
+function chosen(input) {
+  const box = input.closest("form") && $("[data-chosen]", input.closest("form"));
+  if (box) box.textContent = input.files.length ? Array.from(input.files).map(f => f.name).join(", ") : "";
+}
+$$("[data-dropin]").forEach(inp => {
+  const drop = inp.closest(".drop") || inp.parentNode;
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); if (ev === "drop" && e.dataTransfer && e.dataTransfer.files.length) { try { inp.files = e.dataTransfer.files; } catch (x) {} chosen(inp); } }));
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.matches("[data-dropin]")) chosen(t);
+  if (t.matches("[data-autosubmit]") && t.files && t.files.length) { const f = t.closest("form"); if (f) submitForm(f, t.closest("label") || t); }
+  if (t.matches("[data-autosave]")) { const f = t.closest("form"); if (f) submitForm(f, t); }
+  if (t.matches("[data-kind]")) { const r = $("[data-roundsel]", t.closest("form")); if (r) r.hidden = t.value !== "monitoring"; }
+  if (t.matches("[data-check]")) swCount();
+  if (t.matches("select[data-tf]")) tplEval(t.closest("[data-tpl]"));
+  if (t.matches("[data-apr]")) { const l = t.closest(".achip"); if (l) l.classList.toggle("on", t.checked); }
+  if (t.matches("[data-apfiles],[data-aptpls]")) apRender();
+  if (t.matches("[data-checkall]")) { const f = t.closest("form") || t.closest("table"); $$('input[type=checkbox][name="cap"]', f).forEach(c => { c.checked = t.checked; }); }
+  if (t.matches("[data-rsel]")) stopReplay(true);
+});
+function submitForm(form, btn) {
+  const url = form.dataset.apiform || form.getAttribute("action");
+  if (!url) return;
+  if (form.matches("[data-upform]")) {
+    const files = $$("input[type=file]", form).reduce((n, i) => n + i.files.length, 0);
+    if (!files) { toast("Choose a file first.", "warn"); return; }
+  }
+  if (form.matches("[data-addproj]")) { const ok = apCheck(); if (!ok.name) { toast("Give the project a name first.", "warn"); return; } }
+  if (form.dataset.confirm && !confirm(form.dataset.confirm)) return;
+  post(url, new FormData(form), btn && btn.tagName === "BUTTON" ? btn : $('button[type=submit],button:not([type])', form), { go: form.dataset.go });
+}
+document.addEventListener("submit", e => {
+  const f = e.target; if (!f.matches("[data-apiform],[data-upform]")) return;
+  e.preventDefault(); submitForm(f, e.submitter);
+});
+
+/* ---------- monitoring rounds and project overview */
+let ROUND = ($("#p-rounds") || { dataset: {} }).dataset.cur || "inst", SF = "";
+function applyRounds() {
+  const tbl = $("[data-rtable]"); if (!tbl) return;
+  $$("[data-rtab]").forEach(b => { const on = b.dataset.rtab === ROUND; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  $$("[data-rsf]").forEach(b => { const on = b.dataset.rsf === SF; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  $$("[data-rcol]", tbl).forEach(c => c.classList.toggle("rcur", c.dataset.rcol === ROUND));
+  const rows = $$("tr[data-mi]", tbl); let n = 0; const cnt = {};
+  rows.forEach(r => { const s = r.dataset[ROUND] || "none"; cnt[s] = (cnt[s] || 0) + 1; const ok = !SF || s === SF; r.classList.toggle("hide", !ok); if (ok) n++; });
+  const em = $("[data-rempty]"); if (em) em.hidden = n > 0;
+  const tot = rows.length, seen = tot - (cnt.none || 0), w = cnt.working || 0, miss = (cnt.stolen || 0) + (cnt.removed || 0), prob = (cnt.dim || 0) + (cnt.faulty || 0) + (cnt.damaged || 0);
+  const box = $("[data-roundsum]"); if (!box) return;
+  if (ROUND === "inst") box.innerHTML = '<div class="rs"><b data-count="' + tot + '">' + tot + '</b><small>lamps installed and checked</small></div>';
+  else if (!seen) box.innerHTML = '<div class="rs"><b>0</b><small>visits so far in this round</small></div><div class="rs"><b>' + tot + "</b><small>lamps to visit</small></div>";
+  else box.innerHTML = '<div class="rs"><b>' + seen + " of " + tot + '</b><small>lamps visited</small></div><div class="rs good"><b>' + w + "</b><small>working (" + Math.round(100 * w / Math.max(seen, 1)) + '%)</small></div><div class="rs warn"><b>' + prob + '</b><small>dim, faulty or damaged</small></div><div class="rs bad"><b>' + miss + "</b><small>stolen or removed</small></div>";
+  countUp(box);
+}
+function pFilter() {
+  const f = {}; $$("[data-pf]").forEach(s => { f[s.dataset.pf] = s.value; }); let n = 0;
+  const rows = $$("[data-ptable] tr[data-comm]");
+  rows.forEach(r => { const ok = (!f.state || r.dataset.state === f.state) && (!f.lga || r.dataset.lga === f.lga) && (!f.group || r.dataset.group === f.group); r.classList.toggle("hide", !ok); if (ok) n++; });
+  const em = $("[data-pempty]"); if (em) em.hidden = n > 0;
+  const note = $("[data-pfnote]"); if (note) note.textContent = n === rows.length ? "Showing all " + n + " communities" : "Showing " + n + " of " + rows.length + " communities";
+}
+$$("[data-pf]").forEach(s => s.addEventListener("change", pFilter));
+function reportPreview(b) {
+  const d = b.dataset, k = d.rpreview;
+  openDrawer(d.rname, '<p class="muted">' + esc(d.rwhat) + '</p><div class="rpvw"><div class="rpage"><b>' + esc(d.rname) + '</b><small>' + esc(d.rwhen) + '</small><i class="rl w80"></i><i class="rl w60"></i><div class="rbars"><i style="height:70%"></i><i style="height:55%"></i><i style="height:82%"></i><i style="height:40%"></i></div><i class="rl w90"></i><i class="rl w70"></i></div></div>' +
+    '<p class="small muted">The Excel has one sheet per community. The PDF has the counts and charts.</p><div class="row"><a class="button small primary" href="/download/report/' + encodeURIComponent(k) + '.xlsx" data-dl>' + ic("download") + ' Excel</a><a class="button small" href="/download/report/' + encodeURIComponent(k) + '.pdf" data-dl>PDF</a></div>');
+}
+
+/* ---------- archive */
+function sealCheck(btn) {
+  const marks = $$("[data-sealok]"); marks.forEach(s => { s.hidden = true; });
+  busy(btn);
+  fetch("/api/seal/check", { method: "POST", body: new FormData() }).then(r => r.json()).then(j => {
+    idle(btn); const res = j.results || {};
+    marks.forEach((s, i) => setTimeout(() => {
+      const r = res[s.dataset.sealok]; s.hidden = false;
+      if (r === false) { s.classList.add("bad"); s.innerHTML = ic("alert") + " Changed since sealing"; }
+    }, RM() ? 0 : 120 * (i + 1)));
+    toast(j.toast || "Checked.", j.warn ? "warn" : "ok");
+  }).catch(() => { idle(btn); toast("Could not reach the app.", "warn"); });
+}
+function openSeal(b) {
+  openDrawer("Seal for lamp " + b.dataset.num, '<p class="small muted">Loading…</p>');
+  fetch("/frag/seal/" + encodeURIComponent(b.dataset.sealview)).then(r => r.text()).then(h => { $("[data-drawbody]").innerHTML = h; });
+}
+
+/* ---------- settings */
+function swCount() {
+  const all = $$("[data-check]"); if (!all.length) return; const on = all.filter(x => x.checked).length;
+  const c = $("[data-swcount]"); if (c) c.textContent = on + " of " + all.length + " on";
+  const np = all.find(x => x.value === "chk_nopole"), box = $("[data-nopole]"); if (np && box) box.hidden = !np.checked;
+}
+
+/* ---------- map */
+const MAP = $(".lampmap.full"), POP = $("[data-pinpop]"), FULL = [0, 0, 1000, 620];
+let vb = FULL.slice(), clusterOn = false, anim = null, dragMoved = false, mapSeen = false, mapRound = "";
+function applyVB() { if (!MAP) return; MAP.setAttribute("viewBox", vb.map(n => n.toFixed(1)).join(" ")); MAP.classList.toggle("clustered", clusterOn && vb[2] >= 760); MAP.style.setProperty("--k", Math.max(.55, Math.min(1, vb[2] / 1000))); }
+function setVB(to, a) {
+  hidePop(); if (anim) cancelAnimationFrame(anim);
+  if (RM() || !a || !window.requestAnimationFrame) { vb = to.slice(); applyVB(); return; }
+  const from = vb.slice(); let t0 = null;
+  const step = ts => { t0 = t0 || ts; const k = Math.min(1, (ts - t0) / 650), e = 1 - Math.pow(1 - k, 3); vb = from.map((f, i) => f + (to[i] - f) * e); applyVB(); if (k < 1) anim = requestAnimationFrame(step); };
+  anim = requestAnimationFrame(step);
+}
+function fitMap(a) { setVB(FULL, a); }
+function zoomBy(f, cx, cy) { cx = cx == null ? vb[0] + vb[2] / 2 : cx; cy = cy == null ? vb[1] + vb[3] / 2 : cy; const w = Math.max(120, Math.min(1600, vb[2] * f)), h = w * 0.62; setVB([cx - (cx - vb[0]) * w / vb[2], cy - (cy - vb[1]) * h / vb[3], w, h], true); }
+function pinXY(p) { return (p.getAttribute("transform") || "").match(/[-\d.]+/g).map(Number); }
+function fitPins(pins) {
+  if (!pins.length) return; const xy = pins.map(pinXY), xs = xy.map(a => a[0]), ys = xy.map(a => a[1]);
+  const x0 = Math.min(...xs) - 60, x1 = Math.max(...xs) + 60, y0 = Math.min(...ys) - 80, y1 = Math.max(...ys) + 50, w = Math.max(x1 - x0, (y1 - y0) / 0.62, 220);
+  setVB([(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * 0.31, w, w * 0.62], true);
+}
+function zoomComm(c) { if (!MAP) return; fitPins($$(".pin", MAP).filter(p => { const L = lampById(p.dataset.i); return L && L.comm === c; })); $$(".commlist li").forEach(li => li.classList.toggle("on", li.dataset.comm === c)); }
+function setChip(kind, btn) { if (!btn) return; $$("[data-" + kind + "]").forEach(b => { const on = b === btn; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }); mapFilter(); }
+function mapFilter() {
+  if (!MAP) return; const f = ($("[data-mf].on") || { dataset: {} }).dataset.mf || "", g = ($("[data-mg].on") || { dataset: {} }).dataset.mg || ""; let n = 0;
+  $$(".pin", MAP).forEach(p => { const L = lampById(p.dataset.i) || {}; const off = (f && L.st !== f) || (g && L.group !== g) || p.classList.contains("pfhide"); p.classList.toggle("off", !!off); if (!off) n++; });
+  $$(".cluster", MAP).forEach(c => { const L = LAMPS.find(x => x.comm === c.dataset.comm); c.classList.toggle("off", !!g && L && L.group !== g); });
+  const em = $("[data-mapempty]"); if (em) em.hidden = n > 0; hidePop();
+}
+function enterMap() {
+  if (!MAP) return;
+  if (!mapSeen) { mapSeen = true; const ld = $("[data-maploading]"); if (ld && !RM()) { ld.hidden = false; MAP.classList.add("waiting"); setTimeout(() => { ld.hidden = true; MAP.classList.remove("waiting"); redrop(); }, 500); } }
+  else redrop();
+  fitMap(false);
+}
+function redrop() { if (RM() || !MAP) return; MAP.classList.remove("drop"); void MAP.getBoundingClientRect(); MAP.classList.add("drop"); }
+function photo(L, slot, label) { return '<figure class="thumb"><img loading="lazy" src="/photo/' + encodeURIComponent(L.id) + "/" + encodeURIComponent(slot) + '" alt="' + esc(label || slot) + " photo of lamp " + esc(L.num) + '"><figcaption>' + esc(label || slot) + "</figcaption></figure>"; }
+function noPhoto(label) { return '<figure class="thumb nophoto"><span>' + ic("camera") + "</span><figcaption>" + esc(label) + ": no photo</figcaption></figure>"; }
+function schip(s, h) { return s ? '<span class="stchip s-' + esc(s) + '">' + esc(SL[s] || s) + (h ? " · " + h + " h" : "") + "</span>" : '<span class="stchip s-none">Not visited</span>'; }
+function histRow(L) {
+  if (!L.m) return "";
+  return '<div class="pophist"><span><small>Installed</small><span class="stchip s-working">Yes</span></span>' + RN.filter(r => r[0] !== "inst").map(r => "<span><small>" + esc(r[1]) + "</small>" + schip(L.m[r[0]], L.m["h" + r[0].slice(1)]) + "</span>").join("") + "</div>";
+}
+function showPop(pin) {
+  const L = lampById(pin.dataset.i); if (!L || !POP) return;
+  $$(".pin.sel", MAP).forEach(p => p.classList.remove("sel")); pin.classList.add("sel");
+  const st = { flag: ["Critical", "Flagged"], check: ["Check", "To check"], ok: ["Clean", "Verified"] }[L.st] || ["Check", L.st];
+  const pics = (L.photos || []).slice(0, 2).map(s => photo(L, s)).join("") || noPhoto("Photos");
+  POP.innerHTML = '<div class="pophead"><h3>Lamp ' + esc(L.num) + '</h3><span class="badge ' + st[0] + '">' + st[1] + '</span><button type="button" class="iconbtn small" data-closepop aria-label="Close">' + ic("x") + "</button></div>" +
+    '<div class="small muted">' + esc(L.comm) + " · " + esc(L.group) + '</div><div class="poppics">' + pics + "</div>" +
+    '<dl class="popfacts"><div><dt>Captured</dt><dd>' + esc(L.date) + ", " + esc(L.time) + "</dd></div><div><dt>By</dt><dd>" + esc(L.fa) + "</dd></div><div><dt>GPS</dt><dd>" + (L.acc != null ? "±" + esc(L.acc) + " m" : "No accuracy") + "</dd></div><div><dt>Risk</dt><dd>" + esc(L.risk) + "</dd></div></dl>" +
+    histRow(L) + (L.issue ? '<p class="popissue sev-' + esc(L.issue[0]) + '"><b>' + esc(L.issue[1]) + ".</b> " + esc(L.issue[2] || "") + "</p>" : '<p class="popok">No open issue.</p>') +
+    '<div class="row"><a class="button small primary" href="#lamp/' + esc(L.id) + '" data-go="lamp/' + esc(L.id) + '">Open the lamp</a><button type="button" class="small ghost" data-popzoom="' + esc(L.id) + '">Zoom here</button><button type="button" class="small ghost" data-lpopen="' + esc(L.id) + '">Profile</button></div>';
+  POP.hidden = false; placePop(pin);
+}
+function placePop(pin) {
+  const r = pin.getBoundingClientRect(), c = POP.parentNode.getBoundingClientRect(), pw = POP.offsetWidth || 300, ph = POP.offsetHeight || 330;
+  let x = r.left + r.width / 2 - c.left - pw / 2, y = r.top - c.top - ph - 12, below = false;
+  x = Math.max(8, Math.min(c.width - pw - 8, x)); if (y < 8) { y = r.bottom - c.top + 12; below = true; }
+  POP.style.left = x + "px"; POP.style.top = y + "px"; POP.classList.toggle("below", below); POP.style.setProperty("--ax", Math.max(16, Math.min(pw - 16, r.left + r.width / 2 - c.left - x)) + "px");
+}
+function hidePop() { if (POP && !POP.hidden) { POP.hidden = true; $$(".pin.sel").forEach(p => p.classList.remove("sel")); } }
+function openOnMap(id) { go("map"); setTimeout(() => { if (!MAP) return; const pin = $$(".pin", MAP).find(p => p.dataset.i === String(id)); if (pin) { fitPins([pin]); setTimeout(() => showPop(pin), RM() ? 0 : 700); } else toast("This lamp has no GPS pin.", "warn"); }, RM() ? 50 : 400); }
+if (MAP) {
+  const cl = $("[data-cluster]"); if (cl) cl.addEventListener("change", e => { clusterOn = e.target.checked; applyVB(); toast(clusterOn ? "Pins grouped by community. Click a group to zoom in." : "Showing every pin."); });
+  const ar = $("[data-areas]"); if (ar) ar.addEventListener("change", e => MAP.classList.toggle("noareas", !e.target.checked));
+  const gh = $("[data-ghost]"); if (gh) gh.addEventListener("change", e => { MAP.classList.toggle("showghost", e.target.checked); if (e.target.checked) toast("Faint pins: allocated lamps with no capture yet, placed at their community."); });
+  const mf = $("[data-mfind]"); if (mf) mf.addEventListener("keydown", e => {
+    if (e.key !== "Enter") return; const q = e.target.value.trim(), d = q.replace(/\D/g, "");
+    const L = LAMPS.find(x => String(x.num) === q) || LAMPS.find(x => d && String(x.num).replace(/\D/g, "").replace(/^0+/, "") === d.replace(/^0+/, ""));
+    if (!L) { toast("No lamp " + q + " on this map.", "warn"); return; }
+    const p = $('.pin[data-i="' + CSS.escape(String(L.id)) + '"]', MAP); if (!p) { toast("Lamp " + L.num + " has no GPS pin.", "warn"); return; }
+    setChip("mf", $('[data-mf=""]')); setChip("mg", $('[data-mg=""]')); fitPins([p]); setTimeout(() => showPop(p), RM() ? 0 : 700);
+  });
+  let drag = null;
+  MAP.addEventListener("pointerdown", e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, vb: vb.slice() }; dragMoved = false; });
+  window.addEventListener("pointermove", e => {
+    if (!drag) return; const w = MAP.clientWidth || 1000, dx = (e.clientX - drag.x) * vb[2] / w, dy = (e.clientY - drag.y) * vb[2] / w;
+    if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) { dragMoved = true; MAP.classList.add("dragging"); hidePop(); }
+    if (dragMoved) { vb = [drag.vb[0] - dx, drag.vb[1] - dy, vb[2], vb[3]]; applyVB(); }
+  });
+  window.addEventListener("pointerup", () => { if (drag) { drag = null; MAP.classList.remove("dragging"); setTimeout(() => { dragMoved = false; }, 0); } });
+  MAP.addEventListener("wheel", e => { e.preventDefault(); const r = MAP.getBoundingClientRect(), w = r.width || 1000, h = r.height || 620; zoomBy(e.deltaY > 0 ? 1.2 : 1 / 1.2, vb[0] + (e.clientX - r.left) / w * vb[2], vb[1] + (e.clientY - r.top) / h * vb[3]); }, { passive: false });
+}
+const LEG0 = $(".maplegend") ? $(".maplegend").innerHTML : "";
+function setMapRound(r) {
+  if (!MAP) return; mapRound = r;
+  $$("[data-mround]").forEach(b => { const on = b.dataset.mround === r; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  if (r) MAP.dataset.round = r; else delete MAP.dataset.round;
+  $$(".pin", MAP).forEach(p => { const L = lampById(p.dataset.i); p.dataset.ms = r && L && L.m ? (L.m[r] || "none") : ""; });
+  const ch = $(".maptools .chips"); if (ch) ch.hidden = !!r;
+  if (r) { $$("[data-mf]").forEach(b => b.classList.toggle("on", b.dataset.mf === "")); mapFilter(); }
+  const name = (RN.find(x => x[0] === r) || [r, r])[1];
+  const lg = $(".maplegend"); if (lg) lg.innerHTML = r ? "<b>Legend · " + esc(name) + "</b>" + ["working", "dim", "faulty", "damaged", "stolen", "removed", "none"].map(k => '<span><i class="lg pinlg ms-' + k + '"></i>' + (k === "none" ? "Not visited yet" : esc(SL[k] || k)) + "</span>").join("") : LEG0;
+  hidePop(); toast(r ? "Pins now show each lamp's state at " + name + "." : "Pins show the installation check again.");
+}
+/* route replay */
+let rTimer = null;
+function replay() {
+  stopReplay(false); if (!MAP) return;
+  const key = val("[data-rsel]"), R = ROUTES[key] || [];
+  if (R.length < 2) { toast("No day with two or more pinned lamps to replay.", "warn"); return; }
+  const bar = $("[data-replay]"); bar.hidden = false; clusterOn = false; const cc = $("[data-cluster]"); if (cc) cc.checked = false;
+  const head = $("[data-rhead]"); if (head) head.textContent = key.replace("|", ", ");
+  const ns = "http://www.w3.org/2000/svg"; let path = $(".rpath", MAP), dot = $(".rdot", MAP);
+  if (!path) { path = document.createElementNS(ns, "path"); path.setAttribute("class", "rpath"); MAP.insertBefore(path, $(".pins", MAP)); dot = document.createElementNS(ns, "circle"); dot.setAttribute("class", "rdot"); dot.setAttribute("r", "8"); MAP.appendChild(dot); }
+  const xs = R.map(r => r.x), ys = R.map(r => r.y), x0 = Math.min(...xs) - 70, x1 = Math.max(...xs) + 70, y0 = Math.min(...ys) - 90, y1 = Math.max(...ys) + 60, w = Math.max(x1 - x0, (y1 - y0) / .62, 220);
+  setVB([(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * .31, w, w * .62], true);
+  let i = 0;
+  const stepf = () => {
+    const r = R[i]; path.setAttribute("d", "M" + R.slice(0, i + 1).map(p => p.x + " " + p.y).join(" L")); dot.setAttribute("cx", r.x); dot.setAttribute("cy", r.y - 22);
+    $$(".pin.rcur", MAP).forEach(p => p.classList.remove("rcur")); const pin = $('.pin[data-i="' + CSS.escape(String(r.id)) + '"]', MAP); if (pin) pin.classList.add("rcur");
+    let cap = "Lamp " + r.num + " · " + r.comm + " · " + r.time, warn = false;
+    if (r.km != null && r.min != null) { cap += " · " + r.km + " km in " + r.min + " min"; if (r.min > 0 && r.km / (r.min / 60) > 6) { warn = true; cap += " · fast for walking"; } if (r.min === 0 && r.km > 0.05) { warn = true; cap += " · same minute"; } }
+    if (r.far && r.far > 500) { warn = true; cap += " · " + Math.round(r.far) + " m from the other " + r.comm + " lamps"; }
+    const c = $("[data-rcap]"); c.textContent = cap; c.classList.toggle("warn", warn); $("[data-rprog]").value = Math.round(100 * (i + 1) / R.length);
+    i++; if (i >= R.length) { clearInterval(rTimer); rTimer = null; c.textContent += " · end of the day"; }
+  };
+  if (RM()) { i = R.length - 1; stepf(); return; } stepf(); rTimer = setInterval(stepf, 900);
+}
+function stopReplay(hide) {
+  if (rTimer) { clearInterval(rTimer); rTimer = null; }
+  if (hide && MAP) { const b = $("[data-replay]"); if (b) b.hidden = true; const p = $(".rpath", MAP), d = $(".rdot", MAP); if (p) p.remove(); if (d) d.remove(); $$(".pin.rcur", MAP).forEach(p => p.classList.remove("rcur")); }
+}
+
+/* ---------- lamp profile */
+const MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const TODAY = new Date(); TODAY.setHours(0, 0, 0, 0);
+const parseIso = s => { if (!s) return null; const a = String(s).slice(0, 10).split("-"); return a.length === 3 ? new Date(+a[0], +a[1] - 1, +a[2]) : null; };
+const fmtD = d => d.getDate() + " " + MN[d.getMonth()] + " " + d.getFullYear();
+const isoD = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const addM = (d, n) => { const x = new Date(d); x.setMonth(x.getMonth() + n); return x; };
+function ageTxt(d) { const days = Math.max(0, Math.round((TODAY - d) / 864e5)), mo = Math.floor(days / 30.44); return days + " day" + (days === 1 ? "" : "s") + ", about " + mo + " month" + (mo === 1 ? "" : "s"); }
+function nextDue(L, d) {
+  for (const r of RN) { if (r[0] === "inst") continue; const m = parseInt(r[1], 10) || 0, due = addM(d, m); if (L.m && L.m[r[0]]) continue;
+    return due < TODAY ? '<b class="late">' + esc(r[1]) + " visit overdue since " + fmtD(due) + "</b>" : esc(r[1]) + " visit due " + fmtD(due); }
+  return "All first-year visits done";
+}
+let LP = null;
+function renderProfile(id) {
+  const L = lampById(id), box = $("[data-lprof]"); if (!L || !box) return; LP = L.id;
+  try { sessionStorage.setItem("plp", L.id); } catch (e) {}
+  const m = L.m, d = parseIso(L.inst_day), now = m ? (RN.slice().reverse().map(r => m[r[0]]).find(Boolean) || "working") : null;
+  let h = '<section class="card lphead rise"><div class="lptop"><span class="lpicon">' + ic("lamp") + "</span><div><h2>Lamp " + esc(L.num) + '</h2><div class="small muted">Pole number ' + esc(L.num) + " · " + esc(L.comm) + " · " + esc(L.group) + (L.pname ? " · " + esc(L.pname) : "") + "</div></div>" + (now ? schip(now) : "") + "</div>" +
+    '<dl class="lpfacts"><div><dt>Farmer</dt><dd>' + (L.farmer ? esc(L.farmer) : '<span class="muted">Not known. Upload a farmer list under Projects.</span>') + "</dd></div><div><dt>Field assistant</dt><dd>" + esc(L.fa) + "</dd></div><div><dt>GPS</dt><dd>" + (L.lat != null ? esc(L.lat) + ", " + esc(L.lon) : "Not captured") + "</dd></div><div><dt>Captured in SW Maps</dt><dd>" + esc(L.date) + ", " + esc(L.time) + "</dd></div></dl>";
+  h += '<div class="lpinst">';
+  if (d && !L.inst_assumed) h += '<div class="lpd"><div><small>Date installed</small><b>' + fmtD(d) + '</b></div><div><small>Age</small><b>' + ageTxt(d) + "</b></div><div><small>Next round</small><b>" + nextDue(L, d) + '</b></div><button type="button" class="small ghost" data-lpchange>Change</button></div>';
+  h += '<form class="lpset" data-apiform="/api/install" data-go="lprof"' + (d && !L.inst_assumed ? " hidden" : "") + '><input type="hidden" name="project" value="' + esc(L.proj) + '"><input type="hidden" name="lamp" value="' + esc(L.num) + '">' +
+       '<p class="small"><b>' + (d && !L.inst_assumed ? "Change the date installed." : "Date installed is not set.") + "</b> It is not in the SW Maps file. Rounds count from the SW Maps capture date until you set it.</p>" +
+       '<div class="row"><input type="date" name="day" value="' + esc(L.inst_day ? String(L.inst_day).slice(0, 10) : isoD(parseIso(L.dt) || TODAY)) + '" aria-label="Date installed" required><button type="submit" class="button small primary">Save date</button><a class="button small" href="#lprof" data-jump="lpbulk">Upload dates for many lamps</a></div></form>';
+  h += "</div>";
+  h += '<div class="row lpacts"><button type="button" class="button small" data-lpnav="-1">' + ic("left") + ' Previous lamp</button><button type="button" class="button small" data-lpnav="1">Next lamp ' + ic("right") + '</button><button type="button" class="button small" data-mapto="' + esc(L.id) + '">' + ic("map") + ' Show on map</button><a class="button small" href="#lamp/' + esc(L.id) + '" data-go="lamp/' + esc(L.id) + '">Open the review page</a></div></section>';
+  const rows = [["Installation", L.date, "working", null, null]].concat(RN.filter(r => r[0] !== "inst").map(r => [r[1], d ? fmtD(addM(d, parseInt(r[1], 10) || 0)).replace(/^\d+ /, "") : "", m ? m[r[0]] : null, m ? m["h" + r[0].slice(1)] : null, (L.visits || {})[r[0]]]));
+  h += '<div class="lpgrid"><section class="card rise"><div class="cardhead"><h2>' + ic("refresh") + ' Condition, in order</h2></div><ol class="htl lphtl">' +
+    rows.map(r => "<li" + (r[2] ? "" : ' class="planned"') + "><b>" + esc(r[0]) + "</b><small>" + esc(r[1]) + "</small>" + (r[2] ? schip(r[2], r[3]) : '<span class="stchip s-none">Not visited</span>') + (r[4] ? '<a class="small" href="#survey/' + r[4] + '" data-go="survey/' + r[4] + '">Open the survey</a>' : "") + "</li>").join("") + "</ol></section>";
+  const pics = (L.photos || []).map(s => photo(L, s, "Installation: " + s)).join("") + Object.keys(L.visits || {}).map(k => { const nm = (RN.find(r => r[0] === k) || [k, k])[1]; return '<figure class="thumb"><img loading="lazy" src="/mphoto/' + L.visits[k] + '" alt="' + esc(nm) + ' photo"><figcaption>' + esc(nm) + "</figcaption></figure>"; }).join("");
+  h += '<section class="card rise"><div class="cardhead"><h2>' + ic("camera") + ' Photos by round</h2></div><div class="lppics">' + (pics || '<p class="small muted">No photo yet.</p>') + "</div></section>";
+  h += '<section class="card rise"><div class="cardhead"><h2>' + ic("list") + ' Use</h2></div>' + (m && m.uses && m.uses.length ? '<div class="chips">' + m.uses.map(u => '<span class="achip on">' + esc(u) + "</span>").join("") + "</div>" : '<p class="small muted">No survey answer about use yet.</p>') + "</section>";
+  h += '<section class="card rise"><div class="cardhead"><h2>' + ic("flag") + " Issues</h2></div>" + (L.issue ? '<p class="small"><b>' + esc(L.issue[1]) + ".</b> " + esc(L.issue[2] || "") + "</p>" : '<p class="small muted">No issue raised at installation.</p>') + '<a class="small" href="#missues" data-go="missues">Monitoring issues board</a></section>';
+  h += '<section class="card rise"><div class="cardhead"><h2>' + ic("archive") + ' Proof</h2></div><p class="small">' + (L.stage === "approved" ? "Approved. Its photos and history are sealed in the proof archive." : "Not approved yet, so not sealed.") + '</p><button type="button" class="button small" data-lppack="' + esc(L.comm) + '">' + ic("download") + " " + esc(L.comm) + " proof pack</button></section></div>";
+  box.innerHTML = h; const res = $("[data-lpres]"); if (res) res.hidden = true;
+}
+function lpSearch(q) {
+  q = q.trim().toLowerCase(); const ul = $("[data-lpres]"); if (!ul) return; if (!q) { ul.hidden = true; return; }
+  const r = LAMPS.filter(L => (L.num + " " + (L.farmer || "") + " " + L.comm + " " + L.group).toLowerCase().includes(q)).slice(0, 8);
+  ul.innerHTML = r.length ? r.map(L => '<li><button type="button" data-lpid="' + esc(L.id) + '"><b>Lamp ' + esc(L.num) + "</b><small>" + esc(L.farmer || "Farmer not known") + " · " + esc(L.comm) + "</small></button></li>").join("") : '<li class="small muted">No lamp, farmer or community matches.</li>';
+  ul.hidden = false;
+}
+const lpq = $("[data-lpq]"); if (lpq) lpq.addEventListener("input", e => lpSearch(e.target.value));
+
+/* ---------- community proof packs */
+let VPC = ($("[data-vpc].on") || $("[data-vpc]") || { dataset: {} }).dataset.vpc || "", VPP = ($("[data-vpc].on") || $("[data-vpc]") || { dataset: {} }).dataset.vproj || "solar";
+function vpRows() {
+  const ls = LAMPS.filter(L => L.comm === VPC && L.proj === VPP).map(L => ({ num: L.num, farmer: L.farmer || "", gps: L.lat != null ? L.lat + ", " + L.lon : "No GPS", st: L.m ? (RN.slice().reverse().map(r => L.m[r[0]]).find(Boolean) || "working") : "working", when: L.m ? ((RN.slice().reverse().find(r => L.m[r[0]]) || ["inst", "Installation"])[1]) : "Installation" }));
+  return ls;
+}
+function vpRender() {
+  const t = $("[data-vptable]"); if (!t) return; const ls = vpRows();
+  $("[data-vptitle]").textContent = VPC; const cm = $("[data-vpcomm]"); if (cm) cm.value = VPC; const pj = $("[data-vpproj]"); if (pj) pj.value = VPP;
+  $$("[data-vpc]").forEach(b => b.classList.toggle("on", b.dataset.vpc === VPC && b.dataset.vproj === VPP));
+  $("[data-vpsum]").textContent = ls.length + " approved lamp" + (ls.length === 1 ? "" : "s") + " in the pack";
+  t.innerHTML = "<tr><th>Pole</th><th>Farmer</th><th>GPS</th><th>Condition now</th><th>Latest photo</th></tr>" + (ls.length ? ls.map(L => "<tr><td><b>" + esc(L.num) + "</b></td><td>" + esc(L.farmer || "—") + '</td><td class="small">' + esc(L.gps) + "</td><td>" + schip(L.st) + '</td><td class="small">' + esc(L.when) + "</td></tr>").join("") : '<tr><td colspan="5" class="small muted">No lamp in this community yet.</td></tr>');
+}
+function vpPreview() {
+  const ls = vpRows(), who = val("[data-vpfor]");
+  openDrawer(VPC + " checklist for the " + who.toLowerCase(), '<p class="small">Tick each lamp when you see it on its pole. Compare the number and the farmer.</p><table class="tbl compact"><tr><th>Pole</th><th>Farmer</th><th>Condition on file</th><th>Seen</th></tr>' + ls.map(L => "<tr><td>" + esc(L.num) + "</td><td>" + esc(L.farmer || "—") + "</td><td>" + esc(SL[L.st] || L.st) + "</td><td>☐</td></tr>").join("") + "</table><p class=\"small\">Checked by: ____________ Date: ________</p>");
+}
+
+/* ---------- templates and fields */
+function tplEval(body) {
+  if (!body) return; const have = new Set($$("select[data-tf]", body).map(s => s.value).filter(Boolean));
+  $$("[data-needs]", body).forEach(li => { const need = li.dataset.needs.split("|"), miss = need.filter(n => !have.has(n)); li.classList.toggle("off", miss.length > 0); const t = $("[data-tneed]", li); if (t) t.textContent = miss.length ? "Off: no field is matched to " + miss.join(" and ") : "On · uses " + need.join(" and "); });
+}
+function tsave(btn) {
+  const body = btn.closest("[data-tpl]"), mp = {};
+  $$("select[data-tf]", body).forEach(s => { mp[s.dataset.tf] = s.value; });
+  const fd = new FormData(); fd.append("project", body.dataset.tproject); fd.append("template", body.dataset.tname); fd.append("mapping", JSON.stringify(mp));
+  post("/api/fieldmap", fd, btn, { go: "template" });
+}
+
+/* ---------- add project */
+function apCheck() {
+  const f = $("[data-addproj]"); if (!f) return {};
+  const ok = { name: !!$("[data-apname]", f).value.trim(), files: $("[data-apfiles]", f).files.length > 0, tpls: $("[data-aptpls]", f).files.length > 0 };
+  $$("[data-apc]", f).forEach(li => li.classList.toggle("ok", !!ok[li.dataset.apc])); return ok;
+}
+function apRender() {
+  const f = $("[data-addproj]"); if (!f) return;
+  const list = (inp, ul, em) => { const fs = Array.from($(inp, f).files); $(ul, f).innerHTML = fs.map(x => '<li><span class="tplic">' + ic("upload") + "</span><div><b>" + esc(x.name) + "</b><small>" + Math.max(1, Math.round(x.size / 1024)) + " KB</small></div></li>").join(""); $(em, f).hidden = fs.length > 0; };
+  list("[data-apfiles]", "[data-apflist]", "[data-apfempty]"); list("[data-aptpls]", "[data-aptlist]", "[data-aptempty]"); apCheck();
+}
+const apn = $("[data-apname]"); if (apn) apn.addEventListener("input", apCheck);
+
+/* ---------- emails */
+let MAILK = null;
+function mailShow(id) {
+  const r = $('[data-mailrow="' + id + '"]'); if (!r) return; MAILK = id;
+  $$("[data-mailrow]").forEach(x => x.classList.toggle("sel", x === r));
+  const d = r.dataset; $("[data-mto]").value = d.to || ""; $("[data-mcc]").value = d.cc || ""; $("[data-msubj]").textContent = d.subj || ""; $("[data-matt]").textContent = d.att || "Nothing"; $("[data-mfile]").textContent = d.file || "";
+  const dl = $("[data-mdl]"); if (dl) dl.href = d.file ? "/download/" + encodeURIComponent(d.file) : "#";
+  $("[data-mframe]").src = "/frag/email/" + encodeURIComponent(id);
+}
+function mailSave(btn, then) {
+  if (!MAILK) return; const f = $("[data-mailto]"), fd = new FormData(f);
+  return post("/api/email/" + MAILK + "/to", fd, btn, { quiet: true, silent: !!then }).then(j => { if (j.ok && then) then(); else if (j.ok) { dirty = true; } });
+}
+
+/* ---------- side menu, bell, palette */
+const SIDE = $("#side"), SCRIM = $(".sidescrim"), DQ = window.matchMedia ? matchMedia("(max-width:900px), (hover:none)") : { matches: false };
+function drawer(on) {
+  if (!SIDE) return; SIDE.classList.toggle("drawer", on); if (SCRIM) SCRIM.hidden = !on; document.body.style.overflow = on ? "hidden" : "";
+  $$("[data-side-open]").forEach(b => b.setAttribute("aria-expanded", on));
+  if (on) { const f = $("nav a.on", SIDE) || $("nav a", SIDE); if (f) f.focus({ preventScroll: true }); }
+}
+if (DQ.addEventListener) DQ.addEventListener("change", () => drawer(false));
+function tabbar() { $$(".tabbar [data-tb]").forEach(a => { const on = a.dataset.go === cur || (a.dataset.tb === "review" && /^(queue|final|just|lamp)$/.test(cur)) || (a.dataset.tb === "uploads" && /^(uploads|ucheck|sendback)$/.test(cur)); a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }); }
+function projPanel(open) { const p = $("[data-projpanel]"), b = $("[data-projsw]"); if (!p) return; p.hidden = !open; if (b) b.setAttribute("aria-expanded", open ? "true" : "false"); }
+function openPal() { const p = $("[data-palette]"); if (!p) return; p.hidden = false; const i = $("[data-pal-input]"); i.value = ""; i.focus(); pal(""); }
+function pal(q) {
+  q = q.toLowerCase().trim(); const items = [];
+  Object.keys(PG).forEach(k => { if (k === "lamp" || k === "survey") return; if (!q || PG[k][1].toLowerCase().includes(q)) items.push(["page", k, PG[k][1], PG[k][2] || "Page"]); });
+  if (q) LAMPS.forEach(L => { if (("lamp " + L.num + " " + L.comm + " " + L.group + " " + L.fa + " " + (L.farmer || "")).toLowerCase().includes(q)) items.push(["lamp", "lamp/" + L.id, "Lamp " + L.num, L.comm + " · " + L.group + " · " + L.fa]); });
+  const ul = $("[data-pal-list]");
+  ul.innerHTML = items.length ? items.slice(0, 9).map((x, i) => '<li role="option" class="' + (i ? "" : "on") + '" data-go="' + esc(x[1]) + '">' + (x[0] === "lamp" ? ic("flag") : ic("list")) + "<b>" + esc(x[2]) + '</b> <small class="muted">' + esc(x[3]) + "</small></li>").join("") : '<li class="palempty">' + ic("search") + "<span>No lamp or page matches “" + esc(q) + "”. Try a lamp number.</span></li>";
+}
+const pin = $("[data-pal-input]"); if (pin) pin.addEventListener("input", e => pal(e.target.value));
+const palEl = $("[data-palette]"); if (palEl) palEl.addEventListener("click", e => { if (e.target === e.currentTarget || e.target.closest("[data-go]")) palEl.hidden = true; });
+
+/* ---------- tour of the new features */
+const firstFlag = () => { const L = LAMPS.find(x => x.st === "flag") || LAMPS[0]; return L ? "lamp/" + L.id : "queue"; };
+const TOUR = [
+  { f: "F1", page: firstFlag, sel: '#p-lamp [data-feat="F1"]', t: "Zoomable number cut-out", x: "The part of the Up close photo the number reader used. Click it to zoom." },
+  { f: "F2", page: firstFlag, sel: '#p-lamp [data-feat="F2"]', t: "Side-by-side photos", x: "Puts this lamp's photos next to the nearest lamp's, so a reused photo shows by eye.", act: () => { const b = $('#p-lamp [data-sbs]'); if (b) sbs(b); } },
+  { f: "F3", page: firstFlag, sel: '#p-lamp [data-feat="F3"]', t: "Photo timeline", x: "When each photo was taken, saved and changed, from the photo's own details." },
+  { f: "F4", page: () => "map", sel: '[data-feat="F4"]', t: "Pins for lamps not captured yet", x: "Faint pins show allocated lamps with no capture yet, at their community.", act: () => { const c = $("[data-ghost]"); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new Event("change")); } } },
+  { f: "F5", page: () => "map", sel: '[data-feat="F5"]', t: "Route replay", x: "Plays a field assistant's day pin by pin, with the distance and time of each step. Odd jumps are marked.", act: replay },
+  { f: "F6", page: () => "dash", sel: '[data-feat="F6"]', t: "Lamps captured per day", x: "Captures per day at a glance. Point at a bar for the detail." },
+  { f: "F7", page: () => "settings", sel: '[data-feat="F7"]', t: "A switch for every check, and a no-pole check", x: "Every check can be turned off here, and the no-pole check shows which lamps it flags." },
+  { f: "F8", page: () => "archive", sel: '[data-feat="F8"]', t: "Sealed proof archive", x: "Each approved lamp is sealed with its photos and history. Check integrity confirms nothing changed.", act: () => { const b = $("[data-seal]"); if (b) sealCheck(b); } }];
+let ti = -1; const coachEl = $("[data-coach]");
+function tour(i) {
+  if (!coachEl) return; ti = i; const s = TOUR[i]; closeZoom(); closeDrawer(); hidePop();
+  const pg = s.page(); if (location.hash.slice(1) !== pg) go(pg);
+  const wait = base(pg) === "lamp" ? loadLamp(pg.split("/")[1]) : Promise.resolve();
+  wait.then(() => setTimeout(() => {
+    $$(".spot").forEach(x => x.classList.remove("spot")); const el = $(s.sel); if (!el) { toast("This part shows once there is data for it.", "warn"); }
+    if (el) { const sec = el.closest(".rvsec"); if (sec) sec.classList.remove("folded"); el.classList.add("spot"); el.scrollIntoView({ behavior: RM() ? "auto" : "smooth", block: "center" }); }
+    $("[data-coachstep]").textContent = (i + 1) + " of " + TOUR.length + " · " + s.f; $("[data-coachtitle]").textContent = s.t; $("[data-coachtext]").textContent = s.x;
+    $("[data-coachprev]").disabled = i === 0; $("[data-coachnext]").textContent = i === TOUR.length - 1 ? "Finish" : "Next"; $("[data-coachtry]").hidden = !s.act;
+    coachEl.hidden = false; setTimeout(placeCoach, RM() ? 0 : 420);
+  }, RM() ? 0 : 150));
+}
+function placeCoach() { const el = $(".spot"); if (!coachEl || coachEl.hidden) return; const cw = coachEl.offsetWidth || 320, ch = coachEl.offsetHeight || 170, W = innerWidth, H = innerHeight; if (!el) { coachEl.style.left = Math.max(12, (W - cw) / 2) + "px"; coachEl.style.top = "90px"; return; } const r = el.getBoundingClientRect(); let x = Math.max(12, Math.min(W - cw - 12, r.left)), y = r.bottom + 12; if (y + ch > H - 12) y = Math.max(12, r.top - ch - 12); coachEl.style.left = x + "px"; coachEl.style.top = y + "px"; }
+function coachClick(e) { const t = e.target; if (t.closest("[data-coachnext]")) { if (ti >= TOUR.length - 1) { endTour(); toast("That's the tour."); } else tour(ti + 1); } else if (t.closest("[data-coachprev]")) { if (ti > 0) tour(ti - 1); } else if (t.closest("[data-coachtry]")) { const s = TOUR[ti]; if (s && s.act) s.act(); } else if (t.closest("[data-coachclose]")) endTour(); }
+function endTour() { if (coachEl) coachEl.hidden = true; $$(".spot").forEach(x => x.classList.remove("spot")); ti = -1; }
+window.addEventListener("resize", () => { if (coachEl && !coachEl.hidden) placeCoach(); });
+
+/* ---------- all screens at once */
+function allScreens(on) {
+  document.body.classList.toggle("allscr", on);
+  if (!on) return;
+  const nav = $("[data-screenjump]");
+  if (nav && !nav.children.length) $$(".pg").forEach(s => { if (s.id === "p-screens") return; const a = document.createElement("a"); a.href = "#"; a.dataset.jump = s.id.slice(2); a.textContent = s.dataset.title || s.id.slice(2); nav.appendChild(a); });
+  loadLamp(); loadSurvey(); $$(".pg").forEach(s => countUp(s));
+}
+
+/* ---------- one click handler for everything */
+document.addEventListener("click", e => {
+  const t = e.target;
+  if (!t.closest) return;
+  if (t.closest("[data-coach]")) { coachClick(e); return; }
+  if (t.closest("[data-side-open]")) { e.preventDefault(); drawer(true); return; }
+  if (t.closest("[data-side-close]")) { drawer(false); return; }
+  if (SIDE && SIDE.classList.contains("drawer") && t.closest("#side nav a, #side .brand")) drawer(false);
+  if (t.closest("[data-projsw]")) { projPanel($("[data-projpanel]").hidden); return; }
+  if (!t.closest("[data-projpanel]") || t.closest("a")) projPanel(false);
+  const ps = t.closest("[data-pfset]"); if (ps) { e.preventDefault(); setPF(ps.dataset.pfset); return; }
+  const pg = t.closest("[data-pfgo]"); if (pg) { e.preventDefault(); setPF(pg.dataset.pfkey || "all", true); go(pg.dataset.pfgo); return; }
+  const qp = t.closest("[data-qpreset]"); if (qp) { clearQ(); const v = $("[data-qverdict]"); if (v) v.value = qp.dataset.qpreset; }
+  const qg = t.closest("[data-qgroupset]"); if (qg) { clearQ(); const v = $("[data-qgroup]"); if (v) v.value = qg.dataset.qgroupset; }
+  const dl = t.closest("a[data-dl]"); if (dl) { if (dl.getAttribute("href") === "#") { e.preventDefault(); toast("Pick an item first.", "warn"); return; } busy(dl, 6000); return; }
+  /* actions that post */
+  const api = t.closest("[data-api]");
+  if (api && !api.disabled) { e.preventDefault(); if (api.dataset.confirm && !confirm(api.dataset.confirm)) return; post(api.dataset.api, fields(api), api); return; }
+  const fa = t.closest("[data-fact]"); if (fa) { e.preventDefault(); decide(fa); return; }
+  const sbt = t.closest("[data-stagebtn]"); if (sbt) { e.preventDefault(); stage(sbt); return; }
+  const bf = t.closest("[data-bulkflag]"); if (bf) {
+    const is = val("[data-qissue]"); if (!is) return; const ids = $$("[data-qtable] tr.clickable:not(.hide)").map(r => r.dataset.id);
+    if (!confirm((bf.dataset.bulkflag === "confirmed" ? "Confirm" : "Clear") + " “" + is + "” on all " + ids.length + " listed lamps?")) return;
+    const fd = new FormData(); fd.append("title", is); fd.append("state", bf.dataset.bulkflag); ids.forEach(i => fd.append("cap", i)); post("/api/flags/bulk", fd, bf); return;
+  }
+  const adv = t.closest("[data-advance]"); if (adv) { const fd = new FormData(); fd.append("stage", adv.dataset.next); post("/api/missue/" + adv.dataset.advance + "/move", fd, adv, { go: "missues" }); return; }
+  const rr = t.closest("[data-reread]"); if (rr) { reread(rr); return; }
+  const prr = t.closest("[data-prread]"); if (prr) { const box = $("[data-surveyfrag]"), ph = $(".survphoto", box); if (ph) ph.classList.add("reading"); post("/api/visit/" + prr.dataset.prread + "/reread", new FormData(), prr, { quiet: true }).then(j => { if (j.ok) { dirty = true; loadSurvey(prr.dataset.prread, true); } else if (ph) ph.classList.remove("reading"); }); return; }
+  const ac = t.closest(".achip[data-ans]"); if (ac) {
+    const box = ac.closest("[data-vid]") || $("[data-surveyfrag]");
+    if (ac.classList.contains("multi")) { ac.classList.toggle("on"); answer(box, "uses", $$('.achip.multi[data-ans="uses"].on', box).map(x => x.dataset.val).join("|"), null); }
+    else { $$('.achip[data-ans="' + ac.dataset.ans + '"]', box).forEach(b => b.classList.toggle("on", b === ac)); answer(box, ac.dataset.ans, ac.dataset.val, null); }
+    return;
+  }
+  if (t.closest("[data-seal]")) { sealCheck(t.closest("[data-seal]")); return; }
+  const sv = t.closest("[data-sealview]"); if (sv) { openSeal(sv); return; }
+  if (t.closest("[data-tsave]")) { tsave(t.closest("[data-tsave]")); return; }
+  const tt = t.closest("[data-ttab]"); if (tt) { $$("[data-ttab]").forEach(b => b.classList.toggle("on", b === tt)); $$("[data-tpl]").forEach(b => { b.hidden = b.dataset.tpl !== tt.dataset.ttab; }); return; }
+  /* navigation */
+  const g = t.closest("[data-go]"); if (g && !t.closest("input,select,textarea,label")) {
+    e.preventDefault(); if (!g.dataset.go) return; closeLayers();
+    if (g.closest("[data-palette]")) { const p = $("[data-palette]"); if (p) p.hidden = true; }
+    go(g.dataset.go); return;
+  }
+  const lo = t.closest("[data-lpopen]"); if (lo) { renderProfile(lo.dataset.lpopen); closeLayers(); go("lprof"); return; }
+  const lid = t.closest("[data-lpid]"); if (lid) { if (lpq) lpq.value = ""; renderProfile(lid.dataset.lpid); return; }
+  const lpn = t.closest("[data-lpnav]"); if (lpn) { const i = LAMPS.findIndex(x => x.id === LP); if (i >= 0) renderProfile(LAMPS[(i + +lpn.dataset.lpnav + LAMPS.length) % LAMPS.length].id); return; }
+  if (t.closest("[data-lpchange]")) { const f = $("[data-lprof] .lpset"); if (f) { f.hidden = false; flash(f); } return; }
+  const lk = t.closest("[data-lppack]"); if (lk) { const L = lampById(LP); VPC = lk.dataset.lppack; VPP = L ? L.proj : VPP; vpRender(); go("vpack"); return; }
+  const vc = t.closest("[data-vpc]"); if (vc) { VPC = vc.dataset.vpc; VPP = vc.dataset.vproj || "solar"; vpRender(); return; }
+  if (t.closest("[data-vpprint]")) { vpPreview(); return; }
+  const mt = t.closest("[data-mapto]"); if (mt) { e.preventDefault(); openOnMap(mt.dataset.mapto); return; }
+  const mr = t.closest("[data-mailrow]"); if (mr) { mailShow(mr.dataset.mailrow); if (innerWidth < 901) { const pv = $(".mailprev"); if (pv && pv.scrollIntoView) pv.scrollIntoView({ behavior: RM() ? "auto" : "smooth" }); } return; }
+  const md = t.closest("[data-mdraft]"); if (md) { if (!MAILK) { toast("Pick an email first.", "warn"); return; } mailSave(md, () => post("/api/email/" + MAILK + "/open", new FormData(), md, { go: "emails" })); return; }
+  const sj = t.closest("[data-jump]"); if (sj) { e.preventDefault(); const s = document.getElementById("p-" + sj.dataset.jump) || document.getElementById(sj.dataset.jump); if (s) { s.scrollIntoView({ behavior: RM() ? "auto" : "smooth", block: "start" }); flash(s); } return; }
+  /* lamp page */
+  const tile = t.closest("[data-tile]"); if (tile) { e.preventDefault(); jumpSec(tile.dataset.tile); return; }
+  const fsg = t.closest(".fsgo"); if (fsg) { e.preventDefault(); jumpSec(fsg.getAttribute("href").replace("#sec-", "")); return; }
+  if (t.closest("[data-foldbtn]")) { const s = t.closest(".rvsec"); if (s) s.classList.toggle("folded"); }
+  const fs = t.closest("[data-fstoggle]"); if (fs) { const s = fs.closest(".fsum"); s.classList.toggle("open"); fs.setAttribute("aria-expanded", s.classList.contains("open")); }
+  if (t.closest("[data-nextopen]")) nextOpen();
+  if (t.closest("[data-sbs]")) sbs(t.closest("[data-sbs]"));
+  if (t.closest(".zoomer") && !t.closest(".zoomer .zbar")) { closeZoom(); return; }
+  const z = t.closest("[data-zoomable]"); if (z) { zoom(z); return; }
+  /* shell */
+  if (t.closest("[data-showaside]")) { e.preventDefault(); const a = $("[data-aside]"); if (a) { a.open = true; a.scrollIntoView({ behavior: RM() ? "auto" : "smooth", block: "center" }); flash(a); } return; }
+  if (t.closest("[data-bell]")) { const p = $("[data-bell-panel]"); p.hidden = !p.hidden; $("[data-bell]").setAttribute("aria-expanded", !p.hidden); } else if (!t.closest("[data-bell-panel]")) { const p = $("[data-bell-panel]"); if (p) p.hidden = true; }
+  if (t.closest("[data-markread]")) { const l = $(".nplist"); if (l) l.hidden = true; const em = $("[data-npempty]"); if (em) em.hidden = false; t.closest("[data-markread]").hidden = true; const pill = $(".bell .pill"); if (pill) pill.remove(); }
+  if (t.closest("[data-find]")) openPal();
+  if (t.closest("[data-side-pin]")) { document.body.classList.toggle("side-pinned"); if (SIDE) SIDE.classList.toggle("pinned"); }
+  if (t.closest("[data-drawclose]") || t.closest("[data-scrim]")) closeDrawer();
+  if (t.closest("[data-totop]")) window.scrollTo({ top: 0, behavior: RM() ? "auto" : "smooth" });
+  if (t.closest("[data-qclear]")) clearQ();
+  if (t.closest("[data-qapply]")) applyQ(cur === "final", true);
+  if (t.closest("[data-tour]")) { e.preventDefault(); tour(0); }
+  const tr = t.closest("[data-try]"); if (tr) tour(+tr.dataset.try);
+  /* monitoring */
+  const rt = t.closest("[data-rtab]"); if (rt) { ROUND = rt.dataset.rtab; applyRounds(); return; }
+  const rs = t.closest("[data-rsf]"); if (rs) { SF = rs.dataset.rsf; applyRounds(); return; }
+  if (t.closest("[data-rclear]")) { SF = ""; applyRounds(); return; }
+  if (t.closest("[data-pclear]")) { $$("[data-pf]").forEach(s => { s.value = ""; }); pFilter(); return; }
+  const pr = t.closest("[data-ptable] tr[data-comm]"); if (pr) { const c = pr.dataset.comm; go("map"); setTimeout(() => zoomComm(c), RM() ? 50 : 500); return; }
+  const rp = t.closest("[data-rpreview]"); if (rp) { reportPreview(rp); return; }
+  /* map */
+  const mf = t.closest("[data-mf]"); if (mf) setChip("mf", mf);
+  const mg = t.closest("[data-mg]"); if (mg) setChip("mg", mg);
+  if (t.closest("[data-mclear]")) { setChip("mf", $('[data-mf=""]')); setChip("mg", $('[data-mg=""]')); }
+  const mro = t.closest("[data-mround]"); if (mro) { setMapRound(mro.dataset.mround); return; }
+  if (t.closest("[data-fit]")) fitMap(true);
+  if (t.closest("[data-zin]")) zoomBy(0.7);
+  if (t.closest("[data-zout]")) zoomBy(1 / 0.7);
+  if (t.closest("[data-route]")) replay();
+  if (t.closest("[data-rstop]")) stopReplay(true);
+  const cm = t.closest(".commlist li[data-comm]"); if (cm) zoomComm(cm.dataset.comm);
+  const cl = t.closest(".lampmap.full .cluster"); if (cl) { zoomComm(cl.dataset.comm); return; }
+  const pn = t.closest(".lampmap.full .pin"); if (pn && !dragMoved) { showPop(pn); return; }
+  const lp = t.closest(".lampmap.lamp .pin, .lampmap.mini .pin"); if (lp && lp.dataset.i) { openOnMap(lp.dataset.i); return; }
+  if (t.closest("[data-closepop]")) { hidePop(); return; }
+  const pz = t.closest("[data-popzoom]"); if (pz) { const L = lampById(pz.dataset.popzoom); if (L) zoomComm(L.comm); return; }
+  if (!t.closest(".pinpop")) hidePop();
+});
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); return; }
+  if (e.key === "Escape") { closeLayers(); drawer(false); return; }
+  const p = $("[data-palette]");
+  if (p && !p.hidden) {
+    const items = $$("[data-pal-list] li[data-go]"); let i = items.findIndex(x => x.classList.contains("on"));
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!items.length) return; if (items[i]) items[i].classList.remove("on"); i = (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; items[i].classList.add("on"); items[i].scrollIntoView({ block: "nearest" }); }
+    if (e.key === "Enter" && items[i]) { e.preventDefault(); p.hidden = true; go(items[i].dataset.go); }
+    return;
+  }
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches(".lampmap .pin,.lampmap .cluster,.commlist li,.sbar,tr.clickable")) { e.preventDefault(); e.target.click(); return; }
+  if (cur === "lamp" && !e.altKey && !/input|select|textarea/i.test(e.target.tagName)) {
+    if (!e.ctrlKey && !e.metaKey && e.key === "j") lampNav(1);
+    if (!e.ctrlKey && !e.metaKey && e.key === "k") lampNav(-1);
+  }
+  if (cur === "lamp" && (e.ctrlKey || e.metaKey) && e.key === "Enter") { const b = $("#p-lamp [data-stagebtn][data-gonext]"); if (b) { e.preventDefault(); stage(b); } }
+});
+window.addEventListener("scroll", () => {
+  document.body.classList.toggle("scrolled", scrollY > 8); const tt = $("[data-totop]"); if (tt) tt.classList.toggle("show", scrollY > 500);
+  if (cur === "lamp") spy(); if (coachEl && !coachEl.hidden) placeCoach();
+}, { passive: true });
+
+/* ---------- start */
+riskTint(document); swCount(); pFilter(); $$("[data-tpl]").forEach(tplEval); apRender(); vpRender();
+try { const v = localStorage.getItem("ppf"); if (v && $('[data-pfset="' + v + '"]')) setPF(v, true); else setPF("all", true); } catch (e) { setPF("all", true); }
+const plp = (() => { try { return sessionStorage.getItem("plp"); } catch (e) { return null; } })();
+if (LAMPS.length) renderProfile(lampById(plp) ? plp : LAMPS[0].id);
+const firstMail = $("[data-mailrow]"); if (firstMail) mailShow(firstMail.dataset.mailrow);
+go(location.hash.slice(1) || "dash", false);
+try {
+  const t = JSON.parse(sessionStorage.getItem("ptoast") || "null"); sessionStorage.removeItem("ptoast"); if (t && t[0]) toast(t[0], t[1]);
+  const sc = JSON.parse(sessionStorage.getItem("pscroll") || "null"); sessionStorage.removeItem("pscroll");
+  if (sc && sc[0] === location.hash.slice(1) && !/^lamp\//.test(sc[0])) setTimeout(() => window.scrollTo(0, sc[1]), 60);
+} catch (e) {}
+window.PremiumApp = { go: go, toast: toast, busy: busy, idle: idle };
+})();

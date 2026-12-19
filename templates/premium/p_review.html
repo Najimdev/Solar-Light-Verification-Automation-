@@ -1,0 +1,70 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}{% from "premium/_pj.html" import pswitch, ptag %}
+{% macro lamprow(L) -%}
+<tr class="clickable" data-go="lamp/{{ L.id }}" data-id="{{ L.id }}" data-proj="{{ L.proj }}" data-st="{{ L.st }}" data-group="{{ L.group }}" data-fa="{{ L.fa }}" data-stage="{{ L.stage }}" data-risk="{{ L.risk }}" data-dt="{{ L.dt }}" data-num="{{ L.num }}" data-issue="{{ L.issue[1] if L.issue else '' }}">
+<td><span class="risk" data-risk="{{ L.risk }}">{{ L.risk }}</span></td>
+<td><a href="#lamp/{{ L.id }}" data-go="lamp/{{ L.id }}"><b>{{ L.pitem|capitalize }} {{ L.num }}</b></a><div class="small muted">{{ ptag(L.proj, L.pname) }} {{ L.date }} · {{ L.time }}</div></td>
+<td>{{ L.group }}<div class="small muted">{{ L.comm }}</div></td>
+<td>{{ L.fa }}<div class="small muted">{% if L.acc is not none %}GPS ±{{ L.acc }} m{% else %}No GPS accuracy{% endif %}</div></td>
+<td>{% if L.rev %}{{ L.rev }}{% else %}<span class="muted">Nobody yet</span>{% endif %}</td>
+<td>{% if L.st == 'flag' %}<span class="badge Critical">Flagged</span>{% elif L.st == 'check' %}<span class="badge Unchecked">To check</span>{% else %}<span class="badge Clean">Verified</span> {% if L.risk < 10 %}<span class="badge likely">Likely verified</span>{% endif %}{% endif %}</td>
+<td><span class="badge st-{{ L.stage }}">{{ stage_label[L.stage] }}</span></td>
+<td class="small">{% if L.issue %}<span class="sev-{{ L.issue[0] }}">{{ L.issue[1] }}</span>{% else %}<span class="muted">None</span>{% endif %}</td>
+</tr>
+{%- endmacro %}
+<section class="pg" id="p-queue" data-title="Review queue">
+<div class="pagehead"><div><h1><span data-qtitle>Review queue</span> <span class="muted" data-qcount>{{ qrows|length }}</span></h1>
+<p class="muted">Lamps waiting for your approval are listed first, then the highest-risk unreviewed lamps. Risk is weighed by past decisions.</p></div></div>
+{{ pswitch(projects) }}
+<form class="filters card oneline" onsubmit="return false">
+<input type="search" placeholder="Search" title="Search lamp number, community or field assistant" data-qsearch>
+<select data-qstage><option value="">Any stage</option>{% for k, v in stage_label.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+<select data-qverdict><option value="">All verification results</option><option value="flag">Flagged</option><option value="check">To check</option><option value="ok">Verified</option></select>
+<select data-qfa><option value="">All field assistants</option>{% for fa in qrows|map(attribute='fa')|unique|sort %}<option>{{ fa }}</option>{% endfor %}</select>
+<select data-qissue><option value="">Any issue type</option>{% for msg in qrows|selectattr('issue')|map(attribute='issue')|map(attribute=1)|unique|sort %}<option value="{{ msg }}">{{ msg }}</option>{% endfor %}</select>
+<select data-qgroup><option value="">All groups</option>{% for g in qrows|map(attribute='group')|unique|sort %}<option>{{ g }}</option>{% endfor %}</select>
+<select data-qsort><option value="prio">Priority</option><option value="num">Lamp number</option><option value="new">Newest capture</option><option value="low">Surest good first</option><option value="high">Surest problems first</option></select>
+<button class="primary" type="button" data-qapply>Apply</button>
+</form>
+<div class="card row wrap samebulk" data-samebulk hidden><span>Same answer for all <b data-sbn>0</b> listed lamps on <b data-sbissue></b></span>
+<button type="button" class="small chip confirm" data-bulkflag="confirmed">Confirm for all</button>
+<button type="button" class="small chip dismiss" data-bulkflag="cleared">Clear for all</button></div>
+{% set vsub = qrows|selectattr('stage','equalto','submitted')|selectattr('st','equalto','ok')|list %}
+<div class="card row wrap fastlane"{% if not vsub %} hidden{% endif %}><span>Give final approval to every <b>submitted</b> lamp the app marked Verified (<b>{{ vsub|length }}</b>). One in seven is kept back for you to open by hand.</span>
+<button type="button" class="small" data-api="/api/bulk/approve" data-confirm="Approve {{ vsub|length }} verified lamps and seal them?">{{ icon('check', 14) }} Approve verified in bulk</button></div>
+<div class="card flush"><table class="tbl rows" data-qtable>
+<tr><th>Risk</th><th>Lamp</th><th>Group · community</th><th>Field assistant</th><th>Reviewer</th><th>Auto check</th><th>Stage</th><th>Top issue</th></tr>
+{% for L in qrows %}{{ lamprow(L) }}{% endfor %}
+</table>
+<div class="emptystate" data-qempty hidden>{{ si('eye',26) }}<b>No lamps match these filters</b><span class="small muted">Try another farmer group or issue, or clear the search.</span><button type="button" class="small" data-qclear>Clear filters</button></div>
+<div class="skel" data-qskel aria-hidden="true">{% for i in range(6) %}<i></i>{% endfor %}</div></div>
+</section>
+
+<section class="pg" id="p-just" data-title="Justifications">
+<div class="pagehead"><div><h1>{{ icon('refresh') }} Justifications</h1>
+<p class="muted">Send a <b>justification request</b> when a lamp needs explaining, a new photo or a recapture. When the field coordinator responds, <b>approve</b> it or <b>return</b> it. Each line still says what was found and what the coordinator must do.</p></div>
+<div class="headactions"><form class="inlineup" data-upform action="/api/answers"><label class="button small ghost">{{ icon('upload',14) }} Read answers back<input type="file" name="file" accept=".xlsx" hidden data-autosubmit></label></form></div></div>
+<div class="sbsteps"><div><b>{{ J.toemail|length }}</b><span>To email</span></div><div><b>{{ J.waiting|length }}</b><span>Waiting for the team</span></div><div class="hl"><b>{{ J.responded|length }}</b><span>Responded, decide</span></div><div><b>{{ J.approved|length }}</b><span>Approved</span></div><div><b>{{ J.recapture|length }}</b><span>Recapture</span></div></div>
+<section class="card flush"><div class="cardhead pad"><h2>{{ icon('clock') }} Delays by email sent</h2><span class="small muted">One line per email, so a reminder goes to the right coordinator about the right lamps. Red is more than 3 days.</span></div>
+<div class="tblwrap"><table class="tbl compact futbl"><tr><th>Email</th><th>Farmer group</th><th>Type</th><th class="num">Lamps</th><th class="num">Responded</th><th>Still waiting</th><th>Reminders</th><th></th></tr>
+{% for j in jemails %}<tr class="{{ 'laterow' if j.days > 3 }}"><td><b>{{ j.e.subject }}</b><div class="small muted">Made {{ j.e.at[:16]|replace('T',' ') }} by {{ j.e.by }}</div></td><td>{{ j.group }}</td><td><span class="badge sev-Medium">Justification</span></td><td class="num">{{ j.n }}</td><td class="num">{{ j.responded }}</td>
+<td>{% if j.waiting %}<span class="dpill{{ ' late' if j.days > 3 }}"><b>{{ j.waiting }}</b> · {{ j.days }} day{{ 's' if j.days != 1 }}</span>{% else %}<span class="muted">—</span>{% endif %}</td><td class="small">{% if j.reminders %}{{ j.reminders }}, last {{ j.last }}{% else %}<span class="muted">none yet</span>{% endif %}</td>
+<td class="right-actions">{% if j.waiting %}<button type="button" class="button ghost small" data-api="/api/just/remind" data-f-email="{{ j.e.id }}">{{ icon('mail',14) }} Remind</button>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="muted small">No justification email made yet.</td></tr>{% endfor %}
+</table></div></section>
+<form class="card" data-apiform="/api/just/email"><div class="sechead"><h2>1. To email <span class="pill light">{{ J.toemail|length }}</span></h2><span class="muted small">{% for g, n in J.toemail|groupby('L.group') %}{{ g }} {{ n|length }}{{ ' · ' if not loop.last }}{% endfor %}</span></div>
+{% if J.toemail %}<table class="tbl compact selectable"><tr><th><input type="checkbox" checked aria-label="All" data-checkall></th><th>Farmer group</th><th>Lamp</th><th>Type</th><th>Field assistant</th><th>What to justify</th><th>Raised by</th></tr>
+{% for j in J.toemail %}{% set L = j.L %}<tr><td><input type="checkbox" name="cap" value="{{ L.id }}" checked aria-label="Lamp {{ L.num }}"></td><td>{{ L.group }}</td><td><a href="#lamp/{{ L.id }}" data-go="lamp/{{ L.id }}"><b>Lamp {{ L.num }}</b></a><div class="small muted">{{ L.comm }}</div></td><td class="small">{{ j.kind or 'Justification required' }}</td><td>{{ L.fa }}</td><td class="small">{{ j.what or (L.issue[2] if L.issue) }}{% if L.action %}<div class="muted">Coordinator must: {{ L.action }}</div>{% endif %}</td><td class="small">{{ j.by or 'The checks' }}</td></tr>{% endfor %}</table>
+<div class="row"><button type="submit" class="primary">{{ icon('mail',16) }} Make the email drafts</button><span class="small muted">One email per farmer group in the premium mail design, with a sheet of the lamps attached. You add the address and send it from Outlook.</span></div>
+{% else %}<p class="small muted">Nothing to email. Flagged lamps you send back show here.</p>{% endif %}</form>
+<section class="card"><div class="sechead"><h2>2. Waiting for the team's justification <span class="pill light">{{ J.waiting|length }}</span></h2></div>
+{% if J.waiting %}<table class="tbl compact"><tr><th>Lamp</th><th>Asked</th><th>What to justify</th><th>Answer</th></tr>
+{% for j in J.waiting %}{% set L = j.L %}<tr><td><b>Lamp {{ L.num }}</b><div class="small muted">{{ L.comm }} · {{ L.group }}</div></td><td><span class="dpill{{ ' late' if j.days > 3 }}"><b>1</b> · {{ j.days }} day{{ 's' if j.days != 1 }}</span></td><td class="small">{{ j.what }}</td>
+<td><form class="row" data-apiform="/api/just/answer"><input type="hidden" name="cap" value="{{ L.id }}"><input name="answer" placeholder="Type the answer they gave" required aria-label="Answer for lamp {{ L.num }}"><button type="submit" class="small ghost">{{ icon('upload',14) }} Add the answer</button></form></td></tr>{% endfor %}</table>
+{% else %}<p class="small muted">Nothing waiting.</p>{% endif %}</section>
+<section class="card"><div class="sechead"><h2>3. Team responded: approve or return</h2></div>
+{% for j in J.responded + J.recaptured %}{% set L = j.L %}<div class="justans"><div><b>Lamp {{ L.num }}</b> <span class="muted small">{{ L.comm }} · {{ L.group }}</span><p class="small">{{ j.what }}</p>
+<div class="note"><b>Answer:</b> {{ j.answer or 'Recaptured in SW Maps.' }}</div></div>
+<div class="row2"><button type="button" class="primary small" data-api="/api/just/decide" data-f-cap="{{ L.id }}" data-f-decision="approve">{{ icon('check',14) }} Approve</button><button type="button" class="ghost small" data-api="/api/just/decide" data-f-cap="{{ L.id }}" data-f-decision="return">{{ icon('left',14) }} Return</button><button type="button" class="ghost small" data-api="/api/just/decide" data-f-cap="{{ L.id }}" data-f-decision="recapture">Recapture</button></div></div>
+{% else %}<p class="small muted">No answer to decide yet.</p>{% endfor %}
+</section>
+</section>

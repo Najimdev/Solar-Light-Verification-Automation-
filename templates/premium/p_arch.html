@@ -1,0 +1,13 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}
+<section class="pg" id="p-arch" data-title="How the app works">
+<div class="pagehead"><div><h1>{{ icon('code') }} How the app works</h1><p class="muted">How data moves through the app and how the pages link, as approved in the mockup.</p></div>
+<div class="headactions"><a class="button" href="/static/premium/arch.png" download="premium-project-architecture.png" data-dl>{{ icon('download') }} Full-size picture</a></div></div>
+<section class="card flush archcard"><div class="archscroll"><img src="/static/premium/arch.png" alt="Premium Project architecture: projects, data flow and site map" style="max-width:100%;height:auto;display:block"></div></section>
+<section class="card"><h2>{{ icon('info') }} What runs where</h2><ul class="assume">
+<li>The app runs on this laptop only (127.0.0.1), started from start.bat. Its data folder is in your Windows profile, never in OneDrive.</li>
+<li>Uploads are kept as they came, with their SHA-256. Corrections typed in the app never change the SW Maps file.</li>
+<li>Every decision, email draft, seal and pack goes in the audit trail, whose entries are chained.</li>
+<li>Emails are .eml drafts in the premium mail design. They open in Outlook; nothing is sent by the app.</li>
+<li>Logins, two-step approval by a second person and team sharing between laptops are not in this version.</li>
+</ul></section>
+</section>
