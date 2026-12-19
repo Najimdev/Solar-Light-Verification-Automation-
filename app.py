@@ -27,7 +27,7 @@ from premium import db as dbm, mail, mapsvg, monitor as mon_mod, packs, view  # 
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
-VERSION = "1.1"
+VERSION = (Path(__file__).resolve().parent / "VERSION").read_text().strip() if (Path(__file__).resolve().parent / "VERSION").exists() else "1.2"
 
 
 def data_dir():
@@ -1044,10 +1044,64 @@ def health():
     return jsonify(ok=True, app=APP_NAME, version=VERSION)
 
 
+@app.route("/api/quit", methods=["POST"])
+def api_quit():
+    """Asked by a newer copy that is starting: this one stops, so the newer pages are the ones you see."""
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return ok("Closing.")
+
+
+def running_version(port):
+    """The version of a Premium Project copy already running on this laptop, or None."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
+            j = json.loads(r.read())
+    except Exception:          # noqa: BLE001
+        return None
+    return (j.get("version") or "?") if j.get("app") in (APP_NAME, "Solar Lamp Verification") else None
+
+
+def stop_listener(port):
+    """Stops an older Premium Project copy that has no /api/quit (only after /health said it is Premium Project)."""
+    if os.name != "nt":
+        return
+    import subprocess
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=10).stdout
+    except Exception:          # noqa: BLE001
+        return
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[1].endswith(f":{port}") and parts[3].upper() == "LISTENING" and parts[4].isdigit() and int(parts[4]) != os.getpid():
+            subprocess.run(["taskkill", "/PID", parts[4], "/F"], capture_output=True, timeout=10)
+
+
 def main():
     port = int(os.environ.get("SOLAR_PORT", "5057"))
     url = f"http://127.0.0.1:{port}/"
-    print(f"{APP_NAME}: {url}  (data in {DATA})")
+    old = running_version(port)
+    if old == VERSION:          # already running: just open it
+        print(f"{APP_NAME} is already running: {url}")
+        if not os.environ.get("SOLAR_NO_BROWSER"):
+            webbrowser.open(url)
+        return
+    if old:                     # an older copy is still running from before an update: stop it first
+        import urllib.request
+        print(f"Closing the older copy ({old}) that is still running...")
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/quit", data=b"", method="POST"), timeout=3)
+        except Exception:      # noqa: BLE001  (copies before 1.2 have no /api/quit)
+            stop_listener(port)
+        import time
+        for _ in range(20):
+            time.sleep(0.5)
+            if not running_version(port):
+                break
+        else:
+            print("The older copy is still running. Close its black window (or restart the laptop), then start again.")
+            return
+    print(f"{APP_NAME} {VERSION}: {url}  (data in {DATA})")
     if not os.environ.get("SOLAR_NO_BROWSER"):
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
     from waitress import serve

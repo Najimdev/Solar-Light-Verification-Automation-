@@ -1,94 +1,11 @@
 /* ===== Premium Project 1.1: layout =====
    One spacing scale (8 px), one control height, one card padding, one page width. */
-:root{--s1:8px;--s2:16px;--s3:24px;--s4:32px;--ctl:38px;--ctl-s:32px;--r:14px;--rail2:76px;--side2:276px;
+:root{--s1:8px;--s2:16px;--s3:24px;--s4:32px;--ctl:38px;--ctl-s:32px;--r:14px;
   --ease2:cubic-bezier(.22,.8,.2,1);--sidebg:#4E0F3B;--sidebg2:#3B0A2C}
 *,*::before,*::after{box-sizing:border-box}
 .ic2{width:18px;height:18px;flex:none}
 html{scrollbar-gutter:stable}
 body.app{background:#F6F2F5}
-
-/* ---------- side panel: folds to an icon rail ---------- */
-.side2{position:fixed;inset:0 auto 0 0;width:var(--side2);z-index:70;display:flex;flex-direction:column;
-  background:linear-gradient(180deg,var(--sidebg),var(--sidebg2));color:#F4E6EF;transition:width .32s var(--ease2),transform .32s var(--ease2);
-  box-shadow:1px 0 0 rgba(255,255,255,.04)}
-body.rail .side2{width:var(--rail2)}
-.side2 .s2top{display:flex;align-items:center;gap:12px;height:64px;padding:0 14px 0 18px;flex:none}
-.side2 .s2logo{width:40px;height:40px;border-radius:12px;flex:none;display:grid;place-items:center;background:#fff;overflow:hidden}
-.side2 .s2logo img{width:32px;height:32px;object-fit:contain}
-.side2 .s2name{display:flex;flex-direction:column;min-width:0;flex:1;overflow:hidden;line-height:1.2}
-.side2 .s2name small,.side2 .s2proj small{overflow:hidden;text-overflow:ellipsis}
-.side2 .s2proj>.lbl2{min-width:0;flex:1;overflow:hidden}
-.side2 .s2name b{font-size:15px;color:#fff;white-space:nowrap}
-.side2 .s2name small{font-size:11.5px;color:#D9BFD0;white-space:nowrap}
-.side2 .s2fold{margin-left:auto;width:32px;height:32px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:transparent;color:#F4E6EF;
-  display:grid;place-items:center;cursor:pointer;flex:none;transition:background .15s,transform .32s var(--ease2)}
-.side2 .s2fold:hover{background:rgba(255,255,255,.12)}
-body.rail .side2 .s2fold{transform:rotate(180deg)}
-.side2 .lbl2{transition:opacity .2s ease .08s,transform .32s var(--ease2);white-space:nowrap}
-body.rail .side2 .lbl2{opacity:0;transform:translateX(-6px);pointer-events:none;transition-delay:0s}
-body.rail .side2 .s2top{padding:0 18px}
-body.rail .side2 .s2fold{position:absolute;left:58px;top:18px;background:var(--sidebg);width:26px;height:26px;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.3)}
-.side2 .s2proj{margin:4px 14px 10px;display:flex;text-decoration:none;align-items:center;gap:10px;height:44px;padding:0 10px;border-radius:12px;
-  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.1);color:#fff;cursor:pointer;width:calc(100% - 28px);font:inherit;text-align:left}
-.side2 .s2proj .pjdot{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,#F28B2D,#E3555A);flex:none}
-.side2 .s2proj b{font-size:13.5px}.side2 .s2proj small{display:block;font-size:11px;color:#D9BFD0}
-.side2 .s2proj .chev{margin-left:auto}
-body.rail .side2 .s2proj{padding:0 9px;width:48px}
-.side2 nav{flex:1;padding:4px 10px 10px;overflow:hidden auto;scrollbar-width:none}
-.side2 nav::-webkit-scrollbar{display:none}
-.s2sec{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:#C9A5BC;padding:14px 12px 6px;height:34px}
-body.rail .s2sec{opacity:0}
-.s2grp{margin-bottom:2px}
-.s2row{display:flex;align-items:center;gap:12px;width:100%;height:42px;padding:0 10px;border-radius:11px;border:0;background:transparent;color:#F4E6EF;
-  font:inherit;font-size:14px;text-decoration:none;cursor:pointer;position:relative;transition:background .15s}
-.s2row:hover{background:rgba(255,255,255,.09)}
-.s2row .tile{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;background:rgba(255,255,255,.1);transition:background .2s,transform .2s}
-.s2row:hover .tile{transform:scale(1.06)}
-.s2row .ic2{width:18px;height:18px}
-.s2row.on,.s2grp.here>.s2row{background:rgba(255,255,255,.14);color:#fff}
-.s2grp.here>.s2row .tile,.s2row.on .tile{background:linear-gradient(135deg,#F28B2D,#E3555A);box-shadow:0 4px 12px rgba(242,139,45,.35)}
-.s2row .cnt{margin-left:auto;min-width:22px;height:20px;padding:0 7px;border-radius:10px;background:#F28B2D;color:#2B0A20;font-size:11.5px;font-weight:700;display:grid;place-items:center}
-.s2row .chev{margin-left:auto;transition:transform .28s var(--ease2);opacity:.75}
-.s2row .cnt+.chev{margin-left:8px}
-.s2grp.open>.s2row .chev{transform:rotate(90deg)}
-body.rail .s2row .cnt{position:absolute;right:6px;top:4px;margin:0;min-width:8px;width:8px;height:8px;padding:0;font-size:0}
-/* nested pages open and close with a height animation */
-.s2sub{display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s var(--ease2)}
-.s2grp.open>.s2sub{grid-template-rows:1fr}
-.s2sub>div{overflow:hidden;min-height:0}
-.s2sub a{display:flex;align-items:center;gap:10px;height:36px;margin:1px 0 1px 25px;padding:0 10px 0 18px;border-left:2px solid rgba(255,255,255,.14);
-  color:#E5CFDD;text-decoration:none;font-size:13.5px;border-radius:0 9px 9px 0;transition:background .15s,color .15s,border-color .15s}
-.s2sub a:hover{background:rgba(255,255,255,.07);color:#fff}
-.s2sub a.on{color:#fff;border-left-color:#F28B2D;background:rgba(255,255,255,.1);font-weight:600}
-.s2sub a .stepno{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:rgba(255,255,255,.12);flex:none}
-.s2sub a.on .stepno{background:#F28B2D;color:#2B0A20}
-.s2sub a .cnt{margin-left:auto;font-size:11px;font-weight:700;color:#F9B77A}
-body.rail .s2sub{display:none}
-/* in the rail, a group opens as a small floating list beside it */
-.s2fly{position:fixed;z-index:80;min-width:230px;background:#fff;color:#2B1B2E;border-radius:14px;box-shadow:0 18px 50px rgba(40,8,30,.28);padding:8px;
-  opacity:0;transform:translateX(-6px) scale(.98);transform-origin:left top;pointer-events:none;transition:opacity .16s,transform .2s var(--ease2)}
-.s2fly.show{opacity:1;transform:none;pointer-events:auto}
-.s2fly b{display:block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#8A6F80;padding:6px 10px}
-.s2fly a{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:9px;color:#2B1B2E;text-decoration:none;font-size:13.5px}
-.s2fly a:hover,.s2fly a.on{background:#F6EAF2;color:#851C66}
-.s2fly a .stepno{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:#F3E7EF;color:#851C66}
-.side2 .s2foot{flex:none;border-top:1px solid rgba(255,255,255,.1);padding:10px 14px;display:flex;align-items:center;gap:10px;height:64px}
-.side2 .s2foot .av{width:36px;height:36px;border-radius:50%;background:#F28B2D;color:#2B0A20;font-weight:700;display:grid;place-items:center;flex:none}
-.side2 .s2foot b{display:block;font-size:13px;color:#fff}.side2 .s2foot small{font-size:11px;color:#D9BFD0}
-/* the old side panel is replaced */
-#side,.sidescrim{display:none!important}
-.shell{margin-left:var(--side2)!important;transition:margin-left .32s var(--ease2);min-width:0}
-body.rail .shell{margin-left:var(--rail2)!important}
-.s2scrim{position:fixed;inset:0;background:rgba(30,6,22,.45);z-index:65;opacity:0;pointer-events:none;transition:opacity .25s}
-@media (max-width:900px){
-  .side2{width:var(--side2)!important;transform:translateX(-105%);box-shadow:none}
-  body.drawer2 .side2{transform:none;box-shadow:20px 0 50px rgba(30,6,22,.35)}
-  body.drawer2 .s2scrim{opacity:1;pointer-events:auto}
-  body.rail .side2 .lbl2{opacity:1;transform:none;pointer-events:auto}
-  body.rail .s2sub{display:grid}
-  .side2 .s2fold{display:none}
-  .shell{margin-left:0!important}
-}
 
 /* ---------- top bar: one row, nothing cut off ---------- */
 .topbar{display:flex!important;flex-wrap:nowrap;align-items:center;gap:var(--s2);height:64px;padding:0 var(--s3)!important;
@@ -145,16 +62,16 @@ select{padding:0 32px 0 12px}
    (if this is not what was meant, delete this block and the old behaviour comes back) */
 .tblwrap,.card.flush,.tblscroll,.gsmail .bd,.archscroll{overflow:visible!important}
 .flaggrid,.planissues,.whylist,.upl .caplist,.online ul,fieldset.checks,.ocrtext pre,.rightcol,.rvside .rvissues,.rvside .flagged{max-height:none!important;overflow:visible!important}
-.maptools,.tabs,.grouptabs ul,.filters.oneline,[data-vpcs],[data-ttabs],.cols-chart{flex-wrap:wrap!important;overflow:visible!important}
+.maptools,.tabs,.filters.oneline,[data-vpcs],[data-ttabs],.cols-chart{flex-wrap:wrap!important;overflow:visible!important}
 /* lamp page: the decision panel no longer scrolls inside itself; its main buttons sit in a bar at the bottom of the screen */
 .rvside{position:static!important;max-height:none!important;overflow:visible!important}
-.decbar{position:fixed;left:var(--side2);right:0;bottom:0;z-index:45;display:none;align-items:center;gap:var(--s2);padding:12px var(--s3);
+.decbar{position:fixed;left:var(--rail);right:0;bottom:0;z-index:45;display:none;align-items:center;gap:var(--s2);padding:12px var(--s3);
   background:rgba(255,255,255,.96);backdrop-filter:blur(8px);border-top:1px solid #EBE1E8;box-shadow:0 -6px 24px rgba(40,8,30,.08);transition:left .32s var(--ease2)}
-body.rail .decbar{left:var(--rail2)}
+body.side-pinned .decbar{left:var(--side-w)}
 body.onlamp .decbar{display:flex}
 .decbar .dbinfo{display:flex;flex-direction:column;min-width:0;margin-right:auto}
 .decbar .dbinfo b{font-size:14px}.decbar .dbinfo small{color:#7A6474}
-@media (max-width:900px){.decbar{left:0!important;bottom:60px;padding:10px var(--s2)}.decbar .dbinfo small{display:none}}
+@media (max-width:900px){.decbar{left:0!important;bottom:0;padding:10px var(--s2)}.decbar .dbinfo small{display:none}}
 /* tables fit the page; on a phone each row becomes a small card with its labels */
 .tbl{width:100%;border-collapse:collapse;table-layout:auto}
 .tbl th,.tbl td{padding:10px 12px;vertical-align:middle}
@@ -168,36 +85,15 @@ body.onlamp .decbar{display:flex}
   .tbl.stack td[data-label=""]{grid-template-columns:1fr}.tbl.stack td[data-label=""]::before{display:none}
 }
 
-/* ---------- section flow: where you are in the steps ---------- */
-.flowbar{max-width:1280px;margin:0 auto;padding:var(--s2) var(--s3) 0}
-.flowbar .fbtitle{display:flex;align-items:center;gap:10px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8A6F80;margin-bottom:10px}
-.flowbar ol{list-style:none;margin:0;padding:6px;display:flex;flex-wrap:wrap;gap:6px;background:#fff;border:1px solid #EBE1E8;border-radius:14px}
-.flowbar li{flex:1 1 140px;min-width:0}
-.flowbar a{display:flex;align-items:center;gap:10px;height:44px;padding:0 12px;border-radius:10px;text-decoration:none;color:#5C4656;font-size:13.5px;
-  transition:background .15s,color .15s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.flowbar a:hover{background:#F8F1F6}
-.flowbar a .stepno{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:12px;font-weight:700;background:#F3E7EF;color:#851C66}
-.flowbar a.on{background:linear-gradient(135deg,#851C66,#A8327F);color:#fff;font-weight:600;box-shadow:0 6px 16px rgba(133,28,102,.25)}
-.flowbar a.on .stepno{background:#fff;color:#851C66}
-.flowbar a.done .stepno{background:#DDF2E6;color:#1E8E5A}
-.flowbar a .cnt{margin-left:auto;font-size:11.5px;font-weight:700;color:#C76A12}.flowbar a.on .cnt{color:#FFD9B5}
-[data-tabs]{display:none!important}
-@media (max-width:700px){.flowbar{padding:var(--s2) var(--s2) 0}.flowbar ol{flex-wrap:nowrap;overflow:hidden}.flowbar li{flex:0 0 auto}.flowbar li:not(.cur){display:none}
-  .flowbar li.cur{flex:1}.flowbar .fbphone{display:flex}}
-.fbphone{display:none;gap:6px;margin-top:8px}.fbphone a{flex:1;height:36px;justify-content:center;background:#fff;border:1px solid #EBE1E8}
-
-/* ---------- bottom tab bar on phones ---------- */
-.tabbar{display:none}
-.tabbar2{display:none}
-@media (max-width:900px){
-  .tabbar2{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;height:60px;z-index:50;background:#fff;border-top:1px solid #EBE1E8;padding-bottom:env(safe-area-inset-bottom)}
-  .tabbar2 a,.tabbar2 button{min-width:0;padding:0;width:100%;height:100%;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;color:#7A6474;text-decoration:none;border:0;background:none;min-height:0;font-family:inherit}
-  .tabbar2 .on{color:#851C66;font-weight:600}
-  .tabbar2 .ic2{width:22px;height:22px}.tabbar2 .on .ic2{transform:translateY(-1px)}
-}
-
 /* gentle page entrance */
 @media (prefers-reduced-motion:no-preference){
   .pg.on{animation:pgin .38s var(--ease2) both}
   @keyframes pgin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 }
+
+/* group tabs at the top of each page, as in the card app; they wrap on a narrow screen instead of scrolling */
+.grouptabs{max-width:calc(1280px - 2 * var(--s3));margin:var(--s3) var(--s3) 0}
+@media (min-width:1329px){.grouptabs{margin:var(--s3) auto 0}}
+.grouptabs+.pg,.grouptabs~.pg{padding-top:var(--s2)}
+.grouptabs ul{flex-wrap:wrap;overflow:visible}
+@media (max-width:700px){.grouptabs{margin:var(--s2) var(--s2) 0}.grouptabs .gtitle{display:none}}

@@ -13,13 +13,14 @@ button you pressed.
 - [ ] After `start.bat` has run once (or after double-clicking `Premium Project.vbs`), a **Premium Project** icon is on the desktop and in the Start menu; it opens the app with no black window, or just opens the browser when the app is already running
 - [ ] `start_demo.bat` opens a separate sample copy at `http://127.0.0.1:5058/` and writes the sample files into `demo_files`
 - [ ] The app is called **Premium Project**, and **Solar Light** opens first
-- [ ] Menu on the left follows the work: Home, Installation (steps 1 to 7), Lamps, Monitoring (steps 1 to 4), Proof and reports, then Projects, Settings and Help
-- [ ] The menu folds to a slim bar of icons with the button at its top (each laptop remembers); pointing at an icon shows that section's pages
-- [ ] Only the section you are in stays open, so the menu never needs scrolling
-- [ ] Each page shows a step bar for its section, with the step you are on
+- [ ] The side menu works like the Prepaid Card app's: a slim bar of icons that opens while the mouse is over it, and the pin at its top keeps it open (each laptop remembers)
+- [ ] Menu groups follow the work: Home, Installation, Lamps, Monitoring, Proof and reports, then Projects, Settings and Help; the group you are in is highlighted
+- [ ] Each group's pages show as tabs at the top of the page (Installation has 7: Allocation, Upload exports, Upload check, Send back, Review, Justifications, Final approval)
+- [ ] On a phone the menu slides in from the button at the top, and tables show each row as a small card
+- [ ] Starting the app (icon or start.bat) while an older copy is still running closes the older copy, so you always see the newest version
+- [ ] No page shows code by mistake, like "built-in method" or "None"
 - [ ] Cards, buttons, filters and tables line up on one grid; nothing on a page scrolls inside a box (only the page itself scrolls)
 - [ ] On a lamp page, Submit and open next sits in a bar at the bottom of the screen
-- [ ] On a phone the menu slides in from the button at the top, tables show each row as a small card, and the tab bar at the bottom has Home, Install, Monitor, Lamps and Menu
 - [ ] Ctrl+K (or the search box) finds a page or a lamp by number, community or field assistant
 - [ ] "What's new" tour walks through the 8 new features (zoomable number cut-out, side-by-side photos, photo timeline, pins for lamps not captured, route replay, lamps per day, a switch for every check with the no-pole check, sealed proof archive)
 - [ ] There is no "All screens" tab any more

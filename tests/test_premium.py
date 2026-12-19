@@ -210,3 +210,20 @@ def test_every_get_route_answers(client):
                 r = c.get(f"/photo/{L['id']}/{slot}")
                 assert r.status_code == 200 and r.mimetype.startswith("image/")
     assert c.get("/frag/lamp/does-not-exist").status_code == 404
+
+
+def test_no_python_leaks_on_any_page(client):
+    """No page shows a Python value by mistake (a method, an object, None or a template tag)."""
+    import re
+    c = client
+    pages = {"/": c.get("/").get_data(as_text=True)}
+    items, _ = c.mod.W.items("solar")
+    for L in items:
+        pages[f"/frag/lamp/{L['id']}"] = c.get(f"/frag/lamp/{L['id']}").get_data(as_text=True)
+    for v in c.mod.D.visits("solar"):
+        pages[f"/frag/survey/{v['id']}"] = c.get(f"/frag/survey/{v['id']}").get_data(as_text=True)
+    bad = re.compile(r"built-in method|bound method|object at 0x|Undefined|>\s*None\s*<|\{\{|\{%")
+    for url, html in pages.items():
+        text = re.sub(r"<script.*?</script>", "", html, flags=re.S)
+        m = bad.search(text)
+        assert not m, (url, text[max(0, m.start() - 120):m.end() + 40])

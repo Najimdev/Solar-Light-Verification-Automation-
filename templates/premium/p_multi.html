@@ -4,15 +4,15 @@
 <p class="muted">Premium Project keeps each farmer project apart: its own database files, SW Maps templates, checks, monitoring rounds and reports. Every review list shows them together, with a switch to see one.</p></div>
 <div class="headactions"><a class="button primary" href="#addproj" data-go="addproj">{{ si('plus') }} Add project</a></div></div>
 <div class="kpis rise">
-  <div class="kpi accent"><span>{{ si('layers',15) }} Projects</span><b>{{ projects|length }}</b><small>{{ plist|selectattr('items')|list|length }} with items</small></div>
+  <div class="kpi accent"><span>{{ si('layers',15) }} Projects</span><b>{{ projects|length }}</b><small>{{ plist|selectattr('items')|list|length }} with captures so far</small></div>
   <div class="kpi"><span>{{ si('lamp',15) }} Lamps installed</span><b>{{ mon.counts.installed }}</b><small>in Solar Light</small></div>
   <div class="kpi warn"><span>{{ icon('calendar',15) }} Visits due</span><b>{{ mon.fus|sum(attribute='due') }}</b><small>{{ mon.fround.short ~ ' round, ' if mon.fround }}Solar Light</small></div>
   <div class="kpi bad"><span>{{ icon('flag',15) }} Open issues</span><b>{{ mon.issues|rejectattr('stage','equalto','Closed')|list|length }}</b><small>tracked to repair or closure</small></div>
 </div>
 <div class="projgrid rise">
-  {% for x in plist %}{% set p = x.p %}<article class="card projcard {{ 'live' if x.items else 'draft' }}">
-    <div class="pjtop"><span class="pjicon">{{ si('lamp',22) if p.key == 'solar' else icon('doc',22) }}</span><div><h2>{{ p.name }}</h2><small>{{ p.area or 'No area set' }} · {{ p.item }}s{{ ' · sample data' if p.sample }}</small></div><span class="badge {{ 'Clean' if x.items else 'Check' }}">{{ 'Live' if x.items else 'Set up' }}</span></div>
-    <div class="pjnums"><div><b>{{ x.items }}</b><small>in review</small></div><div><b>{{ x.approved }}</b><small>final approved</small></div><div><b>{{ x.flagged }}</b><small>flagged</small></div></div>
+  {% for x in plist %}{% set p = x.p %}<article class="card projcard {{ 'live' if x['items'] else 'draft' }}">
+    <div class="pjtop"><span class="pjicon">{{ si('lamp',22) if p.key == 'solar' else icon('doc',22) }}</span><div><h2>{{ p.name }}</h2><small>{{ p.area or 'No area set' }} · {{ p.item }}s{{ ' · sample data' if p.sample }}</small></div><span class="badge {{ 'Clean' if x['items'] else 'Check' }}">{{ 'Live' if x['items'] else 'Set up' }}</span></div>
+    <div class="pjnums"><div><b>{{ x['items'] }}</b><small>in review</small></div><div><b>{{ x.approved }}</b><small>final approved</small></div><div><b>{{ x.flagged }}</b><small>flagged</small></div></div>
     {% if p.key == 'solar' and mon.cur.key != 'inst' %}<div class="pjphase"><span>{{ mon.cur.name }}</span><span class="phbar"><i style="width:{{ (100*mon.cc.seen/mon.counts.installed)|round|int if mon.counts.installed else 0 }}%"></i></span></div>{% endif %}
     <ul class="pjsetup small"><li>{{ icon('doc',14) }} {{ x.files }} database file{{ 's' if x.files != 1 }}</li><li>{{ icon('upload',14) }} {{ x.templates }} SW Maps template{{ 's' if x.templates != 1 }}</li><li>{{ icon('globe',14) }} {{ x.comms }} communities, {{ x.groups }} farmer groups</li>{% if x.held %}<li>{{ icon('flag',14) }} {{ x.held }} {{ p.item }}s at the upload check</li>{% endif %}</ul>
     <div class="row"><a class="button small primary" href="#{{ 'dash' if p.key == 'solar' else 'p-' ~ p.key }}" data-go="{{ 'dash' if p.key == 'solar' else 'p-' ~ p.key }}">Open project</a><a class="button small" href="#template" data-go="template">Templates</a></div>
@@ -20,7 +20,7 @@
   <a class="card projcard addcard" href="#addproj" data-go="addproj"><span class="pjplus">{{ si('plus',26) }}</span><b>Add a project</b><small>Name it, upload its database files and add its SW Maps templates.</small></a>
 </div>
 <section class="card rise"><div class="cardhead"><h2>{{ icon('info') }} How a new project is set up</h2></div>
-<ol class="tsteps howsteps">
+<ol class="howsteps">
 <li><b>Name it</b><span class="small muted">What the project gives out, where, and when its monitoring rounds fall.</span></li>
 <li><b>Upload its database files</b><span class="small muted">One or more: allocation workbook, farmer list, serial numbers.</span></li>
 <li><b>Add its SW Maps templates</b><span class="small muted">One for installation, one for each monitoring survey.</span></li>

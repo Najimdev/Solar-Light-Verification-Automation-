@@ -8,7 +8,7 @@
 <td>{% if L.rev %}{{ L.rev }}{% else %}<span class="muted">Nobody yet</span>{% endif %}</td>
 <td>{% if L.st == 'flag' %}<span class="badge Critical">Flagged</span>{% elif L.st == 'check' %}<span class="badge Unchecked">To check</span>{% else %}<span class="badge Clean">Verified</span> {% if L.risk < 10 %}<span class="badge likely">Likely verified</span>{% endif %}{% endif %}</td>
 <td><span class="badge st-{{ L.stage }}">{{ stage_label[L.stage] }}</span></td>
-<td class="small">{% if L.issue %}<span class="sev-{{ L.issue[0] }}">{{ L.issue[1] }}</span>{% else %}<span class="muted">None</span>{% endif %}</td>
+<td class="small">{% if L.issue %}<span class="sev-{{ L.issue[0] }}">{{ L.issue[1] }}</span>{% else %}<span class="muted">No issue</span>{% endif %}</td>
 </tr>
 {%- endmacro %}
 <section class="pg" id="p-queue" data-title="Review queue">

@@ -9,6 +9,23 @@
 </head>
 <body class="app" data-pf="all">
 <a class="skiplink" href="#content">Skip to the page</a>
+<aside class="side" id="side" aria-label="Main menu"><script>try { if (localStorage.getItem("pp-side-pin") === "1") { document.currentScript.parentNode.classList.add("pinned"); document.body.classList.add("side-pinned"); } } catch (e) {}</script><div class="side-inner">
+  <div class="brandrow"><a class="brand" href="#dash" data-go="dash" title="Solar Light home">
+    <span class="logo"><img src="/static/brand/logo.png" alt="ofi"></span>
+    <span class="brandtext lbl"><b>{{ app_name }}</b><small>Farmer projects, checked and monitored</small></span>
+  </a><button type="button" class="iconbtn sidepin" data-side-pin title="Keep the menu open" aria-label="Keep the menu open" aria-pressed="false">{{ icon('pin', 16) }}</button>
+  <button type="button" class="iconbtn sideclose" data-side-close title="Close the menu" aria-label="Close the menu">{{ icon('x', 16) }}</button></div>
+  <nav aria-label="Pages">
+    {% for g in navgroups %}{% if g.section %}<div class="navhead"><span class="lbl">{{ g.section }}</span></div>{% endif %}<a href="#{{ g.go }}" data-go="{{ g.go }}" data-grp="{{ g.key }}" title="{{ g.label }}">{{ si(g.icon) if g.si else icon(g.icon) }}<span class="lbl">{{ g.label }}</span>{% if g.n %}<span class="pill">{{ g.n }}</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+  <div class="me">
+    <span class="avatar" title="{{ user }}">{{ user[:2]|upper }}</span>
+    <span class="who lbl"><b>{{ user }}</b><small>On this laptop</small><a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }} · What's new</a><a class="verlink tourlink" href="#dash" data-tour>Tour</a></span>
+    <a class="iconbtn lbl" href="#settings" data-go="settings" title="Your name and settings" aria-label="Your name and settings">{{ icon('gear') }}</a>
+  </div>
+</div></aside>
+<div class="sidescrim" data-side-close hidden></div>
 
 <div class="shell">
 <header class="topbar">
@@ -61,7 +78,7 @@
   <div class="palfoot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Ctrl K</kbd> opens this anywhere</span></div></div>
 </div>
 <button type="button" class="totop" data-totop title="Back to the top">{{ icon('top') }}</button>
-<script>window.LAMPS={{ lamps_json|safe }};window.ROUTES={{ route_json|safe }};window.PAGES={{ {'pages': pages, 'icons': icons, 'feats': feats, 'slabel': slabel, 'checks': checks_js, 'user': user, 'rounds': rounds_js, 'counts': counts, 'version': version}|tojson }};</script>
+<script>window.LAMPS={{ lamps_json|safe }};window.ROUTES={{ route_json|safe }};window.PAGES={{ {'pages': pages, 'icons': icons, 'feats': feats, 'slabel': slabel, 'checks': checks_js, 'user': user, 'rounds': rounds_js, 'counts': counts, 'version': version, 'groups': groups_js}|tojson }};</script>
 <script src="/static/premium/side.js?v={{ version }}"></script>
 <script src="/static/premium/premium.js?v={{ version }}"></script>
 </body></html>
