@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block title %}Alerts{% endblock %}{% block body %}
+<div class="pagehead"><div><h1>Alerts</h1><div class="muted">{{ rows|length }} of {{ total }} shown. Each one says what was found and what the farmer group's field coordinator must do. Every flag is a reason to ask, never an automatic fail.</div></div></div>
+<form class="card row" method="get"><select name="group"><option value="">All groups</option>{% for g in groups %}<option {{ 'selected' if q.group==g }}>{{ g }}</option>{% endfor %}</select>
+<select name="sev"><option value="">All severities</option>{% for s in ['High','Medium','Low','Info'] %}<option {{ 'selected' if q.sev==s }}>{{ s }}</option>{% endfor %}</select>
+<select name="state"><option value="">Any state</option>{% for s in ['open','answered','approved','returned'] %}<option {{ 'selected' if q.state==s }}>{{ s }}</option>{% endfor %}</select>
+<select name="code"><option value="">All kinds</option>{% for k,n in kinds.items() %}<option value="{{ k }}" {{ 'selected' if q.code==k }}>{{ k }} ({{ n }})</option>{% endfor %}</select>
+<input name="q" value="{{ q.q }}" placeholder="Search lamp, community, person"><button class="primary">Filter</button></form>
+{% for a in rows %}<div class="card" id="a{{ a.id }}"><div class="row" style="justify-content:space-between"><div class="row"><span class="badge {{ a.sev }}">{{ a.sev }}</span><b>{{ a.group }}</b> · {{ a.community }}{% if a.lamp %} · lamp {{ a.lamp }}{% endif %}<span class="muted small">captured by {{ a.capturer }}</span></div><div class="row"><span class="badge {{ a.state }}">{{ a.state }}</span>{% if a.capture %}<a class="btn sm" href="{{ url_for('lamp', cid=a.capture) }}">Lamp page</a>{% endif %}</div></div>
+<p style="margin:10px 0 4px">{{ a.text }}</p><p class="small muted" style="margin:0 0 10px"><b>Field coordinator must:</b> {{ a.action }}</p>
+{% if a.answer %}<div class="note"><b>Answer:</b> {{ a.answer }}{% if a.note %}<br><b>M&amp;E note:</b> {{ a.note }}{% endif %}</div>{% endif %}
+<details style="margin-top:8px"><summary>Answer, approve or return</summary><form method="post" action="{{ url_for('decide', aid=a.id) }}" style="margin-top:8px"><input type="hidden" name="next" value="{{ request.full_path }}#a{{ a.id }}">
+<textarea name="answer" rows="2" placeholder="The field coordinator's justification">{{ a.answer }}</textarea><textarea name="note" rows="1" placeholder="M&E note (shown with a returned alert)">{{ a.note }}</textarea>
+<div class="row" style="margin-top:6px"><button name="state" value="answered">Save as answered</button><button class="primary" name="state" value="approved">Approve</button><button name="state" value="returned">Return to the coordinator</button><button name="state" value="open">Reopen</button></div></form></details></div>
+{% else %}<div class="card empty">No alert matches.</div>{% endfor %}{% endblock %}

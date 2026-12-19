@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{{ app_name }}{% endblock %} · ofi</title><link rel="icon" href="{{ url_for('static', filename='brand/logo.png') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">{% block head %}{% endblock %}</head><body>
+{% set ep = request.endpoint %}
+<aside class="side"><a class="brand" href="{{ url_for('dashboard') }}"><span class="logo"><img src="{{ url_for('static', filename='brand/logo.png') }}" alt="ofi"></span><span><b>Solar Lamp<br>Verification</b><small>MALP 23/24</small></span></a>
+<nav>
+<a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep=='dashboard' }}">Progress</a>
+<a href="{{ url_for('map_page') }}" class="{{ 'on' if ep=='map_page' }}">Lamp map</a>
+<a href="{{ url_for('alerts') }}" class="{{ 'on' if ep in ('alerts','lamp') }}">Alerts{% if nav_open %}<span class="pill">{{ nav_open }}</span>{% endif %}</a>
+<a href="{{ url_for('groups_page') }}" class="{{ 'on' if ep=='groups_page' }}">Group packs{% if nav_answered %}<span class="pill" title="answers to approve">{{ nav_answered }}</span>{% endif %}</a>
+<a href="{{ url_for('audit_page') }}" class="{{ 'on' if ep=='audit_page' }}">Audit trail</a>
+<a href="{{ url_for('settings_page') }}" class="{{ 'on' if ep=='settings_page' }}">Settings</a></nav>
+<div class="me">{{ user }}<br>Runs on this computer only. Nothing is sent by the app.</div></aside>
+<div class="main">{% with m = get_flashed_messages(with_categories=true) %}{% for c, t in m %}<div class="flash {{ c }}">{{ t }}</div>{% endfor %}{% endwith %}{% block body %}{% endblock %}</div>
+</body></html>
