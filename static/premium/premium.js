@@ -54,6 +54,7 @@ function post(url, data, btn, opts) {
   return fetch(url, { method: "POST", body: data, headers: { "X-Requested-With": "fetch" } })
     .then(r => r.json().catch(() => ({ ok: false, toast: "The app answered with an error (" + r.status + "). Nothing was changed." })))
     .then(j => {
+      if (j.login) { location.href = "/login"; return j; }
       if (!j.ok) { idle(btn); toast(j.toast || "That did not work.", "warn"); return j; }
       if (opts.quiet) { idle(btn); if (j.toast && !opts.silent) toast(j.toast, j.warn ? "warn" : "ok"); return j; }
       try { sessionStorage.setItem("ptoast", JSON.stringify([j.toast || "", j.warn ? "warn" : "ok"])); } catch (e) {}
@@ -68,6 +69,12 @@ function fields(el) {
   Object.keys(el.dataset).forEach(k => { if (/^f[A-Z]/.test(k)) fd.append(k.charAt(1).toLowerCase() + k.slice(2), el.dataset[k]); });
   return fd;
 }
+
+/* ---------- Before going live: the wipe button works only once WIPE is typed */
+document.addEventListener("input", e => {
+  const c = e.target.closest && e.target.closest("[data-wipeconfirm]"); if (!c) return;
+  const b = $("[data-wipebtn]", c.form); if (b) b.disabled = c.value.trim().toUpperCase() !== "WIPE";
+});
 
 /* ---------- page switching */
 function base(pid) { return String(pid || "").split("/")[0]; }
@@ -193,7 +200,7 @@ let lampId = null;
 function frag(url, box, after) {
   if (!box) return Promise.resolve();
   busy(null); box.classList.add("loading");
-  return fetch(url).then(r => r.ok ? r.text() : Promise.reject(r.status)).then(h => {
+  return fetch(url).then(r => { if (r.status === 401) { location.href = "/login"; return Promise.reject(401); } return r.ok ? r.text() : Promise.reject(r.status); }).then(h => {
     box.innerHTML = h; box.classList.remove("loading"); idle(null); riskTint(box); countUp(box); if (after) after(box);
   }).catch(st => { idle(null); box.classList.remove("loading"); box.innerHTML = '<div class="emptystate">' + ic("search") + "<b>" + (st === 404 ? "This item is not in the data any more." : "Could not load this page.") + '</b><a class="button small" href="#queue" data-go="queue">Back to the list</a></div>'; });
 }

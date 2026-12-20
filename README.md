@@ -18,9 +18,11 @@ drafts. Nothing is ever sent by the app.
 ## Run it
 
 1. Install **Python 3.10+** (tick "Add Python to PATH" on Windows).
-2. Optional but wanted: install **Tesseract OCR** (<https://github.com/UB-Mannheim/tesseract/wiki>) so the lamp number is read from the photos.
+2. Optional but wanted: **Tesseract OCR**, so the lamp number is read from the photos. Install it from the app's **Settings → Engines** page (official installer link, a zip of a Tesseract-OCR folder, or a shared folder).
 3. Double-click `start.bat` once. It puts a **Premium Project** icon on the desktop and in the Start menu, which opens the app from then on with no black window. The first run installs the packages (two are new in this version: reportlab for the PDFs and pyzipper for the locked archive).
-4. **Settings → Place list**: download the list of Nigerian places once for the community check.
+4. The first start asks for the first **admin login**. Add the other users under **Settings → Users** (Admin, Reviewer, Viewer). Logins stay on this laptop. Forgot the admin password? Close the app and run `reset_password.bat`.
+5. **Settings → Engines → Place list**: download the list of Nigerian places once for the community check.
+6. Tried it out? **Settings → Before going live** wipes the test run after saving a backup zip; logins, projects, templates and settings stay.
 
 To try it with made-up data first, double-click `start_demo.bat`: it runs a separate sample copy on
 port 5058 with its own data folder, and writes six sample files into `demo_files` to upload in order.

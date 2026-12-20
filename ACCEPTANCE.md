@@ -9,6 +9,9 @@ button you pressed.
 
 ## Starting
 
+- [ ] The first start asks you to create the first admin login (your name, a username and a password); after that the app asks everyone to sign in
+- [ ] The new logo (a solar lamp giving light, on purple) shows on the sign-in page, in the menu, on the browser tab and on the desktop icon (the icon is made again when `start.bat` runs)
+
 - [ ] `start.bat` opens the app in the browser at `http://127.0.0.1:5057/` (first run installs the packages, including the two new ones: reportlab and pyzipper)
 - [ ] After `start.bat` has run once (or after double-clicking `Premium Project.vbs`), a **Premium Project** icon is on the desktop and in the Start menu; it opens the app with no black window, or just opens the browser when the app is already running
 - [ ] `start_demo.bat` opens a separate sample copy at `http://127.0.0.1:5058/` and writes the sample files into `demo_files`
@@ -104,11 +107,43 @@ button you pressed.
 
 ## Settings
 
-- [ ] Your name (it goes on decisions, the audit trail and email sign-offs)
+Settings now has 4 tabs: Settings, Users, Engines and Before going live.
+
+- [ ] Your login: your name and role, Change my password and Sign out (your name goes on decisions, the audit trail and email sign-offs)
 - [ ] A switch for every check; the count of checks on; the no-pole check list
 - [ ] Rounds (months after install), round window, number reader confidence
 - [ ] Place list download for the community check
 
+## Users and sign-in
+
+- [ ] Users (admin): add a user with a name, username, role (Admin, Reviewer, Viewer) and first password
+- [ ] The new user signs in and has to choose their own password before anything else
+- [ ] A Viewer can open every page but every change says "Your login can look but not change anything"
+- [ ] A Reviewer can review, flag, send back and email, but not change settings, users, engines or wipe
+- [ ] Change a user's role, set a new password, switch a login off (they are signed out at once); you can't switch off yourself or remove the only admin
+- [ ] Sign out (menu footer or Settings); a sign-in ends after 12 hours without use
+- [ ] Forgot the admin password: close the app and double-click `reset_password.bat`
+
+## Engines
+
+- [ ] Engines shows whether Tesseract (the number reader) is ready, its version and languages, or "Not installed"
+- [ ] Install it from the official installer link, then Re-check finds it
+- [ ] Or upload a zip of a Tesseract-OCR folder, or copy it from a folder (for example a shared OneDrive folder): the app keeps its own copy, no admin rights needed
+- [ ] Photo checks show as built in; Python packages show installed or missing
+
+## Lamp number
+
+- [ ] Each lamp page shows "Number read from the photo" with the number large, and whether it matches what was typed
+- [ ] When no number shows, it says why: Tesseract not installed (with a link to Engines), reader switched off, no photo, or not readable in the photos
+
+## Before going live (admin)
+
+- [ ] The page lists what the wipe removes (counts) and what it keeps
+- [ ] The button works only after you type WIPE
+- [ ] Back up, then wipe: a backup zip downloads (also kept in the data folder's `backups`), then uploads, reviews, flags, emails, monitoring, seals and packs are gone; logins, projects, templates, settings and the audit trail stay
+- [ ] "Keep the database files" keeps the allocation list, farmer list and dates installed
+- [ ] The audit trail shows the wipe, and its check still passes
+
 ## Left out on purpose (as agreed)
 
-- Logins, two-step approval and sharing between laptops: the app is single user, on this laptop only.
+- Two-step approval rules beyond the roles, and sharing between laptops: logins and data stay on this laptop only.

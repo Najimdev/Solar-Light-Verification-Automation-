@@ -26,13 +26,19 @@ MATCH_CONF = 40
 MIN_HEIGHT = 14         # px in the enlarged picture: smaller marks are specks, not digits
 
 
-def find_tesseract():
-    """Tesseract from SOLAR_TESSERACT, PATH, the usual Windows installs or a 'tesseract' folder next to the app."""
+EXTRA = []              # more places to look, e.g. the app's own copy in the data folder (set by the Engines page)
+
+
+def find_tesseract(extra=None):
+    """Tesseract from SOLAR_TESSERACT, the app's own copy, PATH, the usual Windows installs or a 'tesseract' folder next to the app."""
     global TESSERACT
+    if extra is not None:
+        EXTRA[:] = list(extra)
     if pytesseract is None:
+        TESSERACT = None
         return None
     here = Path(__file__).resolve().parent.parent
-    cands = [os.environ.get("SOLAR_TESSERACT"), shutil.which("tesseract"),
+    cands = [os.environ.get("SOLAR_TESSERACT"), *EXTRA, shutil.which("tesseract"),
              r"C:\Program Files\Tesseract-OCR\tesseract.exe", r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"]
     for env in ("LOCALAPPDATA", "USERPROFILE"):
         if os.environ.get(env):

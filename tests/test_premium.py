@@ -91,6 +91,9 @@ def client(demo, tmp_path_factory):
     sys.modules.pop("app", None)
     app = importlib.import_module("app")
     c = app.app.test_client()
+    assert c.get("/").headers.get("Location") == "/setup"                   # no logins yet: make the first admin
+    r = c.post("/setup", data={"display_name": "Test Reviewer", "username": "tester", "password": "pass-word-1", "password2": "pass-word-1"})
+    assert r.status_code == 302 and "pp_session" in c.jar
 
     def up(path, **form):
         data = dict(form)
@@ -187,7 +190,7 @@ def test_full_flow(client, demo):
     assert c.get("/download/grouppack/UNITY.xlsx").status_code == 200
     assert c.get("/download/audit.xlsx").status_code == 200
     # settings, profile date, add project, field map
-    ok(c.post("/api/settings", data={"user_name": "Test Reviewer", "on": ["chk_ocr", "chk_far", "chk_gps"]}))
+    ok(c.post("/api/settings", data={"switches": "1", "on": ["chk_ocr", "chk_far", "chk_gps"]}))
     ok(c.post("/api/install", data={"project": "solar", "lamp": L["num"], "day": "2026-11-25"}))
     r = c.post("/api/project", data={"name": "Clean cookstoves", "item": "Cookstove", "area": "Osun", "rounds": ["3", "6"]})
     assert r.status_code == 400                                                # a database file and a template are needed
@@ -227,3 +230,111 @@ def test_no_python_leaks_on_any_page(client):
         text = re.sub(r"<script.*?</script>", "", html, flags=re.S)
         m = bad.search(text)
         assert not m, (url, text[max(0, m.start() - 120):m.end() + 40])
+
+
+def test_logins_and_roles(client):
+    from flask import Flask  # noqa: F401  (the app's own Flask, or the test stand-in)
+    c, app = client, client.mod
+    j = ok(c.post("/api/users", data={"action": "add", "display_name": "Ada Viewer", "username": "ada", "role": "viewer",
+                                      "password": "first-pass-1", "password2": "first-pass-1"}))
+    assert "ada" in j["toast"]
+    assert c.post("/api/users", data={"action": "add", "username": "ada", "role": "viewer", "password": "x" * 9, "password2": "x" * 9}).get_json()["ok"] is False
+    assert c.post("/api/users", data={"action": "add", "username": "bo", "role": "reviewer", "password": "short", "password2": "short"}).get_json()["ok"] is False
+    v = app.app.test_client()
+    assert v.get("/").headers.get("Location") == "/login"
+    assert v.post("/api/flag", data={}).status_code == 401
+    r = v.post("/login", data={"username": "ada", "password": "wrong-pass"})
+    assert r.status_code == 200 and "or the login is switched off" in r.get_data(as_text=True)
+    r = v.post("/login", data={"username": "ADA", "password": "first-pass-1"})
+    assert r.headers.get("Location") == "/password"                         # the admin's password must be changed first
+    assert v.get("/").headers.get("Location") == "/password"
+    r = v.post("/password", data={"current": "first-pass-1", "new": "ada-own-pass", "new2": "ada-own-pass"})
+    assert r.headers.get("Location") == "/"
+    html = v.get("/").get_data(as_text=True)
+    assert "Ada Viewer" in html and "Only an admin can add or change users" in html
+    r = v.post("/api/settings", data={"lamp_min": "1"})
+    assert r.status_code == 403 and not r.get_json()["ok"]
+    assert v.post("/api/golive", data={"confirm": "WIPE"}).status_code == 403
+    ok(c.post("/api/users", data={"action": "role", "username": "ada", "role": "reviewer"}))
+    assert v.post("/api/settings", data={"lamp_min": "1"}).status_code == 403   # a reviewer can't change settings either
+    ok(c.post("/api/users", data={"action": "toggle", "username": "ada"}))
+    assert v.get("/").headers.get("Location") == "/login"                   # switched off: signed out at once
+    assert not c.post("/api/users", data={"action": "toggle", "username": "tester"}).get_json()["ok"]   # not your own
+    assert not c.post("/api/users", data={"action": "role", "username": "tester", "role": "viewer"}).get_json()["ok"]  # the only admin
+    row = app.U.get("ada")
+    assert row["password_hash"].startswith("pbkdf2:sha256:") and "ada-own-pass" not in row["password_hash"]
+    assert any(a["action"] == "added a login" for a in app.S.audit_rows(50))
+
+
+def test_engines_page(client, tmp_path):
+    import zipfile
+    c, app = client, client.mod
+    html = c.get("/").get_data(as_text=True)
+    assert 'id="p-engines"' in html and "Tesseract OCR" in html and "UB-Mannheim" in html
+    r = c.post("/api/engines", data={"action": "zip", "file": (io.BytesIO(b"not a zip"), "t.zip")})
+    assert not r.get_json()["ok"]
+    bio = io.BytesIO()
+    with zipfile.ZipFile(bio, "w") as z:
+        z.writestr("Tesseract-OCR/readme.txt", "no program here")
+    r = c.post("/api/engines", data={"action": "zip", "file": (io.BytesIO(bio.getvalue()), "t.zip")})
+    assert "no tesseract.exe" in r.get_json()["toast"]
+    bio = io.BytesIO()
+    with zipfile.ZipFile(bio, "w") as z:
+        z.writestr("Tesseract-OCR/tesseract.exe", b"MZ")
+        z.writestr("Tesseract-OCR/tessdata/eng.traineddata", b"x")
+        z.writestr("Tesseract-OCR/../../evil.txt", b"x")
+    r = c.post("/api/engines", data={"action": "zip", "file": (io.BytesIO(bio.getvalue()), "t.zip")})
+    assert not r.get_json()["ok"] and "outside" in r.get_json()["toast"]
+    bio = io.BytesIO()
+    with zipfile.ZipFile(bio, "w") as z:
+        z.writestr("Tesseract-OCR/tesseract.exe", b"MZ")
+        z.writestr("Tesseract-OCR/tessdata/eng.traineddata", b"x")
+    ok(c.post("/api/engines", data={"action": "zip", "file": (io.BytesIO(bio.getvalue()), "t.zip")}))
+    assert (app.DATA / "engines" / "Tesseract-OCR" / "tessdata" / "eng.traineddata").exists()
+    ok(c.post("/api/engines", data={"action": "remove"}))
+    assert not (app.DATA / "engines" / "Tesseract-OCR").exists()
+    app.engines.find(app.DATA)
+    assert not c.post("/api/engines", data={"action": "folder", "folder": str(tmp_path / "nope")}).get_json()["ok"]
+
+
+def test_lamp_page_says_why_no_number(client):
+    c, app = client, client.mod
+    items, _ = app.W.items("solar")
+    html = c.get(f"/frag/lamp/{items[0]['id']}").get_data(as_text=True)
+    assert "Number read from the photo" in html
+    if not app.ocr.available():
+        assert "Tesseract, the program that reads numbers, is not installed" in html
+
+
+def test_before_going_live_wipe(client):
+    c, app = client, client.mod
+    assert app.S.uploads(active=False) and app.D.q("select * from emails")
+    j = c.post("/api/golive", data={"confirm": "nope"}).get_json()
+    assert not j["ok"] and app.S.uploads(active=False)
+    j = ok(c.post("/api/golive", data={"confirm": "wipe"}))
+    assert j["download"].startswith("/download/backup/before_wipe_")
+    r = c.get(j["download"])
+    assert r.status_code == 200 and r.data[:2] == b"PK"
+    import zipfile
+    names = zipfile.ZipFile(io.BytesIO(r.data)).namelist()
+    assert "solar.db" in names and any(n.startswith("uploads/") for n in names)
+    assert not app.S.uploads(active=False) and not app.D.q("select * from emails") and not app.D.q("select * from visits")
+    assert not list((app.DATA / "uploads").iterdir())
+    assert app.U.get("tester") and app.D.projects()                        # logins and projects stay
+    assert any(a["action"] == "wiped the test run before going live" for a in app.S.audit_rows(5))
+    assert app.S.audit_check()[0]
+    items, _ = app.W.items("solar")
+    assert not items
+    assert c.get("/").status_code == 200
+
+
+def test_reset_password_tool(client, monkeypatch):
+    import builtins
+    import getpass
+    import reset_password
+    answers = iter(["new-admin-pass", "new-admin-pass"])
+    monkeypatch.setattr(builtins, "input", lambda *a: "tester")
+    monkeypatch.setattr(getpass, "getpass", lambda *a: next(answers))
+    assert reset_password.main() == 0
+    from premium import users as users_mod
+    assert users_mod.check_password(client.mod.U.get("tester")["password_hash"], "new-admin-pass")

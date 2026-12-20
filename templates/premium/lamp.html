@@ -30,7 +30,7 @@
 </div>
 <div class="rvtop">
 <nav class="rvsum">
-  {% call tile('num','hash','Lamp number') %}{% if L.ocr.status == 'match' %}Read {{ L.ocr.read }} on the pole, {{ L.ocr.conf }}% sure{% elif L.ocr.status == 'mismatch' %}Pole reads {{ L.ocr.read }}, {{ L.num }} typed{% elif L.ocr.status == 'unreadable' %}Not readable in the photos{% else %}Number reader not run{% endif %}{% endcall %}
+  {% call tile('num','hash','Lamp number') %}{% if L.ocr.status == 'match' %}Read {{ L.ocr.read }} on the pole, {{ L.ocr.conf }}% sure{% elif L.ocr.status == 'mismatch' %}Pole reads {{ L.ocr.read }}, {{ L.num }} typed{% elif L.ocr.status == 'unreadable' %}Not readable in the photos{% elif not ocr_ok %}Not read: Tesseract not installed{% else %}Number not read yet{% endif %}{% endcall %}
   {% call tile('comm','users','Community') %}{{ L.comm }}{% if comm %}, as allocated to {{ comm.group }}{% else %}: not in the allocation{% endif %}{% endcall %}
   {% call tile('pin','pin','Pin') %}{% if L.far_m %}{{ L.far_m }} m from the other {{ L.comm }} lamps{% elif L.lat is none %}No pin{% else %}Among the {{ L.comm }} lamps{% endif %}{% endcall %}
   {% call tile('photo','camera','Photos') %}{{ L.photos.values()|selectattr('present')|list|length }} of {{ L.photos|length }} photos present{% endcall %}
@@ -61,9 +61,24 @@
 <section class="card rvsec" id="sec-num"><button type="button" class="foldbtn" data-foldbtn title="Open or fold this part"></button>
   <div class="sechead"><h2><span class="secnum">1</span> Lamp number</h2><span class="muted small">Does the number on the pole match the one typed in SW Maps?</span>
   <div class="headactions"><button type="button" class="ghost small" data-reread="{{ L.id }}">{{ icon('refresh',14) }} Read again</button></div></div>
+  {% set st = L.ocr.status %}{% set has_photo = L.photos.values()|selectattr('present')|list %}
+  <div class="ocrnum {{ 'match' if st == 'match' else 'mismatch' if st == 'mismatch' else 'none' }}" data-ocrnum>
+    <span class="small muted">Number read from the photo</span>
+    <span class="big" data-ocrbig>{{ L.ocr.read if L.ocr.read else '—' }}</span>
+    {% if st == 'match' %}<span class="chip ok">{{ icon('check',13) }} Same as typed ({{ L.num }}), {{ L.ocr.conf }}% sure</span>
+    {% elif st == 'mismatch' %}<span class="chip bad">{{ icon('alert',13) }} Typed {{ L.num }}: different</span>
+    {% elif st == 'unreadable' %}<span class="chip warn">Not readable</span>
+    {% else %}<span class="chip warn">Not read</span>{% endif %}
+    {% if st not in ('match', 'mismatch') %}<p class="why" data-ocrwhy>Why: {% if st == 'unreadable' %}the reader looked at {{ 'the Up close and Full photos' if has_photo|length > 1 else 'the photo' }}, upright and turned both ways, and found no number it was sure of. It never guesses. Check the pole by eye in the photos below, or press Read again.
+      {% elif not ocr_ok %}Tesseract, the program that reads numbers, is not installed on this laptop. {% if is_admin %}<a href="#engines" data-go="engines">Install it on Settings, Engines</a>, then press Read again.{% else %}Ask an admin to install it on Settings, Engines.{% endif %}
+      {% elif not settings.get('chk_ocr', True) or not settings.get('run_ocr', True) %}the number reader is switched off in <a href="#settings" data-go="settings">Settings</a>.
+      {% elif L.n is none %}no lamp number was typed in SW Maps, so there is nothing to compare.
+      {% elif not has_photo %}this capture has no photo to read.
+      {% else %}the number has not been read yet. Press Read again.{% endif %}</p>{% endif %}
+  </div>
   <div class="swstrip"><span class="swlbl">{{ icon('doc',14) }} Captured in SW Maps</span><span class="swf"><small>Lamp number typed</small><b>{{ L.num }}</b></span><span class="swf"><small>Read on the pole</small><b data-readnum>{{ L.ocr.read or ('Not readable' if L.ocr.status == 'unreadable' else 'Not read') }}</b></span><span class="swf"><small>How sure</small><b data-readconf>{{ (L.ocr.conf ~ '%') if L.ocr.conf else '—' }}</b></span><span class="swf"><small>Read from</small><b>{{ (L.ocr.slot ~ ' photo') if L.ocr.slot else '—' }}</b></span></div>
   <div class="ocrrow">
-    <figure class="ocrcut newfeat" data-feat="F1" data-zoomable title="Click to zoom">{% if L.ocr.status in ('match','mismatch') %}<img src="/ocrcrop/{{ L.id }}" alt="The part of the photo the number reader used">{% else %}<div class="nocut small muted">{{ 'The number reader is not set up on this laptop (Tesseract), so there is no cut-out.' if L.ocr.status == 'not_run' else 'No number was found to cut out.' }}</div>{% endif %}<figcaption>{{ si('scissors',14) }} Cut-out the reader used <span class="newtag">New: zoom</span></figcaption></figure>
+    <figure class="ocrcut newfeat" data-feat="F1" data-zoomable title="Click to zoom">{% if L.ocr.status in ('match','mismatch') %}<img src="/ocrcrop/{{ L.id }}" alt="The part of the photo the number reader used">{% else %}<div class="nocut small muted">{{ ('Tesseract is not installed on this laptop, so there is no cut-out. Install it on Settings, Engines.' if not ocr_ok else 'The number has not been read yet.') if L.ocr.status == 'not_run' else 'No number was found to cut out.' }}</div>{% endif %}<figcaption>{{ si('scissors',14) }} Cut-out the reader used <span class="newtag">New: zoom</span></figcaption></figure>
     <div class="scoregrid"><div class="bigscore small {{ 'ok' if L.ocr.status == 'match' else 'bad' if L.ocr.status == 'mismatch' else '' }}"><span>Number match</span><b>{{ {'match':'Same','mismatch':'Different','unreadable':'Not readable'}.get(L.ocr.status, 'Not read') }}</b><ul class="srcs"><li><i>Typed</i> {{ L.num }}</li><li><i>Pole</i> {{ L.ocr.read or '—' }}</li></ul></div>
     <div class="bigscore small {{ 'ok' if used <= 1 else 'bad' }}"><span>Used before?</span><b>{{ 'No' if used <= 1 else 'Yes' }}</b><ul class="srcs"><li><i>Lamps</i> {{ L.num }} is on {{ used }} lamp{{ 's' if used != 1 }}</li></ul></div></div>
   </div>
