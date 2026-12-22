@@ -57,4 +57,31 @@
 {% endif %}
 </section>
 
-<section class="pg" id="p-trouble" data-title="Troubleshooting"></section>
+<section class="pg" id="p-trouble" data-title="Troubleshooting">
+<div class="pagehead"><div><h1>Troubleshooting</h1><p class="muted">What to send if something goes wrong, a check of the database, and app updates from the team folder.</p></div>
+<div class="pageacts"><a class="button ghost" href="/download/diagnostics.txt">{{ icon('download',14) }} Download details for support</a><button type="button" class="ghost" data-api="/api/trouble" data-f-action="dbcheck">{{ icon('shield',14) }} Check the database</button></div></div>
+<div class="cols">
+<section class="card"><h2>{{ icon('info') }} This laptop</h2>
+<table class="tbl small kvtbl" data-troubleinfo><tr><td>Version</td><td><b>{{ trouble.version }}</b></td></tr><tr><td>Python</td><td>{{ trouble.python }}</td></tr><tr><td>System</td><td>{{ trouble.system }}</td></tr>
+<tr><td>App folder</td><td><code>{{ trouble.app_dir }}</code></td></tr><tr><td>Data folder</td><td><code>{{ trouble.data_dir }}</code> ({{ trouble.data_mb }} MB, database {{ trouble.db_mb }} MB)</td></tr>
+<tr><td>Uploads</td><td>{{ trouble.uploads }}</td></tr><tr><td>Tesseract</td><td>{{ trouble.tesseract }}</td></tr><tr><td>Team folder</td><td>{{ trouble.team.folder or 'not set' }}</td></tr>
+<tr><td>Audit trail</td><td>{{ 'chain intact' if trouble.audit_ok else 'chain broken: see Audit trail' }}</td></tr></table>
+<p class="small muted">The details file holds these lines and the last errors, never farmer data.</p></section>
+<section class="card" data-updates><h2>{{ icon('download') }} App updates</h2>
+{% if not trouble.team.folder %}<p class="small">Updates come through the team folder. Connect it on Team sharing first. Without it, update by replacing the app folder with the new version and running start.bat.</p>
+{% else %}{% set up = trouble.update %}
+<p class="small">{% if up.state == 'newer' %}<span class="chip ok">New</span> {% elif up.state == 'bad' %}<span class="chip bad">Not trusted</span> {% endif %}{{ up.message }}</p>
+{% if up.state == 'newer' and role == 'admin' %}<button type="button" class="primary small" data-api="/api/update/install" data-confirm="Install version {{ up.version }}? Then close the app and open it again.">Install version {{ up.version }}</button>{% endif %}
+{% if role == 'admin' %}<p class="small muted" style="margin-top:12px">{% if trouble.signs %}This laptop signs the team's updates.{% else %}The first admin to publish becomes the laptop that signs updates; the others only install what it signed.{% endif %}</p>
+<button type="button" class="small ghost" data-api="/api/update/publish" data-confirm="Put this laptop's version {{ trouble.version }} in the team folder, signed, for the others to install?">Publish this version ({{ trouble.version }}) to the team</button>{% endif %}{% endif %}</section>
+<section class="card"><h2>{{ icon('alert') }} Last errors</h2>
+{% for e in trouble.errors %}<details class="fold"><summary class="small">{{ e.splitlines()[0] }}</summary><pre class="small errlog">{{ e }}</pre></details>{% else %}<p class="small muted">No errors written down. Good.</p>{% endfor %}
+{% if trouble.errors and role == 'admin' %}<button type="button" class="small ghost" data-api="/api/trouble" data-f-action="clearlog">Clear the list</button>{% endif %}</section>
+<section class="card"><h2>{{ icon('list') }} Common fixes</h2><ul class="small">
+<li><b>The page shows an old look:</b> close the app, end any Python tasks in Task Manager, and open it from the desktop icon.</li>
+<li><b>Numbers are not read:</b> install Tesseract on Engines.</li>
+<li><b>Teammates' work doesn't arrive:</b> check OneDrive is running and the team folder shows "Up to date"; then Share now on Team sharing.</li>
+<li><b>Forgot the admin password:</b> close the app and run reset_password.bat.</li>
+<li><b>Something looks wrong after a change:</b> restore the last backup on Backups.</li></ul></section>
+</div>
+</section>

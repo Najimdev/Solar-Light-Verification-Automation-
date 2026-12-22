@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
-from premium import backups, db as dbm, engines, golive, insight, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
+from premium import backups, db as dbm, engines, golive, insight, updates, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
@@ -303,7 +303,8 @@ def index():
                learning=insight.learning_rows(learned, check_title), sure_n=sum(1 for L in ctx["qrows"] if L["sure"]),
                wrows=wrows, wpeople=wpeople, contacts=insight.contacts(D), contact_roles=insight.ROLES,
                inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
-               status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True))
+               status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True),
+               trouble=trouble_info())
     return render_template("premium/index.html", app_name=APP_NAME, version=VERSION, icons=icons(), **ctx)
 
 
@@ -1167,6 +1168,7 @@ def api_team_connect():
     good, msg = team.connect(S, request.form.get("folder", ""), request.form.get("device", ""), user())
     if not good:
         return bad(msg)
+    updates.trust_on_join(S, team.settings(S)["folder"])
     S.audit(user(), "connected to the team folder", team.settings(S)["folder"])
     good2, msg2 = team.sync(S, D, W, DATA, user(), VERSION)
     return ok(msg + " " + msg2, go="team")
@@ -1424,6 +1426,98 @@ def api_contacts():
 def download_contacts_template():
     return send_file(io.BytesIO(insight.template_xlsx()), as_attachment=True, download_name="Contact_directory_template.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+# ------------------------------------------------------------------ troubleshooting and app updates
+LOG = DATA / "logs" / "errors.log"
+
+
+@app.errorhandler(Exception)
+def on_error(e):
+    """Write the error down for the Troubleshooting page, and answer in plain words."""
+    code = getattr(e, "code", None)
+    if isinstance(code, int) and code < 500:
+        return e
+    import traceback
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(f"--- {datetime.now():%Y-%m-%d %H:%M:%S} {request.method} {request.path} ({user()})\n{traceback.format_exc()}\n")
+    except OSError:
+        pass
+    if request.path.startswith(("/api/", "/frag/")):
+        return jsonify(ok=False, toast="Something went wrong. Nothing was changed. The details are on Settings, Troubleshooting."), 500
+    return Response("Something went wrong. The details are on Settings, Troubleshooting.", 500, mimetype="text/plain")
+
+
+def trouble_info():
+    import platform
+
+    def size(p):
+        try:
+            return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file())
+        except OSError:
+            return 0
+    errs = []
+    if LOG.exists():
+        text = LOG.read_text(encoding="utf-8", errors="replace")
+        errs = [b.strip() for b in text.split("--- ") if b.strip()][-10:][::-1]
+    t = engines.tesseract_status(DATA)
+    return dict(version=VERSION, python=platform.python_version(), system=f"{platform.system()} {platform.release()}",
+                app_dir=str(ROOT), data_dir=str(DATA), data_mb=f"{size(DATA) / 1e6:.1f}", db_mb=f"{(DATA / 'solar.db').stat().st_size / 1e6:.1f}" if (DATA / 'solar.db').exists() else "0",
+                uploads=len(S.uploads(active=False)), tesseract=t["path"] or "not installed", team=team.settings(S), errors=errs,
+                audit_ok=S.audit_check()[0], update=updates.check(S, team.settings(S)["folder"], VERSION) if team.settings(S)["folder"] else None,
+                signs=bool(S.get("update_private")))
+
+
+@app.route("/api/trouble", methods=["POST"])
+def api_trouble():
+    a = request.form.get("action", "")
+    if a == "dbcheck":
+        with S.lock:
+            r = S.db.execute("pragma integrity_check").fetchone()[0]
+        good, chain = r == "ok", S.audit_check()
+        return ok(("The database is whole." if good else f"The database has a problem: {r}. Restore a backup.") +
+                  (" The audit trail chain is intact." if chain[0] else f" The audit trail chain breaks at entry {chain[1]}."), warn=not (good and chain[0]))
+    if a == "clearlog":
+        if (me() or {}).get("role") != "admin":
+            return bad("Only an admin can clear the error list.")
+        if LOG.exists():
+            LOG.write_text("", encoding="utf-8")
+        return ok("Error list cleared.", go="trouble")
+    return bad("Unknown action.")
+
+
+@app.route("/download/diagnostics.txt")
+def download_diagnostics():
+    i = trouble_info()
+    lines = [f"{APP_NAME} diagnostics, {datetime.now():%Y-%m-%d %H:%M}", ""]
+    for k in ("version", "python", "system", "app_dir", "data_dir", "data_mb", "db_mb", "uploads", "tesseract", "audit_ok"):
+        lines.append(f"{k}: {i[k]}")
+    lines += [f"team folder: {i['team']['folder'] or 'not set'}", f"team error: {i['team']['error'] or 'none'}", "", "Last errors:"]
+    lines += i["errors"] or ["none"]
+    return send_file(io.BytesIO("\n".join(lines).encode("utf-8")), as_attachment=True, download_name="PremiumProject_diagnostics.txt",
+                     mimetype="text/plain")
+
+
+@app.route("/api/update/publish", methods=["POST"])
+def api_update_publish():
+    folder = team.settings(S)["folder"]
+    if not folder:
+        return bad("Connect to the team folder first (Settings, Team sharing).")
+    good, msg = updates.publish(S, folder, ROOT, VERSION, user())
+    if good:
+        S.audit(user(), "published an app update to the team", VERSION)
+    return ok(msg, go="trouble") if good else bad(msg)
+
+
+@app.route("/api/update/install", methods=["POST"])
+def api_update_install():
+    folder = team.settings(S)["folder"]
+    good, msg = updates.install(S, folder, ROOT, VERSION)
+    if good:
+        S.audit(user(), "installed an app update from the team", msg)
+    return ok(msg, go="trouble") if good else bad(msg)
 
 
 # ------------------------------------------------------------------ setup: settings, templates, projects

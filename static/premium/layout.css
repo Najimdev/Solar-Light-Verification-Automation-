@@ -118,3 +118,5 @@ details.pwreset[open] form{position:absolute;right:0;top:calc(100% + 6px);z-inde
 /* ---- 1.4: repeat mistakes heat grid, workload */
 .heat td.hm1{background:#FCEDEE}.heat td.hm2{background:#F6C9CC}.heat td.hm3{background:#E9969B;color:#fff}.heat td.rep{font-weight:700;outline:2px solid var(--bad);outline-offset:-2px}
 .heat th{white-space:normal;min-width:70px;font-size:11px}
+.kvtbl td:first-child{color:var(--muted);white-space:nowrap;width:120px}.kvtbl code{word-break:break-all}
+pre.errlog{white-space:pre-wrap;max-height:240px;overflow:auto;background:var(--bg);padding:8px;border-radius:8px}

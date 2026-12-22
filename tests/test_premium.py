@@ -463,3 +463,42 @@ def test_backup_and_restore(demo, tmp_path):
     con = sqlite3.connect(str(d / "solar.db"))
     assert con.execute("select count(*) from uploads").fetchone()[0] == 1
     assert '"keep-me"' in con.execute("select value from settings where key='team_device'").fetchone()[0]
+
+
+def test_updates_are_signed(tmp_path, demo):
+    from premium import team, updates
+    a = _laptop(tmp_path, demo, "pub")
+    b = _laptop(tmp_path, demo, "sub")
+    shared = tmp_path / "share"
+    shared.mkdir()
+    team.connect(a[0], str(shared), "admin-pc", "A")
+    team.connect(b[0], str(shared), "other-pc", "B")
+    appdir = tmp_path / "app"
+    (appdir / "premium").mkdir(parents=True)
+    (appdir / "VERSION").write_text("1.5")
+    (appdir / "premium" / "x.py").write_text("X = 2")
+    good, msg = updates.publish(a[0], team.settings(a[0])["folder"], appdir, "1.5", "A")
+    assert good, msg
+    updates.trust_on_join(b[0], team.settings(b[0])["folder"])
+    target = tmp_path / "old"
+    (target / "premium").mkdir(parents=True)
+    (target / "premium" / "x.py").write_text("X = 1")
+    assert updates.check(b[0], team.settings(b[0])["folder"], "1.4")["state"] == "newer"
+    good, msg = updates.install(b[0], team.settings(b[0])["folder"], target, "1.4")
+    assert good and (target / "premium" / "x.py").read_text() == "X = 2"
+    assert not updates.publish(b[0], team.settings(b[0])["folder"], appdir, "1.6", "B")[0]   # only the signing laptop
+    rel = shared / team.TEAM_DIR / "app" / updates.RELEASE
+    info = json.loads(rel.read_text())
+    info["version"] = "9.9"                                                                    # a changed release is refused
+    rel.write_text(json.dumps(info))
+    assert updates.check(b[0], team.settings(b[0])["folder"], "1.4")["state"] == "bad"
+
+
+def test_troubleshooting_page(client):
+    c = client
+    c.post("/login", data={"username": "tester", "password": "new-admin-pass"})      # the password tool test changed it
+    html = c.get("/").get_data(as_text=True)
+    assert 'id="p-trouble"' in html and "Download details for support" in html
+    assert c.get("/download/diagnostics.txt").status_code == 200
+    j = ok(c.post("/api/trouble", data={"action": "dbcheck"}))
+    assert "database is whole" in j["toast"]
