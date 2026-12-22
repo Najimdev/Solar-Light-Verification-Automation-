@@ -685,6 +685,7 @@ document.addEventListener("click", e => {
   const qp = t.closest("[data-qpreset]"); if (qp) { clearQ(); const v = $("[data-qverdict]"); if (v) v.value = qp.dataset.qpreset; }
   const qg = t.closest("[data-qgroupset]"); if (qg) { clearQ(); const v = $("[data-qgroup]"); if (v) v.value = qg.dataset.qgroupset; }
   const dl = t.closest("a[data-dl]"); if (dl) { if (dl.getAttribute("href") === "#") { e.preventDefault(); toast("Pick an item first.", "warn"); return; } busy(dl, 6000); return; }
+  const cp = t.closest("[data-copy]"); if (cp) { e.preventDefault(); const box = cp.closest(".remind"); const tx = box && $("[data-copytext]", box); if (tx && navigator.clipboard) navigator.clipboard.writeText(tx.textContent).then(() => toast("Message copied. Paste it in WhatsApp or a text.")); return; }
   /* actions that post */
   const api = t.closest("[data-api]");
   if (api && !api.disabled) { e.preventDefault(); if (api.dataset.confirm && !confirm(api.dataset.confirm)) return; post(api.dataset.api, fields(api), api); return; }

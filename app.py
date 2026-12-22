@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
-from premium import backups, db as dbm, engines, golive, insight, updates, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
+from premium import backups, db as dbm, engines, field, golive, insight, updates, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
@@ -348,6 +348,14 @@ def index():
                inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
                status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True),
                pole_line=getattr(W, "pole_line", 0.35), pole_answers=len(D.q("select 1 from flagdec where code='photo_no_pole'")))
+    mon = ctx["mon"]
+    svisits = D.visits("solar")
+    wcfg = S.get("warranty") or {}
+    crow, cskip = field.claims(mon["issues"], D.install_dates("solar"), int(wcfg.get("months") or 12))
+    today = date.today()
+    ctx.update(reminders=field.reminders(mon["fus"], insight.contacts(D)), fsum=field.feedback_summary(svisits, mon["by_num"]),
+               claims=crow, claims_skipped=cskip, warranty=wcfg,
+               months=[(date(today.year - (today.month - k <= 0), (today.month - k - 1) % 12 + 1, 1)).strftime("%Y-%m") for k in range(12)])
     codes = insight.sure_codes(D.learned())
     assign = insight.assignments(D)
     for L in ctx["qrows"]:
@@ -1455,6 +1463,93 @@ def download_status(ext):
     data, mt = insight.status_file(insight.status_rows(items, inactive, names, installed), ext, names["approved"])
     S.audit(user(), "made the daily status export", ext)
     return send_file(io.BytesIO(data), as_attachment=True, download_name=f"Lamp_status_{date.today():%Y-%m-%d}.{ext}", mimetype=mt)
+
+
+# ------------------------------------------------------------------ field: funder report, reminders, feedback, warranty claims
+def solar_mon():
+    items, _ = W.items("solar")
+    items = [L for L in items if L["released"]]
+    w = W.workspace("solar")
+    return items, W.monitoring("solar", items, w["comms"])
+
+
+@app.route("/download/funder.pdf")
+def download_funder():
+    ym = request.args.get("month") or date.today().strftime("%Y-%m")
+    items, mon = solar_mon()
+    s = field.month_summary(ym, items, D.visits("solar"), D.missues("solar"), D.install_dates("solar"))
+    if not s:
+        abort(404)
+    pname = next((p["name"] for p in D.projects() if p["key"] == "solar"), "Solar Light")
+    data = field.funder_pdf(pname, s, user())
+    S.audit(user(), "made the monthly funder report", ym)
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"{pname.replace(' ', '_')}_monthly_report_{ym}.pdf",
+                     mimetype="application/pdf")
+
+
+@app.route("/download/feedback.xlsx")
+def download_feedback():
+    items, mon = solar_mon()
+    visits = D.visits("solar")
+    fs = field.feedback_summary(visits, mon["by_num"])
+    return send_file(io.BytesIO(field.feedback_xlsx(fs, visits, mon["by_num"])), as_attachment=True,
+                     download_name=f"Farmer_feedback_{date.today():%Y-%m-%d}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+def claim_photos():
+    def inst(r):
+        if not r.get("cap"):
+            return None
+        L, _, _ = item(r["cap"])
+        if not L:
+            return None
+        for slot, p in sorted(L["photos"].items(), key=lambda kv: "full" not in kv[0].lower()):
+            if p["present"]:
+                return W.photo("solar", L["id"], slot)
+        return None
+
+    def now_photo(r):
+        v = D.visit(r["visit"]) if r.get("visit") else None
+        return Path(v["photo"]).read_bytes() if v and v.get("photo") and Path(v["photo"]).exists() else None
+    return inst, now_photo
+
+
+@app.route("/api/claims", methods=["POST"])
+def api_claims():
+    f = request.form
+    if f.get("action") == "settings":
+        try:
+            months = max(1, min(60, int(f.get("months") or 12)))
+        except ValueError:
+            return bad("Warranty months must be a number.")
+        S.put("warranty", dict(supplier=f.get("supplier", "").strip(), email=f.get("email", "").strip(), months=months))
+        return ok("Warranty settings saved.", go="missues")
+    wcfg = S.get("warranty") or {}
+    items, mon = solar_mon()
+    rows, skipped = field.claims(mon["issues"], D.install_dates("solar"), int(wcfg.get("months") or 12))
+    if not rows:
+        return bad("No open repair is a warranty claim right now" + (f" ({', '.join(f'{n} {k}' for k, n in skipped.items())})." if skipped else "."))
+    inst, now_photo = claim_photos()
+    zdata, xdata = field.claim_pack(wcfg.get("supplier"), rows, inst, now_photo)
+    stamp = field.now_stamp()
+    zname, xname = f"Warranty_claim_{stamp}.zip", f"Warranty_claim_{stamp}.xlsx"
+    (DATA / "exports" / zname).write_bytes(zdata)
+    (DATA / "exports" / xname).write_bytes(xdata)
+    sup = wcfg.get("supplier") or "Supplier"
+    subject = f"Warranty claim: {len(rows)} solar lamp{'s' if len(rows) != 1 else ''}"
+    plain, rich = mail.letter("Solar Light", f"Dear {sup},",
+                              [f"We are claiming warranty for {len(rows)} solar lamps that stopped working properly within the warranty period.",
+                               "The attached sheet lists each lamp with its date installed, the problem and the photos we hold."], user(),
+                              summary=[("Lamps claimed", len(rows)), ("Warranty", f"{wcfg.get('months') or 12} months from installation")],
+                              sections=[(None, [], (["Lamp", "Community", "Installed", "Days in use", "Problem"],
+                                                    [[r["lamp"], r["comm"], r["installed"], r["age"], r["problem"]] for r in rows]))],
+                              asks=["Confirm the claim and when replacements or repairs will reach the communities."],
+                              attachments=["Warranty claim (Excel)", "Photos (in the claim zip, sent separately if large)"])
+    eid = save_email("solar", "Warranty claim", "Supplier", wcfg.get("email", ""), "", subject, plain, rich, [str(DATA / "exports" / xname)])
+    S.audit(user(), "made a warranty claim", f"{len(rows)} lamps; {zname}")
+    return ok(f"Warranty claim made for {len(rows)} lamps: the zip with photos is downloading and an email to {sup} is drafted.",
+              go="emails", email=eid, download=f"/download/{zname}")
 
 
 # ------------------------------------------------------------------ contact directory

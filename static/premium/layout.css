@@ -115,6 +115,10 @@ details.pwreset[open] form{position:absolute;right:0;top:calc(100% + 6px);z-inde
 .ocrnum .big{font-size:22px;font-weight:700;letter-spacing:.04em;font-variant-numeric:tabular-nums}
 .ocrnum.match{background:var(--good-l)}.ocrnum.mismatch{background:var(--bad-l)}.ocrnum.none{background:var(--warn-l)}
 .ocrnum .why{flex-basis:100%;font-size:12px;color:var(--muted);margin:0}
+/* ---- 1.6: reminders, feedback */
+.remind{border-top:1px solid var(--line);padding:10px 0}.remhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.remacts{margin-left:auto;display:flex;gap:6px;align-items:center}
+pre.remtext{white-space:pre-wrap;font:inherit;font-size:12.5px;background:var(--bg);border-radius:8px;padding:8px 10px;margin:6px 0 0}
+blockquote.fbq{margin:6px 0;padding:6px 10px;border-left:3px solid var(--plum-l);background:var(--bg);border-radius:0 8px 8px 0}
 /* ---- 1.4: repeat mistakes heat grid, workload */
 .heat td.hm1{background:#FCEDEE}.heat td.hm2{background:#F6C9CC}.heat td.hm3{background:#E9969B;color:#fff}.heat td.rep{font-weight:700;outline:2px solid var(--bad);outline-offset:-2px}
 .heat th{white-space:normal;min-width:70px;font-size:11px}
