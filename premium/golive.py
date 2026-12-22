@@ -27,12 +27,12 @@ WORK = (("review", "review stages"), ("flagdec", "flag decisions"), ("sendback",
 DBFILE_KINDS = ("allocation", "dbfile")
 
 
-def backup(store, data_dir):
+def backup(store, data_dir, out=None, prefix="before_wipe"):
     """Zip the database (a consistent copy) and the data folders. Returns the zip's path."""
     data_dir = Path(data_dir)
-    out = data_dir / "backups"
+    out = Path(out) if out else data_dir / "backups"
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"before_wipe_{datetime.now():%Y-%m-%d_%H%M%S}.zip"
+    path = out / f"{prefix}_{datetime.now():%Y-%m-%d_%H%M%S}.zip"
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "solar.db"
         with store.lock:

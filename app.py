@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
-from premium import db as dbm, engines, golive, mail, mapsvg, monitor as mon_mod, packs, users as users_mod, view  # noqa: E402
+from premium import backups, db as dbm, engines, golive, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
@@ -53,6 +53,7 @@ app.jinja_env.filters["nicedate"] = nicedate
 DATA = data_dir()
 DATA.mkdir(parents=True, exist_ok=True)
 (DATA / "exports").mkdir(exist_ok=True)
+RESTORED = backups.apply_pending(DATA)   # a backup chosen on the Backups page goes back before the database opens
 S = store.Store(DATA)
 D = dbm.DB(S)
 PLACES = Places(DATA)
@@ -62,9 +63,11 @@ W = Work(S, D, PLACES, DATA, os.environ.get("SOLAR_USER") or "")
 
 U = users_mod.Users(S)
 CUR = threading.local()                 # who is signed in, for this request
+LAST_WHO = [""]                         # the last person who used the app (shown to teammates)
 COOKIE = "pp_session"
 PUBLIC = ("/login", "/setup", "/health", "/api/quit", "/favicon.ico")
-ADMIN_ONLY = ("/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines")
+ADMIN_ONLY = ("/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines",
+              "/api/team/connect", "/api/team/leave", "/api/backup", "/api/restore", "/api/update/publish", "/api/update/install")
 
 
 def me():
@@ -90,6 +93,7 @@ def sign_in_guard():
     if not u:
         return (jsonify(ok=False, login=True, toast="Please sign in again."), 401) if wants_json else redirect("/login")
     CUR.u = u
+    LAST_WHO[0] = u.get("display_name") or u["username"]
     if u.get("must_change") and path not in ("/password", "/logout"):
         return (jsonify(ok=False, login=True, toast="Choose your own password first."), 401) if wants_json else redirect("/password")
     if request.method == "POST" and path.startswith("/api/"):
@@ -249,6 +253,11 @@ def save_email(project, kind, key, to, cc, subject, plain, rich, attach=(), stat
 # ------------------------------------------------------------------ the app page
 @app.route("/")
 def index():
+    if backups.auto_due(S):
+        try:
+            backups.make(S, DATA, "auto")
+        except Exception:      # noqa: BLE001  (a missing USB disk must not stop the page)
+            pass
     ctx = view.build(W, user())
     ctx["checks_js"] = [[name, key] for name, key, _ in CHECKS]
     ctx["rounds_js"] = [[r["key"], r["short"]] for r in ctx["mon"]["rounds"]]
@@ -256,7 +265,10 @@ def index():
     ctx.update(me=u, role=u.get("role", "viewer"), roles=users_mod.ROLES, role_short=users_mod.ROLE_SHORT,
                logins=U.all() if u.get("role") == "admin" else [],
                tess=engines.tesseract_status(DATA), pkgs=engines.packages(), installer_page=engines.INSTALLER_PAGE,
-               engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S), data_path=str(DATA))
+               engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S), data_path=str(DATA),
+               team_cfg=team.settings(S), team_devices=team.devices(S),
+               backup_list=backups.listing(S, DATA) if u.get("role") == "admin" else [], backup_dir=str(backups.folder(S, DATA)),
+               backup_auto=S.get("backup_auto") or False, backup_hour=S.get("backup_hour") or 12, restored=RESTORED)
     return render_template("premium/index.html", app_name=APP_NAME, version=VERSION, icons=icons(), **ctx)
 
 
@@ -1081,8 +1093,8 @@ def api_golive():
 def download_backup(name):
     if (me() or {}).get("role") != "admin":
         abort(403)
-    p = DATA / "backups" / Path(name).name
-    if not p.exists():
+    p = backups.find(S, DATA, name)
+    if not p or not p.exists():
         abort(404)
     return send_file(p, as_attachment=True, download_name=p.name)
 
@@ -1112,6 +1124,76 @@ def api_engines():
     if found:
         return ok((msg + " " if msg else "") + f"Tesseract is ready ({found}). Numbers are read again on the next page load.", go="engines")
     return ok((msg + " " if msg else "") + "Tesseract is still not found.", go="engines", warn=True)
+
+
+# ------------------------------------------------------------------ team sharing (shared OneDrive folder)
+@app.route("/api/team/connect", methods=["POST"])
+def api_team_connect():
+    good, msg = team.connect(S, request.form.get("folder", ""), request.form.get("device", ""), user())
+    if not good:
+        return bad(msg)
+    S.audit(user(), "connected to the team folder", team.settings(S)["folder"])
+    good2, msg2 = team.sync(S, D, W, DATA, user(), VERSION)
+    return ok(msg + " " + msg2, go="team")
+
+
+@app.route("/api/team/leave", methods=["POST"])
+def api_team_leave():
+    team.disconnect(S)
+    S.audit(user(), "left the team folder", "")
+    return ok("This laptop no longer shares. Its work stays here, and what it shared stays with the team.", go="team")
+
+
+@app.route("/api/team/sync", methods=["POST"])
+def api_team_sync():
+    good, msg = team.sync(S, D, W, DATA, user(), VERSION)
+    return ok(msg, go="team") if good else bad(msg)
+
+
+# ------------------------------------------------------------------ backups
+@app.route("/api/backup", methods=["POST"])
+def api_backup():
+    f = request.form
+    a = f.get("action", "now")
+    if a == "folder":
+        good, msg = backups.set_folder(S, DATA, f.get("folder", ""))
+        return ok(msg, go="backups") if good else bad(msg)
+    if a == "auto":
+        S.put("backup_auto", f.get("auto") == "1")
+        try:
+            S.put("backup_hour", max(0, min(23, int(f.get("hour") or 12))))
+        except ValueError:
+            return bad("The hour must be a number from 0 to 23.")
+        return ok("Automatic backup " + ("on." if f.get("auto") == "1" else "off."), go="backups")
+    try:
+        p = backups.make(S, DATA, "manual")
+    except Exception as e:     # noqa: BLE001
+        return bad(f"The backup could not be made ({e}).")
+    S.audit(user(), "made a backup", p.name)
+    return ok(f"Backup made: {p.name}.", go="backups", download=f"/download/backup/{p.name}")
+
+
+@app.route("/api/restore", methods=["POST"])
+def api_restore():
+    f = request.form
+    up = request.files.get("file")
+    if up:
+        tmp = DATA / "backups" / f"uploaded_{datetime.now():%Y%m%d_%H%M%S}.zip"
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(up.read())
+        z = tmp
+    else:
+        z = backups.find(S, DATA, f.get("name", ""))
+        if not z:
+            return bad("Pick a backup from the list, or choose a backup file.")
+    if f.get("confirm", "").strip().upper() != "RESTORE":
+        return bad("Type RESTORE to confirm. Nothing was changed.")
+    good, msg = backups.stage(S, DATA, z)
+    if not good:
+        return bad(msg)
+    S.audit(user(), "chose a backup to put back", f"{z.name}; safety copy {msg}")
+    return ok(f"Ready: a safety copy ({msg}) was made. Close the app and open it again from the desktop icon; {z.name} is put back as it starts.",
+              go="backups")
 
 
 # ------------------------------------------------------------------ setup: settings, templates, projects
@@ -1317,6 +1399,7 @@ def main():
     print(f"{APP_NAME} {VERSION}: {url}  (data in {DATA})")
     if not os.environ.get("SOLAR_NO_BROWSER"):
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    team.start_background(S, D, W, DATA, lambda: LAST_WHO[0], VERSION)
     from waitress import serve
     serve(app, host="127.0.0.1", port=port, threads=6)
 

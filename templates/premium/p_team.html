@@ -1,0 +1,60 @@
+{# Settings: team sharing, backups, troubleshooting #}
+<section class="pg" id="p-team" data-title="Team sharing">
+<div class="pagehead"><div><h1>Team sharing</h1><p class="muted">Share reviews, flags, dates, answers, uploads, templates and logins with the team through one OneDrive folder everyone syncs. Each laptop keeps its own copy and works offline; when two people change the same thing, the later change wins.</p></div>
+{% if team_cfg.folder %}<div class="pageacts"><button type="button" class="primary" data-api="/api/team/sync">{{ icon('refresh',14) }} Share now</button></div>{% endif %}</div>
+<div class="cols">
+{% if team_cfg.folder %}
+<section class="card"><h2>{{ si('layers') }} This laptop</h2>
+<p><span class="chip ok">{{ icon('check',13) }} Sharing</span> as <b>{{ team_cfg.device }}</b></p>
+<p class="small">Team folder: <code>{{ team_cfg.folder }}</code></p>
+<p class="small muted">Last shared: {{ team_cfg.last or 'not yet' }}. The app shares every minute while it is open.</p>
+{% if team_cfg.error %}<p class="small bad-text">{{ team_cfg.error }}</p>{% endif %}
+{% if role == 'admin' %}<button type="button" class="small ghost" data-api="/api/team/leave" data-confirm="Stop sharing from this laptop? Its work stays here.">Stop sharing from this laptop</button>{% endif %}</section>
+<div class="card flush"><div class="tblwrap"><table class="tbl rows" data-teamlist><tr><th>Laptop</th><th>Signed in</th><th>Last shared</th><th>Version</th><th></th></tr>
+{% for d in team_devices %}<tr><td><b>{{ d.name }}</b>{{ ' (this laptop)' if d.me }}</td><td>{{ d.who or '—' }}</td><td class="small">{{ d.at or '—' }}</td><td class="small">{{ d.version or '—' }}</td><td>{% if d.online %}<span class="chip ok">Online</span>{% else %}<span class="chip warn">Offline</span>{% endif %}</td></tr>{% else %}<tr><td colspan="5" class="muted">No laptops yet.</td></tr>{% endfor %}
+</table></div></div>
+{% elif role == 'admin' %}
+<form class="card" data-apiform="/api/team/connect"><h2>{{ si('layers') }} Connect to a team folder</h2>
+<ol class="howsteps small"><li>The first admin picks a folder in their OneDrive (for example <code>OneDrive\Premium Project</code>) and connects: the app makes a "Premium Project team" folder in it.</li><li>They share that folder with the team in OneDrive (Share, then add people).</li><li>Each teammate adds the shared folder to their OneDrive ("Add shortcut to My files"), waits for it to sync, then connects to the same folder here.</li></ol>
+<div class="formrow"><label>Folder on this laptop<input name="folder" placeholder="C:\Users\you\OneDrive\Premium Project" required></label></div>
+<div class="formrow"><label>Name of this laptop<input name="device" value="{{ team_cfg.device }}"></label></div>
+<p class="small muted">Keep the folder private to the team: whoever can write in it can share work and logins with every laptop.</p>
+<div class="btnrow"><button type="submit" class="primary">Connect and share</button></div></form>
+{% else %}
+<section class="card"><p>{{ icon('lock') }} Team sharing is not set up on this laptop. An admin can connect it here.</p></section>
+{% endif %}
+<section class="card"><h2>{{ icon('info') }} What is shared</h2>
+<ul class="small"><li>SW Maps exports, database files and templates</li><li>Review stages, flag and check decisions, corrections, send-back lines, justifications</li><li>Dates installed, farmer names, monitoring answers, repairs, follow-up plans, seals</li><li>Users and logins, assignments and the contact directory</li></ul>
+<p class="small muted">Not shared: email drafts (each person drafts and sends from their own Outlook), proof packs, check settings, removing an upload, and a Before-going-live wipe.</p></section>
+</div>
+</section>
+
+<section class="pg" id="p-backups" data-title="Backups">
+<div class="pagehead"><div><h1>Backups</h1><p class="muted">One zip holds this laptop's work: the database (reviews, decisions, users, contacts, settings, audit trail) and its files.</p></div>
+{% if role == 'admin' %}<div class="pageacts"><button type="button" class="primary" data-api="/api/backup" data-f-action="now">{{ icon('download',14) }} Back up now</button></div>{% endif %}</div>
+{% if restored %}<div class="banner ok">{{ icon('check') }} {{ restored }}</div>{% endif %}
+{% if role != 'admin' %}<div class="card"><p>{{ icon('lock') }} Only an admin can make or restore backups.</p></div>{% else %}
+<div class="cols">
+<form class="card" data-apiform="/api/backup"><h2>{{ icon('archive') }} Where backups go</h2><input type="hidden" name="action" value="folder">
+<p class="small">Now: <code>{{ backup_dir }}</code></p>
+<div class="formrow"><label>Folder (a USB disk, a second drive or your own OneDrive)<input name="folder" placeholder="for example E:\Premium backups"></label></div>
+<p class="small muted">Not the team folder or the data folder. Leave it empty to use the data folder's backups folder, which only protects against mistakes.</p>
+<div class="btnrow"><button type="submit" class="ghost">Save folder</button></div></form>
+<form class="card" data-apiform="/api/backup"><h2>{{ icon('clock') }} Automatic backup</h2><input type="hidden" name="action" value="auto">
+<label class="check"><input type="checkbox" name="auto" value="1"{{ ' checked' if backup_auto }}> Make one a day</label>
+<div class="formrow"><label>After this hour (0 to 23)<input name="hour" inputmode="numeric" value="{{ backup_hour }}"></label></div>
+<p class="small muted">Made the first time the app is open after that hour. The newest 7 are kept; ones made by hand are never removed.</p>
+<div class="btnrow"><button type="submit" class="ghost">Save</button></div></form>
+</div>
+<div class="card flush"><div class="tblwrap"><table class="tbl rows" data-backuplist><tr><th>Backup</th><th>Kind</th><th>When</th><th>Size</th><th></th></tr>
+{% for b in backup_list %}<tr><td class="small">{{ b.name }}</td><td>{{ b.kind }}</td><td class="small">{{ b.at }}</td><td class="small">{{ b.size }}</td><td class="acts"><a class="button small ghost" href="/download/backup/{{ b.name }}">{{ icon('download',14) }} Download</a>
+<details class="pwreset"><summary class="button small ghost">Restore</summary><form data-apiform="/api/restore"><input type="hidden" name="name" value="{{ b.name }}"><span class="small">Puts this backup back the next time the app starts. A safety copy is made first.</span><input name="confirm" placeholder="Type RESTORE" autocomplete="off" required aria-label="Type RESTORE to confirm"><button type="submit" class="small danger">Restore</button></form></details></td></tr>
+{% else %}<tr><td colspan="5" class="muted">No backups yet.</td></tr>{% endfor %}</table></div></div>
+<form class="card" data-apiform="/api/restore" enctype="multipart/form-data"><h2>{{ icon('upload') }} Restore from a file</h2>
+<p class="small">For a replacement laptop, or a backup kept on a USB disk. A safety copy of this laptop is made first; the backup goes back as the app next starts, and this laptop keeps its team link.</p>
+<div class="formrow"><label>Backup zip<input type="file" name="file" accept=".zip" required></label><label>Type RESTORE<input name="confirm" autocomplete="off" required></label></div>
+<div class="btnrow"><button type="submit" class="danger">Restore</button><button type="button" class="ghost" data-api="/api/quit" data-confirm="Close the app now? Open it again from the desktop icon.">Close the app now</button></div></form>
+{% endif %}
+</section>
+
+<section class="pg" id="p-trouble" data-title="Troubleshooting"></section>

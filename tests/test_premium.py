@@ -338,3 +338,74 @@ def test_reset_password_tool(client, monkeypatch):
     assert reset_password.main() == 0
     from premium import users as users_mod
     assert users_mod.check_password(client.mod.U.get("tester")["password_hash"], "new-admin-pass")
+
+
+def _laptop(root, demo, name):
+    from solar import store
+    from solar.places import Places
+    from premium import db as dbm, users as users_mod
+    from premium.work import Work
+    d = root / name
+    (d / "exports").mkdir(parents=True)
+    S = store.Store(d)
+    D = dbm.DB(S)
+    W = Work(S, D, Places(d), d, name)
+    users_mod.Users(S)
+    return S, D, W, d
+
+
+def test_team_sharing_between_two_laptops(demo, tmp_path):
+    from premium import team, users as users_mod
+    shared = tmp_path / "OneDrive"
+    shared.mkdir()
+    A = _laptop(tmp_path, demo, "a")
+    B = _laptop(tmp_path, demo, "b")
+    SA, DA, WA, da = A
+    SB, DB_, WB, db_ = B
+    assert team.connect(SA, str(shared), "laptop-a", "Ada")[0]
+    assert team.connect(SB, str(shared), "laptop-b", "Bo")[0]
+    data = (demo / "2_installation_SAMPLE.zip").read_bytes()
+    uid, _ = SA.add_upload("i.zip", data, "swmaps", "Ada")
+    DA.set_upx(uid, project="solar", purpose="installation", released=1)
+    WA.invalidate()
+    items, _ = WA.items("solar")
+    cap = items[0]["id"]
+    DA.set_stage(cap, "submitted", "Ada", comment="looks right", lamp=items[0]["num"])
+    users_mod.Users(SA).add("ada", "Ada", "admin", "pass-word-1", must_change=0)
+    assert team.sync(SA, DA, WA, da, "Ada", "1.4")[0]
+    ok_, msg = team.sync(SB, DB_, WB, db_, "Bo", "1.4")
+    assert ok_ and "laptop-a" in msg
+    WB.invalidate()
+    itemsB, _ = WB.items("solar")
+    assert len(itemsB) == len(items)
+    assert DB_.one("select stage from review where cap=?", cap)["stage"] == "submitted"
+    assert users_mod.Users(SB).get("ada")
+    # a later change on B wins back on A (times are kept to the second)
+    import time
+    time.sleep(1.1)
+    DB_.set_stage(cap, "approved", "Bo", lamp=items[0]["num"])
+    team.sync(SB, DB_, WB, db_, "Bo", "1.4")
+    team.sync(SA, DA, WA, da, "Ada", "1.4")
+    assert DA.one("select stage from review where cap=?", cap)["stage"] == "approved"
+    names = {d["name"] for d in team.devices(SA)}
+    assert names == {"laptop-a", "laptop-b"}
+
+
+def test_backup_and_restore(demo, tmp_path):
+    from premium import backups
+    S, D, W, d = _laptop(tmp_path, demo, "c")
+    S.add_upload("i.zip", (demo / "2_installation_SAMPLE.zip").read_bytes(), "swmaps", "T")
+    z = backups.make(S, d, "manual")
+    assert backups.check(z)[0] and backups.listing(S, d)[0]["kind"] == "By hand"
+    assert not backups.set_folder(S, d, str(d / "inside"))[0]
+    S.put("team_device", "keep-me")
+    good, safety = backups.stage(S, d, z)
+    assert good and (d / backups.PENDING).exists()
+    S.db.execute("delete from uploads")
+    S.db.commit()
+    S.db.close()
+    assert backups.apply_pending(d) == "A backup was put back."
+    import sqlite3
+    con = sqlite3.connect(str(d / "solar.db"))
+    assert con.execute("select count(*) from uploads").fetchone()[0] == 1
+    assert '"keep-me"' in con.execute("select value from settings where key='team_device'").fetchone()[0]

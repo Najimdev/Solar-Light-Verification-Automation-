@@ -27,7 +27,8 @@ PAGES = {"dash": ["dash", "Dashboard", None], "queue": ["review", "Review queue"
          "emails": ["emails", "Emails", "Reports and proof"], "vpack": ["vpack", "Community proof packs", "Reports and proof"],
          "archive": ["archive", "Proof archive", "Reports and proof"], "audit": ["audit", "Audit trail", "Reports and proof"],
          "settings": ["settings", "Settings", "Setup"], "users": ["users", "Users", "Setup"], "engines": ["engines", "Engines", "Setup"],
-         "golive": ["golive", "Before going live", "Setup"], "project": ["project", "Project overview", "Project monitoring"],
+         "golive": ["golive", "Before going live", "Setup"], "team": ["team", "Team sharing", "Setup"], "backups": ["backups", "Backups", "Setup"],
+         "trouble": ["trouble", "Troubleshooting", "Setup"], "project": ["project", "Project overview", "Project monitoring"],
          "rounds": ["rounds", "Monitoring rounds", "Project monitoring"], "survey": ["rounds", "Monitoring survey", "Project monitoring"],
          "follow": ["follow", "Follow-up visits", "Project monitoring"], "missues": ["missues", "Monitoring issues", "Project monitoring"],
          "reports": ["reports", "Reports", "Project monitoring"], "projects": ["projects", "All projects", "Projects"],
@@ -53,8 +54,9 @@ GROUPS = [
     dict(key="projects", go="projects", label="Projects", icon="layers", section="Setup",
          tabs=[("projects", "All projects", "layers", None), ("addproj", "Add project", "plus", None), ("template", "Templates and fields", "upload", None)]),
     dict(key="settings", go="settings", label="Settings", icon="gear",
-         tabs=[("settings", "Settings", "gear", None), ("users", "Users", "users", None), ("engines", "Engines", "hash", "engines"),
-               ("golive", "Before going live", "archive", None)]),
+         tabs=[("settings", "Settings", "gear", None), ("users", "Users", "users", None), ("team", "Team sharing", "layers", None),
+               ("engines", "Engines", "hash", "engines"), ("backups", "Backups", "archive", None), ("golive", "Before going live", "alert", None),
+               ("trouble", "Troubleshooting", "info", None)]),
     dict(key="help", go="whatsnew", label="Help", icon="info", tabs=[("whatsnew", "What's new", "info", None), ("arch", "How the app works", "doc", None)]),
 ]
 SI = {"lamp", "layers", "plus", "eye", "play", "seal", "hash"}     # icons drawn by sicons.html, the rest by _icons.html
