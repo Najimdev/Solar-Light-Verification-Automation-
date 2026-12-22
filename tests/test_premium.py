@@ -83,6 +83,13 @@ def test_mail_uses_the_premium_design():
 
 
 # ---------------------------------------------------------------- the app itself (needs flask)
+def has_cookie(c, name):
+    """The test client holds this cookie (real Flask's client, or the stand-in used where Flask can't be installed)."""
+    if hasattr(c, "get_cookie"):
+        return c.get_cookie(name) is not None
+    return name in getattr(c, "jar", {})
+
+
 @pytest.fixture(scope="module")
 def client(demo, tmp_path_factory):
     pytest.importorskip("flask")
@@ -93,7 +100,7 @@ def client(demo, tmp_path_factory):
     c = app.app.test_client()
     assert c.get("/").headers.get("Location") == "/setup"                   # no logins yet: make the first admin
     r = c.post("/setup", data={"display_name": "Test Reviewer", "username": "tester", "password": "pass-word-1", "password2": "pass-word-1"})
-    assert r.status_code == 302 and "pp_session" in c.jar
+    assert r.status_code == 302 and has_cookie(c, "pp_session")
 
     def up(path, **form):
         data = dict(form)
@@ -225,6 +232,10 @@ def test_no_python_leaks_on_any_page(client):
         pages[f"/frag/lamp/{L['id']}"] = c.get(f"/frag/lamp/{L['id']}").get_data(as_text=True)
     for v in c.mod.D.visits("solar"):
         pages[f"/frag/survey/{v['id']}"] = c.get(f"/frag/survey/{v['id']}").get_data(as_text=True)
+    for pid in c.mod.LAZY:
+        r = c.get(f"/frag/page/{pid}")
+        assert r.status_code == 200, pid
+        pages[f"/frag/page/{pid}"] = r.get_data(as_text=True)
     bad = re.compile(r"built-in method|bound method|object at 0x|Undefined|>\s*None\s*<|\{\{|\{%")
     for url, html in pages.items():
         text = re.sub(r"<script.*?</script>", "", html, flags=re.S)
@@ -250,7 +261,7 @@ def test_logins_and_roles(client):
     assert v.get("/").headers.get("Location") == "/password"
     r = v.post("/password", data={"current": "first-pass-1", "new": "ada-own-pass", "new2": "ada-own-pass"})
     assert r.headers.get("Location") == "/"
-    html = v.get("/").get_data(as_text=True)
+    html = v.get("/").get_data(as_text=True) + v.get("/frag/page/users").get_data(as_text=True)
     assert "Ada Viewer" in html and "Only an admin can add or change users" in html
     r = v.post("/api/settings", data={"lamp_min": "1"})
     assert r.status_code == 403 and not r.get_json()["ok"]
@@ -270,7 +281,9 @@ def test_engines_page(client, tmp_path):
     import zipfile
     c, app = client, client.mod
     html = c.get("/").get_data(as_text=True)
-    assert 'id="p-engines"' in html and "Tesseract OCR" in html and "UB-Mannheim" in html
+    assert 'id="p-engines"' in html and 'data-lazy="engines"' in html                      # made only when opened
+    html = c.get("/frag/page/engines").get_data(as_text=True)
+    assert "Tesseract OCR" in html and "UB-Mannheim" in html
     r = c.post("/api/engines", data={"action": "zip", "file": (io.BytesIO(b"not a zip"), "t.zip")})
     assert not r.get_json()["ok"]
     bio = io.BytesIO()
@@ -497,8 +510,9 @@ def test_updates_are_signed(tmp_path, demo):
 def test_troubleshooting_page(client):
     c = client
     c.post("/login", data={"username": "tester", "password": "new-admin-pass"})      # the password tool test changed it
-    html = c.get("/").get_data(as_text=True)
+    html = c.get("/frag/page/trouble").get_data(as_text=True)
     assert 'id="p-trouble"' in html and "Download details for support" in html
+    assert c.get("/frag/page/nope").status_code == 404
     assert c.get("/download/diagnostics.txt").status_code == 200
     j = ok(c.post("/api/trouble", data={"action": "dbcheck"}))
     assert "database is whole" in j["toast"]

@@ -102,4 +102,5 @@ under Group packs. Nothing is ever sent by the app.
 
 ## Tests
 
-`python -m pytest tests -q` runs on made-up data (`tools/make_demo.py`); no farmer data is stored in this repository.
+Every pull request runs the code check and all tests on GitHub (`.github/workflows/ci.yml`), with the real Flask.
+Locally: `python -m pytest tests -q` runs on made-up data (`tools/make_demo.py`); no farmer data is stored in this repository.

@@ -19,7 +19,7 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from urllib.parse import unquote
 
 from . import template as tpl_mod

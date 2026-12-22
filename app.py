@@ -290,6 +290,46 @@ def save_email(project, kind, key, to, cc, subject, plain, rich, attach=(), stat
                        file=name, attach=json.dumps([Path(a).name for a in attach]), status=status)
 
 
+# ------------------------------------------------------------------ pages made only when opened (heavy Setup and report pages)
+LAZY = {"users": ("Users", "p_admin.html"), "engines": ("Engines", "p_admin.html"), "golive": ("Before going live", "p_admin.html"),
+        "team": ("Team sharing", "p_team.html"), "backups": ("Backups", "p_team.html"), "trouble": ("Troubleshooting", "p_team.html"),
+        "workload": ("Workload", "p_insight.html"), "mistakes": ("Repeat mistakes", "p_insight.html"),
+        "learning": ("Learning", "p_insight.html"), "contacts": ("Contact directory", "p_insight.html")}
+
+
+def lazy_ctx(file):
+    u = me() or {}
+    admin = u.get("role") == "admin"
+    ctx = dict(me=u, role=u.get("role", "viewer"), roles=users_mod.ROLES, role_short=users_mod.ROLE_SHORT, file=file)
+    if file == "p_admin.html":
+        ctx.update(logins=U.all() if admin else [], tess=engines.tesseract_status(DATA), pkgs=engines.packages(),
+                   installer_page=engines.INSTALLER_PAGE, engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S),
+                   data_path=str(DATA), places_ok=PLACES.ready)
+    elif file == "p_team.html":
+        ctx.update(team_cfg=team.settings(S), team_devices=team.devices(S), team_clashes=team.clashes(S),
+                   backup_list=backups.listing(S, DATA) if admin else [], backup_dir=str(backups.folder(S, DATA)),
+                   backup_auto=S.get("backup_auto") or False, backup_hour=S.get("backup_hour") or 12, restored=RESTORED,
+                   trouble=trouble_info(), selfcheck=self_check(),
+                   log_files=sorted([f.name for f in (DATA / "logs").glob("app.log*")], reverse=True)[:10])
+    else:
+        from premium.work import title as check_title
+        its = all_items()
+        learned = D.learned()
+        codes = insight.sure_codes(learned)
+        wrows, wpeople = insight.workload(its, insight.assignments(D), [x for x in U.all() if x["active"] and x["role"] != "viewer"])
+        ctx.update(mistakes=insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3)),
+                   learning=insight.learning_rows(learned, check_title), sure_n=sum(1 for L in its if insight.is_sure(L, codes)),
+                   wrows=wrows, wpeople=wpeople, contacts=insight.contacts(D), contact_roles=insight.ROLES)
+    return ctx
+
+
+@app.route("/frag/page/<pid>")
+def frag_page(pid):
+    if pid not in LAZY:
+        abort(404)
+    return render_template("premium/lazy.html", **lazy_ctx(LAZY[pid][1]))
+
+
 # ------------------------------------------------------------------ the app page
 @app.route("/")
 def index():
@@ -303,29 +343,15 @@ def index():
     ctx["checks_js"] = [[name, key] for name, key, _ in CHECKS]
     ctx["rounds_js"] = [[r["key"], r["short"]] for r in ctx["mon"]["rounds"]]
     u = me() or {}
-    ctx.update(me=u, role=u.get("role", "viewer"), roles=users_mod.ROLES, role_short=users_mod.ROLE_SHORT,
-               logins=U.all() if u.get("role") == "admin" else [],
-               tess=engines.tesseract_status(DATA), pkgs=engines.packages(), installer_page=engines.INSTALLER_PAGE,
-               engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S), data_path=str(DATA),
-               team_cfg=team.settings(S), team_devices=team.devices(S), team_clashes=team.clashes(S),
-               backup_list=backups.listing(S, DATA) if u.get("role") == "admin" else [], backup_dir=str(backups.folder(S, DATA)),
-               backup_auto=S.get("backup_auto") or False, backup_hour=S.get("backup_hour") or 12, restored=RESTORED)
-    learned = D.learned()
-    codes = insight.sure_codes(learned)
+    ctx.update(me=u, role=u.get("role", "viewer"), role_short=users_mod.ROLE_SHORT, selfcheck=sc,
+               lazy_pages=[(k, v[0]) for k, v in LAZY.items()],
+               inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
+               status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True))
+    codes = insight.sure_codes(D.learned())
     assign = insight.assignments(D)
     for L in ctx["qrows"]:
         L["who"] = assign.get((L["proj"], L["group"]), "")
         L["sure"] = insight.is_sure(L, codes)
-    its = all_items()
-    wrows, wpeople = insight.workload(its, assign, [x for x in U.all() if x["active"] and x["role"] != "viewer"])
-    from premium.work import title as check_title
-    ctx.update(mistakes=insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3)),
-               learning=insight.learning_rows(learned, check_title), sure_n=sum(1 for L in ctx["qrows"] if L["sure"]),
-               wrows=wrows, wpeople=wpeople, contacts=insight.contacts(D), contact_roles=insight.ROLES,
-               inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
-               status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True),
-               trouble=trouble_info(), selfcheck=sc,
-               log_files=sorted([f.name for f in (DATA / "logs").glob("app.log*")], reverse=True)[:10])
     return render_template("premium/index.html", app_name=APP_NAME, version=VERSION, icons=icons(), **ctx)
 
 

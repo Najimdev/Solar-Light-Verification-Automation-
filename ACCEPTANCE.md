@@ -188,6 +188,19 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 - [ ] App updates: on the admin's laptop, Publish this version puts a signed copy in the team folder; on another laptop the page offers Install version ..., then close and reopen the app
 - [ ] A changed or unsigned update in the team folder is refused
 
+## Speed and reliability (1.5)
+
+- [ ] Every pull request shows a "Checks" result on GitHub (code check and all tests with the real Flask); a red one means don't merge yet
+- [ ] Close the app and open it again: lamp pages show their read numbers at once, without reading every photo again
+- [ ] Confirming or clearing a flag, or a review decision, saves at once without the "checking" wait (the checks only run again after an upload, a setting or a template change)
+- [ ] A large SW Maps zip uploads without the laptop slowing down (photos are read from the zip only when needed)
+- [ ] Settings, Users, Engines, Team sharing, Backups, Troubleshooting, Workload, Repeat mistakes, Learning and Contacts load when you open them, so Home opens faster
+- [ ] Each morning the self-check runs; if the database, audit trail, newest backup, disk space or team folder has a problem, Home shows a warning with "Check again"
+- [ ] Each backup shows "Checked" in the list (opened again and its database checked); a wipe stops if its backup fails the check
+- [ ] Team sharing: when two laptops change the same lamp within half an hour, "Changed on two laptops at once" lists both; Keep mine or Keep theirs settles it on every laptop
+- [ ] Troubleshooting lists the daily log files (every upload, decision, share, backup and error); the admin can download them
+- [ ] Pull the plug while the app is saving (or end it in Task Manager): it opens again with the last saved work and the database check passes
+
 ## Left out on purpose (as agreed)
 
 - Two-step approval rules beyond the roles.

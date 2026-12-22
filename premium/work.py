@@ -10,7 +10,7 @@ import json
 import re
 import threading
 from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 from solar import allocation, analysis, ingest, ocr

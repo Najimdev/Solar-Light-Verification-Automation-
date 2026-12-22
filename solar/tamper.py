@@ -9,7 +9,6 @@ Photo verdicts:  suspect (a strong inconsistency)  >  check (worth asking)  >  c
 """
 import re
 from collections import Counter
-from datetime import timedelta
 from statistics import median
 
 from . import photos as ph
