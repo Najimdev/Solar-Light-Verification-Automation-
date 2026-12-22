@@ -82,8 +82,8 @@ def listing(S, data_dir):
                 else "Safety copy" if p.name.startswith("before_restore") else "By hand"
             chk = (S.get("backup_checks") or {}).get(p.name)
             out.append(dict(name=p.name, size=f"{st.st_size / 1e6:.1f} MB", at=datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
-                            kind=kind, path=str(p), checked="ok" if chk == "ok" else (chk or "")))
-    return sorted(out, key=lambda x: x["at"], reverse=True)
+                            kind=kind, path=str(p), checked="ok" if chk == "ok" else (chk or ""), mtime=st.st_mtime))
+    return sorted(out, key=lambda x: x["mtime"], reverse=True)
 
 
 def find(S, data_dir, name):

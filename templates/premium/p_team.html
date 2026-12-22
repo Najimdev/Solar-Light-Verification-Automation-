@@ -23,6 +23,11 @@
 {% else %}
 <section class="card"><p>{{ icon('lock') }} Team sharing is not set up on this laptop. An admin can connect it here.</p></section>
 {% endif %}
+{% if team_clashes %}<section class="card clashcard" data-clashes><h2>{{ icon('alert') }} Changed on two laptops at once ({{ team_clashes|length }})</h2>
+<p class="small">The later change was kept so every laptop agrees. Choose which one is right; yours goes back to everyone at the next share.</p>
+<table class="tbl small"><tr><th>What</th><th>This laptop</th><th>Other laptop</th><th></th></tr>
+{% for c in team_clashes %}<tr><td><b>{{ c.what }}</b><div class="muted">{{ c.key }}</div></td><td>{{ c.mine or '—' }}<div class="muted">{{ c.mine_by }}</div></td><td>{{ c.theirs or '—' }}<div class="muted">{{ c.theirs_by }} · {{ c.device }}</div></td>
+<td class="acts"><button type="button" class="small ghost" data-api="/api/team/clash" data-f-id="{{ c.id }}" data-f-keep="mine">Keep mine</button><button type="button" class="small ghost" data-api="/api/team/clash" data-f-id="{{ c.id }}" data-f-keep="theirs">Keep theirs</button></td></tr>{% endfor %}</table></section>{% endif %}
 <section class="card"><h2>{{ icon('info') }} What is shared</h2>
 <ul class="small"><li>SW Maps exports, database files and templates</li><li>Review stages, flag and check decisions, corrections, send-back lines, justifications</li><li>Dates installed, farmer names, monitoring answers, repairs, follow-up plans, seals</li><li>Users and logins, assignments and the contact directory</li></ul>
 <p class="small muted">Not shared: email drafts (each person drafts and sends from their own Outlook), proof packs, check settings, removing an upload, and a Before-going-live wipe.</p></section>

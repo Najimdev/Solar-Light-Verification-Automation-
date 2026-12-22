@@ -180,8 +180,29 @@ def _when(row, cols):
     return max((str(row.get(c) or "") for c in cols), default="")
 
 
-def merge_table(S, table, keys, tcols, skip, insert, rows, sha_upload):
+CLASH_MINUTES = 30
+CLASH_TABLES = {"review", "flagdec", "decisions", "install", "corrections", "just", "visits", "missues", "assign"}
+QUIET = {"at", "by", "edited", "updated", "opened", "asked", "answered", "last_reminder", "reminders", "changed_at", "last_login"}
+
+
+def _clash_schema(S):
+    S.db.execute("create table if not exists clashes(id integer primary key, tbl text, key text, mine text, theirs text, "
+                 "kept text, device text, at text, state text default 'open')")
+
+
+def _minutes_apart(a, b):
+    try:
+        return abs((datetime.fromisoformat(str(a).replace("T", " ")) - datetime.fromisoformat(str(b).replace("T", " "))).total_seconds()) / 60
+    except ValueError:
+        return 1e9
+
+
+def merge_table(S, table, keys, tcols, skip, insert, rows, sha_upload, since="", device=""):
+    """Take one table's rows. When this laptop changed the same row since it last shared, and the other change is
+    within half an hour and says something different, the later change is kept (so every laptop agrees) and both
+    are written down as a clash for a person to choose on the Team sharing page."""
     n = 0
+    _clash_schema(S)
     try:
         cols = [r[1] for r in S.db.execute(f"pragma table_info({table})")]
     except Exception:              # noqa: BLE001
@@ -205,7 +226,14 @@ def merge_table(S, table, keys, tcols, skip, insert, rows, sha_upload):
             S.db.execute(f"insert into {table}({','.join(r)}) values({','.join('?' * len(r))})", list(r.values()))
             n += 1
         elif tcols and _later(_when(r, tcols), _when(dict(cur), tcols)):
+            mine = dict(cur)
             sets = {k: v for k, v in r.items() if k not in keys}
+            differs = [k for k, v in sets.items() if k not in QUIET and str(mine.get(k) or "") != str(v or "")]
+            if (table in CLASH_TABLES and differs and since and _later(_when(mine, tcols), since)
+                    and _minutes_apart(_when(mine, tcols), _when(r, tcols)) <= CLASH_MINUTES):
+                S.db.execute("insert into clashes(tbl,key,mine,theirs,kept,device,at) values(?,?,?,?,?,?,?)",
+                             (table, json.dumps({k: r[k] for k in keys}, default=str), json.dumps(mine, default=str),
+                              json.dumps(r, default=str), "theirs", device, now()))
             if sets:
                 S.db.execute(f"update {table} set {', '.join(k + '=?' for k in sets)} where {where}", [*sets.values(), *[r[k] for k in keys]])
                 n += 1
@@ -292,13 +320,64 @@ def _take_one(S, D, W, data_dir, d, pay, who):
     sha_upload = {sha: uid for sha, uid in local.items()}
     tables = pay.get("tables", {})
     with S.lock:
+        since = S.get("team_last") or ""
         for table, keys, tcols, skip, insert in SHARED + EXTRA:
-            n += merge_table(S, table, keys, tcols, skip, insert, tables.get(table, []), sha_upload)
+            n += merge_table(S, table, keys, tcols, skip, insert, tables.get(table, []), sha_upload, since, d.name)
         S.db.commit()
     if n:
         W.invalidate()
         S.audit(who or "team sharing", "took the team's work", f"{n} changes from {d.name}")
     return n
+
+
+# ------------------------------------------------------------------ clashes a person chooses between
+SHOWN = {"review": ("stage", "comment"), "flagdec": ("state",), "decisions": ("state", "answer", "note"), "install": ("day",),
+         "corrections": ("value",), "just": ("state", "answer"), "visits": ("state", "hours", "damage", "uses", "feedback"),
+         "missues": ("stage", "owner", "problem"), "assign": ("username",)}
+WHAT = {"review": "Review stage", "flagdec": "Flag decision", "decisions": "Check decision", "install": "Date installed",
+        "corrections": "Correction", "just": "Justification", "visits": "Monitoring answers", "missues": "Repair", "assign": "Reviewer"}
+
+
+def clashes(S):
+    with S.lock:
+        _clash_schema(S)
+        rows = [dict(r) for r in S.db.execute("select * from clashes where state='open' order by id desc limit 100")]
+    out = []
+    for r in rows:
+        mine, theirs = json.loads(r["mine"]), json.loads(r["theirs"])
+        cols = SHOWN.get(r["tbl"], ())
+        out.append(dict(id=r["id"], what=WHAT.get(r["tbl"], r["tbl"]), key=", ".join(f"{v}" for v in json.loads(r["key"]).values()),
+                        device=r["device"], mine=", ".join(f"{c}: {mine.get(c)}" for c in cols if mine.get(c) not in (None, "")),
+                        theirs=", ".join(f"{c}: {theirs.get(c)}" for c in cols if theirs.get(c) not in (None, "")),
+                        mine_by=mine.get("by", ""), theirs_by=theirs.get("by", "")))
+    return out
+
+
+def resolve(S, cid, keep, who):
+    """keep 'mine' puts this laptop's version back (with a new time, so it reaches every laptop); 'theirs' leaves it."""
+    with S.lock:
+        _clash_schema(S)
+        r = S.db.execute("select * from clashes where id=?", (cid,)).fetchone()
+        if not r:
+            return False, "That clash is not open any more."
+        r = dict(r)
+        if keep == "mine":
+            row = json.loads(r["mine"])
+            spec = next((x for x in SHARED + EXTRA if x[0] == r["tbl"]), None)
+            if spec:
+                _, keys, tcols, skip, _ = spec
+                if tcols:
+                    row[tcols[0]] = now()
+                if "by" in row:
+                    row["by"] = who
+                sets = {k: v for k, v in row.items() if k not in keys and k not in skip}
+                cols = [c[1] for c in S.db.execute(f"pragma table_info({r['tbl']})")]
+                sets = {k: v for k, v in sets.items() if k in cols}
+                where = " and ".join(f"{k} is ?" for k in keys)
+                S.db.execute(f"update {r['tbl']} set {', '.join(k + '=?' for k in sets)} where {where}", [*sets.values(), *[row[k] for k in keys]])
+        S.db.execute("update clashes set state=?, kept=? where id=?", ("done", keep, cid))
+        S.db.commit()
+    return True, "Your version is back and goes to the team at the next share." if keep == "mine" else "The other laptop's version stays."
 
 
 def sync(S, D, W, data_dir, who="", version=""):

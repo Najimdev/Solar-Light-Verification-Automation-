@@ -502,3 +502,49 @@ def test_troubleshooting_page(client):
     assert c.get("/download/diagnostics.txt").status_code == 200
     j = ok(c.post("/api/trouble", data={"action": "dbcheck"}))
     assert "database is whole" in j["toast"]
+
+
+def test_team_clash_is_kept_for_a_person(demo, tmp_path):
+    import time
+    from premium import team
+    shared = tmp_path / "OD"
+    shared.mkdir()
+    SA, DA, WA, da = _laptop(tmp_path, demo, "ca")
+    SB, DB_, WB, db_ = _laptop(tmp_path, demo, "cb")
+    team.connect(SA, str(shared), "pc-a", "A")
+    team.connect(SB, str(shared), "pc-b", "B")
+    data = (demo / "2_installation_SAMPLE.zip").read_bytes()
+    uid, _ = SA.add_upload("i.zip", data, "swmaps", "A")
+    DA.set_upx(uid, project="solar", purpose="installation", released=1)
+    WA.invalidate()
+    cap = WA.items("solar")[0][0]["id"]
+    team.sync(SA, DA, WA, da, "A")
+    team.sync(SB, DB_, WB, db_, "B")
+    time.sleep(1.1)
+    DA.set_stage(cap, "draft", "A", comment="mine")
+    time.sleep(1.1)
+    DB_.set_stage(cap, "returned", "B", comment="theirs")
+    team.sync(SB, DB_, WB, db_, "B")
+    team.sync(SA, DA, WA, da, "A")
+    assert DA.one("select stage from review where cap=?", cap)["stage"] == "returned"     # the later change, everywhere
+    cl = team.clashes(SA)
+    assert len(cl) == 1 and "draft" in cl[0]["mine"] and "returned" in cl[0]["theirs"]
+    assert team.resolve(SA, cl[0]["id"], "mine", "A")[0]
+    assert DA.one("select stage from review where cap=?", cap)["stage"] == "draft" and not team.clashes(SA)
+
+
+def test_self_check_backup_check_and_log(client):
+    c, app = client, client.mod
+    c.post("/login", data={"username": "tester", "password": "new-admin-pass"})
+    r = app.self_check(force=True)
+    assert "day" in r and isinstance(r["problems"], list)
+    j = c.post("/api/backup", data={"action": "now"}).get_json()
+    assert j["ok"] and "checked" in j["toast"]
+    from premium import golive
+    newest = app.backups.listing(app.S, app.DATA)[0]
+    assert newest["checked"] == "ok" and golive.verify(newest["path"])[0]
+    bad = app.DATA / "backups" / "broken.zip"
+    bad.write_bytes(b"not a zip")
+    assert not golive.verify(bad)[0]
+    logs = list((app.DATA / "logs").glob("app.log*"))
+    assert logs and "api/backup" in logs[0].read_text()

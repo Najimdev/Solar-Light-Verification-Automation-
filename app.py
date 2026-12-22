@@ -307,7 +307,7 @@ def index():
                logins=U.all() if u.get("role") == "admin" else [],
                tess=engines.tesseract_status(DATA), pkgs=engines.packages(), installer_page=engines.INSTALLER_PAGE,
                engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S), data_path=str(DATA),
-               team_cfg=team.settings(S), team_devices=team.devices(S),
+               team_cfg=team.settings(S), team_devices=team.devices(S), team_clashes=team.clashes(S),
                backup_list=backups.listing(S, DATA) if u.get("role") == "admin" else [], backup_dir=str(backups.folder(S, DATA)),
                backup_auto=S.get("backup_auto") or False, backup_hour=S.get("backup_hour") or 12, restored=RESTORED)
     learned = D.learned()
@@ -1202,6 +1202,19 @@ def api_team_leave():
     team.disconnect(S)
     S.audit(user(), "left the team folder", "")
     return ok("This laptop no longer shares. Its work stays here, and what it shared stays with the team.", go="team")
+
+
+@app.route("/api/team/clash", methods=["POST"])
+def api_team_clash():
+    try:
+        cid = int(request.form.get("id", "0"))
+    except ValueError:
+        return bad("Unknown clash.")
+    good, msg = team.resolve(S, cid, "mine" if request.form.get("keep") == "mine" else "theirs", user())
+    if good:
+        S.audit(user(), "chose a version after a team clash", f"clash {cid}: {request.form.get('keep')}")
+        changed()
+    return ok(msg, go="team") if good else bad(msg)
 
 
 @app.route("/api/team/sync", methods=["POST"])
