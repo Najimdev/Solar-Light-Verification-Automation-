@@ -25,6 +25,66 @@ def now():
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
+class _Rows:
+    """A finished query: the rows are read while the lock is held, so two threads never share a cursor."""
+    def __init__(self, cur):
+        self._rows = cur.fetchall() if cur.description else []
+        self._i = 0
+        self.lastrowid, self.rowcount, self.description = cur.lastrowid, cur.rowcount, cur.description
+
+    def fetchone(self):
+        if self._i >= len(self._rows):
+            return None
+        self._i += 1
+        return self._rows[self._i - 1]
+
+    def fetchall(self):
+        out, self._i = self._rows[self._i:], len(self._rows)
+        return out
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+class SafeConn:
+    """One SQLite connection shared by the page threads and the background checks: every call holds the store lock."""
+    def __init__(self, conn, lock):
+        self._c, self._lock = conn, lock
+
+    def execute(self, *a):
+        with self._lock:
+            return _Rows(self._c.execute(*a))
+
+    def executemany(self, *a):
+        with self._lock:
+            return _Rows(self._c.executemany(*a))
+
+    def executescript(self, *a):
+        with self._lock:
+            return self._c.executescript(*a)
+
+    def commit(self):
+        with self._lock:
+            return self._c.commit()
+
+    def backup(self, *a, **k):
+        with self._lock:
+            return self._c.backup(*a, **k)
+
+    def close(self):
+        with self._lock:
+            return self._c.close()
+
+    def __getattr__(self, name):
+        return getattr(self._c, name)
+
+    def __setattr__(self, name, value):
+        if name in ("_c", "_lock"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._c, name, value)
+
+
 class Store:
     def __init__(self, data_dir):
         self.dir = Path(data_dir)
@@ -38,6 +98,7 @@ class Store:
         except sqlite3.DatabaseError:
             pass
         self.db.row_factory = sqlite3.Row
+        self.db = SafeConn(self.db, self.lock)
         self.db.executescript(SCHEMA)
 
     # ---- audit

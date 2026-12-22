@@ -721,7 +721,7 @@ def test_import_is_quick_and_checks_run_in_the_background(client, demo, monkeypa
     assert took < 3, f"upload and the page took {took:.1f}s"
     assert "upload check" in j["toast"]
     job = c.get("/api/job").get_json()
-    assert job["running"] or calls, job
+    assert job["running"] or calls, (job, app.W.jobs.get("solar"))
     if job["running"]:
         assert "data-job" in html
     for _ in range(300):                      # the checks finish in the background

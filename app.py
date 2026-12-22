@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
-from premium import backups, db as dbm, engines, field, golive, insight, updates, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
+from premium import backups, db as dbm, engines, field, golive, insight, updates, mail, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
 from premium import people, preview  # noqa: E402
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
