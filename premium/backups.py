@@ -50,6 +50,12 @@ def set_folder(S, data_dir, path):
 
 def make(S, data_dir, kind="manual"):
     path = golive.backup(S, data_dir, out=folder(S, data_dir), prefix=f"backup_{kind}")
+    good, msg = golive.verify(path)
+    checks = S.get("backup_checks") or {}
+    checks[path.name] = "ok" if good else msg
+    S.put("backup_checks", checks)
+    if not good:
+        raise OSError("the new backup failed its check: " + msg)
     if kind == "auto":
         autos = sorted(folder(S, data_dir).glob("backup_auto_*.zip"))
         for old in autos[:-KEEP_AUTO]:
@@ -74,9 +80,10 @@ def listing(S, data_dir):
             st = p.stat()
             kind = "Automatic" if p.name.startswith("backup_auto") else "Before a wipe" if p.name.startswith("before_wipe") \
                 else "Safety copy" if p.name.startswith("before_restore") else "By hand"
+            chk = (S.get("backup_checks") or {}).get(p.name)
             out.append(dict(name=p.name, size=f"{st.st_size / 1e6:.1f} MB", at=datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
-                            kind=kind, path=str(p)))
-    return sorted(out, key=lambda x: x["at"], reverse=True)
+                            kind=kind, path=str(p), checked="ok" if chk == "ok" else (chk or ""), mtime=st.st_mtime))
+    return sorted(out, key=lambda x: x["mtime"], reverse=True)
 
 
 def find(S, data_dir, name):

@@ -121,9 +121,18 @@ function swap(pid) {
   countUp(el);
   if (b === "map") enterMap();
   if (b === "rounds") applyRounds();
+  if (el.dataset.lazy && !el.dataset.loaded) loadPage(el);
   if (b === "lamp") loadLamp(pid.split("/")[1]);
   if (b === "survey") loadSurvey(pid.split("/")[1]);
   tabbar();
+}
+/* pages made only when opened: fetch once, then they stay until the next reload */
+function loadPage(el) {
+  el.dataset.loaded = "1";
+  return fetch("/frag/page/" + el.dataset.lazy).then(r => { if (r.status === 401) { location.href = "/login"; return Promise.reject(401); } return r.ok ? r.text() : Promise.reject(r.status); }).then(h => {
+    const t = document.createElement("div"); t.innerHTML = h;
+    const s = t.querySelector("#p-" + el.dataset.lazy); el.innerHTML = s ? s.innerHTML : h; countUp(el);
+  }).catch(() => { el.dataset.loaded = ""; el.innerHTML = '<div class="emptystate">' + ic("search") + "<b>Could not load this page.</b></div>"; });
 }
 function go(pid, push) {
   pid = String(pid || ""); const b = base(pid);

@@ -11,7 +11,6 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import make_msgid
-from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
@@ -268,7 +267,7 @@ def excel_pack(result, decisions, group=None, exports=()):
             prow.append([c["lamp_typed"], c["community"] or c["community_typed"], slot, rep["file"], rep["verdict"], "; ".join(f["text"] for f in rep["flags"]) or "no sign found (this does not prove it is genuine)",
                          rep["facts"].get("taken") or "", rep["facts"].get("model") or "", rep["facts"].get("width", ""), rep["facts"].get("height", "")])
     _sheet(wb, "Photo tamper check", ["Lamp", "Community", "Photo", "File", "Verdict", "Findings", "Camera date taken", "Camera model", "Width", "Height"], prow, [7, 20, 12, 44, 11, 70, 18, 14, 8, 8])
-    from openpyxl.styles import Alignment, Font
+    from openpyxl.styles import Font
     ws = wb.create_sheet("Read me")
     for line in ("How to answer", "1. Open the sheet 'Alerts to answer'.", "2. For every row write your justification in column J, or recapture the lamp and write Yes in column K.",
                  "3. Do not change column A (Alert ID): it is how your answer is matched.", "4. Send the file back to M&E, who will approve or return each answer.", "",

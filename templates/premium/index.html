@@ -64,9 +64,8 @@
 <section class="pg" id="p-survey" data-title="Monitoring survey"><div data-surveyfrag><div class="emptystate">{{ icon('doc',26) }}<b>Pick a survey</b><span class="small muted">Open one from Monitoring rounds or a lamp profile.</span><a class="button small" href="#rounds" data-go="rounds">Open Monitoring rounds</a></div></div></section>
 {% include "premium/p_multi.html" %}
 {% include "premium/p_arch.html" %}
-{% include "premium/p_admin.html" %}
-{% include "premium/p_team.html" %}
-{% include "premium/p_insight.html" %}
+{% for pid, title in lazy_pages %}<section class="pg" id="p-{{ pid }}" data-title="{{ title }}" data-lazy="{{ pid }}"><div class="emptystate lazyload">{{ icon('refresh',22) }}<b>Loading {{ title|lower }}…</b></div></section>
+{% endfor %}
 </main>
 </div>
 <div class="coach" data-coach hidden role="dialog" aria-live="polite" aria-label="Tour of what's new"><span class="coachstep" data-coachstep></span><b class="coachtitle" data-coachtitle></b><p data-coachtext></p>

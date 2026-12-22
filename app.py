@@ -54,8 +54,20 @@ app.jinja_env.filters["nicedate"] = nicedate
 DATA = data_dir()
 DATA.mkdir(parents=True, exist_ok=True)
 (DATA / "exports").mkdir(exist_ok=True)
+import logging
+from logging.handlers import TimedRotatingFileHandler
+
+(DATA / "logs").mkdir(parents=True, exist_ok=True)
+log = logging.getLogger("premium")
+if not log.handlers:
+    _h = TimedRotatingFileHandler(DATA / "logs" / "app.log", when="midnight", backupCount=30, encoding="utf-8")
+    _h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S"))
+    log.addHandler(_h)
+    log.setLevel(logging.INFO)
 RESTORED = backups.apply_pending(DATA)   # a backup chosen on the Backups page goes back before the database opens
 S = store.Store(DATA)
+if RESTORED:
+    log.info("start: %s", RESTORED)
 D = dbm.DB(S)
 PLACES = Places(DATA)
 insight.init(S)
@@ -221,15 +233,22 @@ def api_users():
 
 
 def ok(msg, **kw):
+    if request.method == "POST":                 # every action that changed something, in the daily log
+        log.info("%s %s: %s", user(), request.path, msg)
     return jsonify(ok=True, toast=msg, **kw)
 
 
 def bad(msg, code=400):
+    if request.method == "POST":
+        log.warning("%s %s refused: %s", user(), request.path, msg)
     return jsonify(ok=False, toast=msg), code
 
 
-def changed():
-    W.invalidate()
+def changed(full=False):
+    """A decision only changes the lists, which are rebuilt from the saved checks; the checks run again by
+    themselves when an upload, a setting or a template changes. full=True runs every check again."""
+    if full:
+        W.invalidate()
 
 
 def item(cap_id):
@@ -271,9 +290,50 @@ def save_email(project, kind, key, to, cc, subject, plain, rich, attach=(), stat
                        file=name, attach=json.dumps([Path(a).name for a in attach]), status=status)
 
 
+# ------------------------------------------------------------------ pages made only when opened (heavy Setup and report pages)
+LAZY = {"users": ("Users", "p_admin.html"), "engines": ("Engines", "p_admin.html"), "golive": ("Before going live", "p_admin.html"),
+        "team": ("Team sharing", "p_team.html"), "backups": ("Backups", "p_team.html"), "trouble": ("Troubleshooting", "p_team.html"),
+        "workload": ("Workload", "p_insight.html"), "mistakes": ("Repeat mistakes", "p_insight.html"),
+        "learning": ("Learning", "p_insight.html"), "contacts": ("Contact directory", "p_insight.html")}
+
+
+def lazy_ctx(file):
+    u = me() or {}
+    admin = u.get("role") == "admin"
+    ctx = dict(me=u, role=u.get("role", "viewer"), roles=users_mod.ROLES, role_short=users_mod.ROLE_SHORT, file=file)
+    if file == "p_admin.html":
+        ctx.update(logins=U.all() if admin else [], tess=engines.tesseract_status(DATA), pkgs=engines.packages(),
+                   installer_page=engines.INSTALLER_PAGE, engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S),
+                   data_path=str(DATA), places_ok=PLACES.ready)
+    elif file == "p_team.html":
+        ctx.update(team_cfg=team.settings(S), team_devices=team.devices(S), team_clashes=team.clashes(S),
+                   backup_list=backups.listing(S, DATA) if admin else [], backup_dir=str(backups.folder(S, DATA)),
+                   backup_auto=S.get("backup_auto") or False, backup_hour=S.get("backup_hour") or 12, restored=RESTORED,
+                   trouble=trouble_info(), selfcheck=self_check(),
+                   log_files=sorted([f.name for f in (DATA / "logs").glob("app.log*")], reverse=True)[:10])
+    else:
+        from premium.work import title as check_title
+        its = all_items()
+        learned = D.learned()
+        codes = insight.sure_codes(learned)
+        wrows, wpeople = insight.workload(its, insight.assignments(D), [x for x in U.all() if x["active"] and x["role"] != "viewer"])
+        ctx.update(mistakes=insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3)),
+                   learning=insight.learning_rows(learned, check_title), sure_n=sum(1 for L in its if insight.is_sure(L, codes)),
+                   wrows=wrows, wpeople=wpeople, contacts=insight.contacts(D), contact_roles=insight.ROLES)
+    return ctx
+
+
+@app.route("/frag/page/<pid>")
+def frag_page(pid):
+    if pid not in LAZY:
+        abort(404)
+    return render_template("premium/lazy.html", **lazy_ctx(LAZY[pid][1]))
+
+
 # ------------------------------------------------------------------ the app page
 @app.route("/")
 def index():
+    sc = self_check()
     if backups.auto_due(S):
         try:
             backups.make(S, DATA, "auto")
@@ -283,28 +343,15 @@ def index():
     ctx["checks_js"] = [[name, key] for name, key, _ in CHECKS]
     ctx["rounds_js"] = [[r["key"], r["short"]] for r in ctx["mon"]["rounds"]]
     u = me() or {}
-    ctx.update(me=u, role=u.get("role", "viewer"), roles=users_mod.ROLES, role_short=users_mod.ROLE_SHORT,
-               logins=U.all() if u.get("role") == "admin" else [],
-               tess=engines.tesseract_status(DATA), pkgs=engines.packages(), installer_page=engines.INSTALLER_PAGE,
-               engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S), data_path=str(DATA),
-               team_cfg=team.settings(S), team_devices=team.devices(S),
-               backup_list=backups.listing(S, DATA) if u.get("role") == "admin" else [], backup_dir=str(backups.folder(S, DATA)),
-               backup_auto=S.get("backup_auto") or False, backup_hour=S.get("backup_hour") or 12, restored=RESTORED)
-    learned = D.learned()
-    codes = insight.sure_codes(learned)
+    ctx.update(me=u, role=u.get("role", "viewer"), role_short=users_mod.ROLE_SHORT, selfcheck=sc,
+               lazy_pages=[(k, v[0]) for k, v in LAZY.items()],
+               inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
+               status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True))
+    codes = insight.sure_codes(D.learned())
     assign = insight.assignments(D)
     for L in ctx["qrows"]:
         L["who"] = assign.get((L["proj"], L["group"]), "")
         L["sure"] = insight.is_sure(L, codes)
-    its = all_items()
-    wrows, wpeople = insight.workload(its, assign, [x for x in U.all() if x["active"] and x["role"] != "viewer"])
-    from premium.work import title as check_title
-    ctx.update(mistakes=insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3)),
-               learning=insight.learning_rows(learned, check_title), sure_n=sum(1 for L in ctx["qrows"] if L["sure"]),
-               wrows=wrows, wpeople=wpeople, contacts=insight.contacts(D), contact_roles=insight.ROLES,
-               inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
-               status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True),
-               trouble=trouble_info())
     return render_template("premium/index.html", app_name=APP_NAME, version=VERSION, icons=icons(), **ctx)
 
 
@@ -1116,10 +1163,13 @@ def api_golive():
         zpath = golive.backup(S, DATA)
     except Exception as e:     # noqa: BLE001
         return bad(f"The backup could not be made ({e}), so nothing was wiped.")
+    good, why = golive.verify(zpath)
+    if not good:
+        return bad(f"The backup failed its check ({why}), so nothing was wiped.")
     removed = golive.wipe(S, DATA, keep_dbfiles=keep)
     W.ocr_cache.clear()
     W.nopole_cache.clear()
-    changed()
+    changed(full=True)
     summary = ", ".join(f"{n} {k}" for k, n in removed) or "nothing to remove"
     S.audit(user(), "wiped the test run before going live", f"{summary}; backup {zpath.name}" + ("; database files kept" if keep else ""))
     return ok(f"Test run wiped ({summary}). The backup is downloading.", go="golive", download=f"/download/backup/{zpath.name}")
@@ -1153,8 +1203,7 @@ def api_engines():
     if not good:
         return bad(msg)
     found = engines.find(DATA)
-    W.ocr_cache.clear()
-    changed()
+    changed(full=True)
     if a:
         S.audit(user(), "engines: " + a, msg)
     if found:
@@ -1179,6 +1228,19 @@ def api_team_leave():
     team.disconnect(S)
     S.audit(user(), "left the team folder", "")
     return ok("This laptop no longer shares. Its work stays here, and what it shared stays with the team.", go="team")
+
+
+@app.route("/api/team/clash", methods=["POST"])
+def api_team_clash():
+    try:
+        cid = int(request.form.get("id", "0"))
+    except ValueError:
+        return bad("Unknown clash.")
+    good, msg = team.resolve(S, cid, "mine" if request.form.get("keep") == "mine" else "theirs", user())
+    if good:
+        S.audit(user(), "chose a version after a team clash", f"clash {cid}: {request.form.get('keep')}")
+        changed()
+    return ok(msg, go="team") if good else bad(msg)
 
 
 @app.route("/api/team/sync", methods=["POST"])
@@ -1207,7 +1269,7 @@ def api_backup():
     except Exception as e:     # noqa: BLE001
         return bad(f"The backup could not be made ({e}).")
     S.audit(user(), "made a backup", p.name)
-    return ok(f"Backup made: {p.name}.", go="backups", download=f"/download/backup/{p.name}")
+    return ok(f"Backup made and checked: {p.name}.", go="backups", download=f"/download/backup/{p.name}")
 
 
 @app.route("/api/restore", methods=["POST"])
@@ -1439,6 +1501,7 @@ def on_error(e):
     if isinstance(code, int) and code < 500:
         return e
     import traceback
+    log.error("error on %s %s: %s", request.method, request.path, e)
     try:
         LOG.parent.mkdir(parents=True, exist_ok=True)
         with open(LOG, "a", encoding="utf-8") as f:
@@ -1448,6 +1511,52 @@ def on_error(e):
     if request.path.startswith(("/api/", "/frag/")):
         return jsonify(ok=False, toast="Something went wrong. Nothing was changed. The details are on Settings, Troubleshooting."), 500
     return Response("Something went wrong. The details are on Settings, Troubleshooting.", 500, mimetype="text/plain")
+
+
+def self_check(force=False):
+    """Once a day: the database, the audit trail, the newest backup, free disk space and the team folder."""
+    today = date.today().isoformat()
+    last = S.get("selfcheck") or {}
+    if last.get("day") == today and not force:
+        return last
+    problems = []
+    with S.lock:
+        r = S.db.execute("pragma quick_check").fetchone()[0]
+    if r != "ok":
+        problems.append(f"The database has a problem ({r}). Restore the last backup on Settings, Backups.")
+    chain = S.audit_check()
+    if not chain[0]:
+        problems.append(f"The audit trail chain breaks at entry {chain[1]}.")
+    bl = backups.listing(S, DATA)
+    if bl:
+        newest = bl[0]
+        if newest["checked"] and newest["checked"] != "ok":
+            problems.append(f"The newest backup ({newest['name']}) failed its check.")
+        age = (datetime.now() - datetime.strptime(newest["at"], "%Y-%m-%d %H:%M")).days
+        if age > 7 and S.uploads(active=False):
+            problems.append(f"The last backup is {age} days old. Make one on Settings, Backups, or turn on automatic backup.")
+    elif S.uploads(active=False):
+        problems.append("There is no backup yet. Make one on Settings, Backups.")
+    import shutil as _sh
+    try:
+        free = _sh.disk_usage(DATA).free / 1e9
+        if free < 1:
+            problems.append(f"Only {free:.1f} GB is free on this laptop's disk. Free some space so uploads and backups don't fail.")
+    except OSError:
+        pass
+    tcfg = team.settings(S)
+    if tcfg["folder"] and not Path(tcfg["folder"]).exists():
+        problems.append("The team folder can't be found. Is OneDrive running?")
+    res = dict(day=today, at=datetime.now().strftime("%H:%M"), ok=not problems, problems=problems)
+    S.put("selfcheck", res)
+    log.info("daily self-check: %s", "all good" if not problems else "; ".join(problems))
+    return res
+
+
+@app.route("/api/selfcheck", methods=["POST"])
+def api_selfcheck():
+    r = self_check(force=True)
+    return ok("Self-check: all good." if r["ok"] else "Self-check found: " + " ".join(r["problems"]), warn=not r["ok"], go="dash")
 
 
 def trouble_info():
@@ -1498,6 +1607,16 @@ def download_diagnostics():
     lines += i["errors"] or ["none"]
     return send_file(io.BytesIO("\n".join(lines).encode("utf-8")), as_attachment=True, download_name="PremiumProject_diagnostics.txt",
                      mimetype="text/plain")
+
+
+@app.route("/download/log/<name>")
+def download_log(name):
+    if (me() or {}).get("role") != "admin" or not name.startswith("app.log"):
+        abort(403)
+    p = DATA / "logs" / Path(name).name
+    if not p.exists():
+        abort(404)
+    return send_file(p, as_attachment=True, download_name=f"PremiumProject_{p.name}.txt", mimetype="text/plain")
 
 
 @app.route("/api/update/publish", methods=["POST"])
@@ -1553,7 +1672,7 @@ def api_places():
     try:
         PLACES.download()
         S.audit(user(), "downloaded place list", f"{len(PLACES.names)} places")
-        changed()
+        changed(full=True)
         return ok(f"{len(PLACES.names):,} Nigerian places loaded.")
     except Exception as e:     # noqa: BLE001
         return bad(f"Could not download the place list ({e}). Put NG.zip from geonames.org in {DATA} and restart.")
@@ -1641,7 +1760,7 @@ def api_project():
 def api_reread(cid):
     for k in [k for k in W.ocr_cache if k and k[0] == cid]:
         W.ocr_cache.pop(k, None)
-    changed()
+    changed(full=True)
     L = item(cid)[0]
     o = (L or {}).get("ocr") or {}
     if o.get("status") in (None, "not_run"):

@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from solar import allocation, analysis, ingest, photos, reports, store, tamper, template  # noqa: E402
+from solar import allocation, analysis, ingest, photos, reports, store, template  # noqa: E402
 
 HEAD = ("ID,Remarks,Time,Geometry,Latitude,Longitude,X,Y,Elevation,Ortho Height,Instrument Ht,Fix ID,Speed,Bearing,Horizontal Accuracy,Vertical Accuracy,"
         "PDOP,HDOP,VDOP,Satellites in View,Satellites in Use,Trainer ID,Trainer Name,Farmer Group,Community,Lamp Batch Number,"

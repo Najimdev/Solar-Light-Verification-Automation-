@@ -83,6 +83,13 @@ def test_mail_uses_the_premium_design():
 
 
 # ---------------------------------------------------------------- the app itself (needs flask)
+def has_cookie(c, name):
+    """The test client holds this cookie (real Flask's client, or the stand-in used where Flask can't be installed)."""
+    if hasattr(c, "get_cookie"):
+        return c.get_cookie(name) is not None
+    return name in getattr(c, "jar", {})
+
+
 @pytest.fixture(scope="module")
 def client(demo, tmp_path_factory):
     pytest.importorskip("flask")
@@ -93,7 +100,7 @@ def client(demo, tmp_path_factory):
     c = app.app.test_client()
     assert c.get("/").headers.get("Location") == "/setup"                   # no logins yet: make the first admin
     r = c.post("/setup", data={"display_name": "Test Reviewer", "username": "tester", "password": "pass-word-1", "password2": "pass-word-1"})
-    assert r.status_code == 302 and "pp_session" in c.jar
+    assert r.status_code == 302 and has_cookie(c, "pp_session")
 
     def up(path, **form):
         data = dict(form)
@@ -225,6 +232,10 @@ def test_no_python_leaks_on_any_page(client):
         pages[f"/frag/lamp/{L['id']}"] = c.get(f"/frag/lamp/{L['id']}").get_data(as_text=True)
     for v in c.mod.D.visits("solar"):
         pages[f"/frag/survey/{v['id']}"] = c.get(f"/frag/survey/{v['id']}").get_data(as_text=True)
+    for pid in c.mod.LAZY:
+        r = c.get(f"/frag/page/{pid}")
+        assert r.status_code == 200, pid
+        pages[f"/frag/page/{pid}"] = r.get_data(as_text=True)
     bad = re.compile(r"built-in method|bound method|object at 0x|Undefined|>\s*None\s*<|\{\{|\{%")
     for url, html in pages.items():
         text = re.sub(r"<script.*?</script>", "", html, flags=re.S)
@@ -250,7 +261,7 @@ def test_logins_and_roles(client):
     assert v.get("/").headers.get("Location") == "/password"
     r = v.post("/password", data={"current": "first-pass-1", "new": "ada-own-pass", "new2": "ada-own-pass"})
     assert r.headers.get("Location") == "/"
-    html = v.get("/").get_data(as_text=True)
+    html = v.get("/").get_data(as_text=True) + v.get("/frag/page/users").get_data(as_text=True)
     assert "Ada Viewer" in html and "Only an admin can add or change users" in html
     r = v.post("/api/settings", data={"lamp_min": "1"})
     assert r.status_code == 403 and not r.get_json()["ok"]
@@ -270,7 +281,9 @@ def test_engines_page(client, tmp_path):
     import zipfile
     c, app = client, client.mod
     html = c.get("/").get_data(as_text=True)
-    assert 'id="p-engines"' in html and "Tesseract OCR" in html and "UB-Mannheim" in html
+    assert 'id="p-engines"' in html and 'data-lazy="engines"' in html                      # made only when opened
+    html = c.get("/frag/page/engines").get_data(as_text=True)
+    assert "Tesseract OCR" in html and "UB-Mannheim" in html
     r = c.post("/api/engines", data={"action": "zip", "file": (io.BytesIO(b"not a zip"), "t.zip")})
     assert not r.get_json()["ok"]
     bio = io.BytesIO()
@@ -497,8 +510,55 @@ def test_updates_are_signed(tmp_path, demo):
 def test_troubleshooting_page(client):
     c = client
     c.post("/login", data={"username": "tester", "password": "new-admin-pass"})      # the password tool test changed it
-    html = c.get("/").get_data(as_text=True)
+    html = c.get("/frag/page/trouble").get_data(as_text=True)
     assert 'id="p-trouble"' in html and "Download details for support" in html
+    assert c.get("/frag/page/nope").status_code == 404
     assert c.get("/download/diagnostics.txt").status_code == 200
     j = ok(c.post("/api/trouble", data={"action": "dbcheck"}))
     assert "database is whole" in j["toast"]
+
+
+def test_team_clash_is_kept_for_a_person(demo, tmp_path):
+    import time
+    from premium import team
+    shared = tmp_path / "OD"
+    shared.mkdir()
+    SA, DA, WA, da = _laptop(tmp_path, demo, "ca")
+    SB, DB_, WB, db_ = _laptop(tmp_path, demo, "cb")
+    team.connect(SA, str(shared), "pc-a", "A")
+    team.connect(SB, str(shared), "pc-b", "B")
+    data = (demo / "2_installation_SAMPLE.zip").read_bytes()
+    uid, _ = SA.add_upload("i.zip", data, "swmaps", "A")
+    DA.set_upx(uid, project="solar", purpose="installation", released=1)
+    WA.invalidate()
+    cap = WA.items("solar")[0][0]["id"]
+    team.sync(SA, DA, WA, da, "A")
+    team.sync(SB, DB_, WB, db_, "B")
+    time.sleep(1.1)
+    DA.set_stage(cap, "draft", "A", comment="mine")
+    time.sleep(1.1)
+    DB_.set_stage(cap, "returned", "B", comment="theirs")
+    team.sync(SB, DB_, WB, db_, "B")
+    team.sync(SA, DA, WA, da, "A")
+    assert DA.one("select stage from review where cap=?", cap)["stage"] == "returned"     # the later change, everywhere
+    cl = team.clashes(SA)
+    assert len(cl) == 1 and "draft" in cl[0]["mine"] and "returned" in cl[0]["theirs"]
+    assert team.resolve(SA, cl[0]["id"], "mine", "A")[0]
+    assert DA.one("select stage from review where cap=?", cap)["stage"] == "draft" and not team.clashes(SA)
+
+
+def test_self_check_backup_check_and_log(client):
+    c, app = client, client.mod
+    c.post("/login", data={"username": "tester", "password": "new-admin-pass"})
+    r = app.self_check(force=True)
+    assert "day" in r and isinstance(r["problems"], list)
+    j = c.post("/api/backup", data={"action": "now"}).get_json()
+    assert j["ok"] and "checked" in j["toast"]
+    from premium import golive
+    newest = app.backups.listing(app.S, app.DATA)[0]
+    assert newest["checked"] == "ok" and golive.verify(newest["path"])[0]
+    bad = app.DATA / "backups" / "broken.zip"
+    bad.write_bytes(b"not a zip")
+    assert not golive.verify(bad)[0]
+    logs = list((app.DATA / "logs").glob("app.log*"))
+    assert logs and "api/backup" in logs[0].read_text()
