@@ -317,6 +317,9 @@ def sync(S, D, W, data_dir, who="", version=""):
         return False, S.get("team_error")
     S.put("team_last", now())
     S.put("team_error", "")
+    import logging
+    if got:
+        logging.getLogger("premium").info("team sharing: %s", ", ".join(f"{n} changes from {name}" for name, n in got))
     if got:
         return True, "Took " + ", ".join(f"{n} changes from {name}" for name, n in got) + ", and shared this laptop's work."
     return True, "Shared this laptop's work. Nothing new from the others."
@@ -331,6 +334,8 @@ def start_background(S, D, W, data_dir, who_fn, version):
                 if settings(S)["folder"]:
                     sync(S, D, W, data_dir, who_fn(), version)
             except Exception as e:      # noqa: BLE001  (never stop the app over sharing)
+                import logging
+                logging.getLogger("premium").exception("team sharing stopped for a moment")
                 try:
                     S.put("team_error", f"Sharing stopped for a moment ({e}).")
                 except Exception:       # noqa: BLE001

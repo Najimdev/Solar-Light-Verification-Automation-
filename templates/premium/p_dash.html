@@ -1,5 +1,6 @@
 {% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}
 <section class="pg" id="p-dash" data-title="Dashboard">
+{% if selfcheck and not selfcheck.ok %}<div class="banner warn" data-selfcheck>{{ icon('alert') }} <span><b>Today's self-check found {{ selfcheck.problems|length }} thing{{ 's' if selfcheck.problems|length != 1 }} to look at:</b> {{ selfcheck.problems|join(' ') }}</span> <button type="button" class="small ghost" data-api="/api/selfcheck">Check again</button></div>{% endif %}
 <div class="pagehead"><div><h1>{{ greet }}</h1>
 <p class="muted">{% if kp.sub %}{{ kp.sub }} lamp{{ 's' if kp.sub != 1 }} waiting for your final approval. {% endif %}{{ kp.lamps }} of {{ kp.alloc }} allocated lamps captured so far.</p></div>
 <div class="headactions"><a class="button primary" href="#final" data-go="final">{{ icon('check') }} Review approvals</a>

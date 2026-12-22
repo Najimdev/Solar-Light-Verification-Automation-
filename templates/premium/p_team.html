@@ -46,8 +46,8 @@
 <p class="small muted">Made the first time the app is open after that hour. The newest 7 are kept; ones made by hand are never removed.</p>
 <div class="btnrow"><button type="submit" class="ghost">Save</button></div></form>
 </div>
-<div class="card flush"><div class="tblwrap"><table class="tbl rows" data-backuplist><tr><th>Backup</th><th>Kind</th><th>When</th><th>Size</th><th></th></tr>
-{% for b in backup_list %}<tr><td class="small">{{ b.name }}</td><td>{{ b.kind }}</td><td class="small">{{ b.at }}</td><td class="small">{{ b.size }}</td><td class="acts"><a class="button small ghost" href="/download/backup/{{ b.name }}">{{ icon('download',14) }} Download</a>
+<div class="card flush"><div class="tblwrap"><table class="tbl rows" data-backuplist><tr><th>Backup</th><th>Kind</th><th>When</th><th>Size and check</th><th></th></tr>
+{% for b in backup_list %}<tr><td class="small">{{ b.name }}</td><td>{{ b.kind }}</td><td class="small">{{ b.at }}</td><td class="small">{{ b.size }} {% if b.checked == 'ok' %}<span class="chip ok" title="Opened again and its database checked">Checked</span>{% elif b.checked %}<span class="chip bad" title="{{ b.checked }}">Failed check</span>{% endif %}</td><td class="acts"><a class="button small ghost" href="/download/backup/{{ b.name }}">{{ icon('download',14) }} Download</a>
 <details class="pwreset"><summary class="button small ghost">Restore</summary><form data-apiform="/api/restore"><input type="hidden" name="name" value="{{ b.name }}"><span class="small">Puts this backup back the next time the app starts. A safety copy is made first.</span><input name="confirm" placeholder="Type RESTORE" autocomplete="off" required aria-label="Type RESTORE to confirm"><button type="submit" class="small danger">Restore</button></form></details></td></tr>
 {% else %}<tr><td colspan="5" class="muted">No backups yet.</td></tr>{% endfor %}</table></div></div>
 <form class="card" data-apiform="/api/restore" enctype="multipart/form-data"><h2>{{ icon('upload') }} Restore from a file</h2>
@@ -77,6 +77,11 @@
 <section class="card"><h2>{{ icon('alert') }} Last errors</h2>
 {% for e in trouble.errors %}<details class="fold"><summary class="small">{{ e.splitlines()[0] }}</summary><pre class="small errlog">{{ e }}</pre></details>{% else %}<p class="small muted">No errors written down. Good.</p>{% endfor %}
 {% if trouble.errors and role == 'admin' %}<button type="button" class="small ghost" data-api="/api/trouble" data-f-action="clearlog">Clear the list</button>{% endif %}</section>
+<section class="card"><h2>{{ icon('shield') }} Daily self-check and log</h2>
+<p class="small">{% if selfcheck %}Today at {{ selfcheck.at }}: {% if selfcheck.ok %}<span class="ok-text">all good</span> (database, audit trail, newest backup, disk space, team folder).{% else %}<span class="bad-text">{{ selfcheck.problems|join(' ') }}</span>{% endif %}{% endif %}</p>
+<button type="button" class="small ghost" data-api="/api/selfcheck">{{ icon('refresh',14) }} Run the self-check now</button>
+<h3>Daily log files</h3><p class="small muted">Every upload, decision, share, backup, refusal and error, one file per day, the last 30 days kept.</p>
+<ul class="small">{% for f in log_files %}<li>{% if role == 'admin' %}<a href="/download/log/{{ f }}">{{ f }}</a>{% else %}{{ f }}{% endif %}</li>{% else %}<li class="muted">No log yet.</li>{% endfor %}</ul></section>
 <section class="card"><h2>{{ icon('list') }} Common fixes</h2><ul class="small">
 <li><b>The page shows an old look:</b> close the app, end any Python tasks in Task Manager, and open it from the desktop icon.</li>
 <li><b>Numbers are not read:</b> install Tesseract on Engines.</li>

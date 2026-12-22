@@ -51,6 +51,28 @@ def backup(store, data_dir, out=None, prefix="before_wipe"):
     return path
 
 
+def verify(path):
+    """(ok, message): the zip opens, every file in it reads back, and its database passes SQLite's own check."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            bad = z.testzip()
+            if bad:
+                return False, f"{bad} in the backup is damaged."
+            if "solar.db" not in z.namelist():
+                return False, "The backup has no database in it."
+            with tempfile.TemporaryDirectory() as tmp:
+                z.extract("solar.db", tmp)
+                con = sqlite3.connect(str(Path(tmp) / "solar.db"))
+                r = con.execute("pragma quick_check").fetchone()[0]
+                n = con.execute("select count(*) from audit").fetchone()[0]
+                con.close()
+        if r != "ok":
+            return False, f"The database in the backup has a problem ({r})."
+        return True, f"Checked: it opens and its database is whole ({n} audit entries)."
+    except (zipfile.BadZipFile, OSError, sqlite3.Error) as e:
+        return False, f"The backup could not be read back ({e})."
+
+
 def counts(store, keep_dbfiles=False):
     """What a wipe would remove, as [(label, n)], without changing anything."""
     db = store.db
