@@ -42,7 +42,7 @@
 
 <div class="dashgrid wide rise">
 <section class="card flush"><div class="cardhead pad"><h2>{{ icon('map') }} Where lamps were captured</h2><span class="legend small"><i class="sw" style="background:#C8323B"></i>Flagged <i class="sw" style="background:#F28B2D"></i>Check <i class="sw" style="background:#1E8E5A"></i>Clean <a class="button small ghost" href="#map" data-go="map">{{ icon('external',14) }} Open the lamp map</a></span></div>
-{{ map_mini|safe }}
+<div class="lmap mini" data-dashmap aria-label="Map of lamp pins"></div>
 </section>
 <section class="card"><h2>{{ icon('flag') }} Review these first</h2>
 <ul class="prio">{% for L in prio %}<li><a href="#lamp/{{ L.id }}" data-go="lamp/{{ L.id }}"><b>Lamp {{ L.num }}</b> <span class="muted small">{{ L.comm }} · {{ L.group }}</span></a>

@@ -95,7 +95,7 @@ body.onlamp .decbar{display:flex}
 .grouptabs{max-width:calc(1280px - 2 * var(--s3));margin:var(--s3) var(--s3) 0}
 @media (min-width:1329px){.grouptabs{margin:var(--s3) auto 0}}
 .grouptabs+.pg,.grouptabs~.pg{padding-top:var(--s2)}
-.grouptabs ul{flex-wrap:wrap;overflow:visible}
+.grouptabs ul{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}   /* as in the card app: one row, scrolls sideways when narrow */
 @media (max-width:700px){.grouptabs{margin:var(--s2) var(--s2) 0}.grouptabs .gtitle{display:none}}
 
 /* ---- 1.3: users, engines, before going live */
@@ -144,3 +144,30 @@ td.num.bad{color:var(--u-red,#C8323B);font-weight:700}
 .brand .brandtext b,.brand .brandtext small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .brand .brandtext b{font-size:14px}
 .side .sidepin,.side .sideclose{margin-right:10px}
+
+/* ---- 1.8: real maps (Leaflet), as in the card app */
+.lmap{position:relative;width:100%;background:#E9E5EC;overflow:hidden;contain:paint;z-index:0}
+.lmap.full{height:clamp(420px,calc(100vh - 290px),760px)}
+.lmap.mini{height:340px;border-radius:0 0 14px 14px}
+.lmap.lamp{height:340px;border-radius:12px;border:1px solid var(--line)}
+.lmap .leaflet-control-attribution{font-size:10px}
+.mapnotes{position:absolute;left:12px;bottom:28px;z-index:800;max-width:min(460px,calc(100% - 24px));display:flex;flex-direction:column;gap:6px;pointer-events:none}
+.mapnote{padding:8px 12px;border-radius:8px;background:rgba(255,255,255,.95);border:1px solid var(--line);box-shadow:0 2px 8px rgba(0,0,0,.12);font-size:13px;line-height:1.4;color:var(--ink)}
+.lpin{background:none;border:0}
+.lpinb{position:absolute;left:0;top:0;width:30px;height:38px;display:grid;place-items:start center;padding-top:6px;box-sizing:border-box;
+  background:var(--c,#80868B);clip-path:path("M15 38C11 31 1 25 1 14.5a14 14 0 1 1 28 0C29 25 19 31 15 38z");filter:drop-shadow(0 2px 2px rgba(0,0,0,.35));transition:transform .18s var(--ease);transform-origin:50% 100%}
+.lpinb b{display:grid;place-items:center;min-width:20px;height:20px;padding:0 3px;border-radius:10px;background:rgba(255,255,255,.95);color:#222;font:700 10.5px/1 "Century Gothic",CenturyGothic,AppleGothic,"Segoe UI",Arial,sans-serif}
+.lpin:hover .lpinb,.lpin.sel .lpinb{transform:scale(1.22)}
+.lpin.pulse:before{content:"";position:absolute;left:3px;top:2px;width:24px;height:24px;border-radius:50%;box-shadow:0 0 0 0 rgba(200,50,59,.55);animation:lpulse 1.8s ease-out infinite}
+@keyframes lpulse{to{box-shadow:0 0 0 14px rgba(200,50,59,0)}}
+.lpin.ghost .lpinb{--c:#fff;filter:drop-shadow(0 0 1px #9AA0A6);opacity:.85}.lpin.ghost .lpinb b{color:#80868B;background:transparent}
+.maplbl{background:#fff;border:1px solid var(--bad);color:var(--bad);font-weight:700;font-size:12px;padding:2px 6px;border-radius:6px;box-shadow:none}
+.maplbl:before{display:none}
+.maplegend .lg.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.mapcard .pinpop{z-index:900}
+.mapcard .mapctl{z-index:850}
+@media (prefers-reduced-motion:reduce){.lpin.pulse:before{animation:none}}
+/* page tabs: one row that fits (tighter than the card app, which has fewer tabs per section) */
+.grouptabs a{padding:12px 10px 11px;gap:6px;font-size:13px}
+.grouptabs .gtitle{padding:0 14px;font-size:13.5px}
+@media (max-width:1599px){.grouptabs .gtitle b{display:none}.grouptabs .gtitle{padding:0 12px}.grouptabs a:not(.on) .ic{display:none}}

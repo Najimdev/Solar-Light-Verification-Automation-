@@ -30,27 +30,40 @@ FIND = r"""
 () => {
   const out = [], W = innerWidth, seen = new Set();
   const vis = el => { const s = getComputedStyle(el); if (s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const scrolls = el => { for (let p = el; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (/(auto|scroll)/.test(s.overflowX + s.overflowY) || p.matches(".tblwrap,table,.leaflet-container,pre,.zoomer,.mapcard svg")) return true; } return false; };
+  const inflow = el => !/(absolute|fixed|sticky)/.test(getComputedStyle(el).position) && !getComputedStyle(el).float.match(/left|right/);
+  const scrolls = el => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (/(auto|scroll)/.test(s.overflowX)) return true; } return false; };
+  const skip = el => el.closest("svg,.leaflet-container,.zoomer,pre,.mapnotes,[aria-hidden=true]");
   const name = el => { let s = el.tagName.toLowerCase(); if (el.id) s += "#" + el.id; if (el.classList.length) s += "." + Array.from(el.classList).slice(0, 3).join("."); const t = (el.innerText || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 60); return s + (t ? ' "' + t + '"' : ""); };
   const add = (kind, el, more) => { const k = kind + name(el); if (seen.has(k)) return; seen.add(k); out.push({ kind, el: name(el), more }); };
+  // how far in-flow content (children and own text) reaches past the element's inner box
+  const spill = el => {
+    const r = el.getBoundingClientRect(), s = getComputedStyle(el), right = r.right - parseFloat(s.borderRightWidth), bottom = r.bottom - parseFloat(s.borderBottomWidth);
+    let dx = 0, dy = 0;
+    for (const n of el.childNodes) {
+      let b = null;
+      if (n.nodeType === 3 && n.textContent.trim()) { const rg = document.createRange(); rg.selectNodeContents(n); b = rg.getBoundingClientRect(); }
+      else if (n.nodeType === 1 && vis(n) && inflow(n) && !skip(n)) b = n.getBoundingClientRect();
+      if (b && b.width) { dx = Math.max(dx, b.right - right); dy = Math.max(dy, b.bottom - bottom); }
+    }
+    return [Math.round(dx), Math.round(dy)];
+  };
   const roots = [document.querySelector(".pg.on"), document.querySelector(".side"), document.querySelector(".topbar"), document.querySelector("[data-tabs]:not([hidden])"),
                  document.querySelector("[data-drawer]:not([hidden])"), document.querySelector(".authcard"), document.querySelector(".jobbar")].filter(Boolean);
   for (const root of roots) {
-    const all = [root, ...root.querySelectorAll("*")];
-    for (const el of all) {
-      if (!vis(el) || el.closest("svg") && el.tagName.toLowerCase() !== "svg" || scrolls(el)) continue;
-      const s = getComputedStyle(el), r = el.getBoundingClientRect();
+    for (const el of [root, ...root.querySelectorAll("*")]) {
+      if (!vis(el) || skip(el)) continue;
+      const s = getComputedStyle(el), r = el.getBoundingClientRect(), inScroll = scrolls(el);
       if (s.position === "fixed" && el !== root) continue;
-      if (r.right > W + 1 && !el.closest(".side")) add("past the right edge of the window", el, Math.round(r.right - W) + " px");
-      const ow = el.scrollWidth - el.clientWidth, oh = el.scrollHeight - el.clientHeight;
-      if (el.clientWidth > 0 && ow > 2 && !el.closest(".side:not(.open):not(.pinned)")) {
-        if (s.overflowX === "visible") add("content runs out of its box", el, ow + " px wider");
-        else if (s.textOverflow !== "ellipsis" && el.children.length === 0) add("text cut off", el, ow + " px");
+      if (!inScroll && r.right > W + 1 && !el.closest(".side") && el.tagName !== "TD" && el.tagName !== "TH") add("past the right edge of the window", el, Math.round(r.right - W) + " px");
+      if (!el.closest(".side:not(.open):not(.pinned)") && !/(auto|scroll)/.test(s.overflowX) && !inScroll) {
+        const [dx, dy] = spill(el);
+        if (dx > 2 && s.overflowX === "visible" && !/^(TD|TH|TR|TABLE)$/.test(el.tagName)) add("content runs out of its box", el, dx + " px wider");
+        if (dx > 2 && s.overflowX !== "visible" && s.textOverflow !== "ellipsis" && el.children.length === 0) add("text cut off", el, dx + " px");
+        if (dy > 3 && s.overflowY === "visible" && /px/.test(s.height) && s.height !== "auto" && el.style.height !== "" ) add("content runs below its box", el, dy + " px taller");
+        if (dy > 3 && s.overflowY !== "visible" && !el.matches(".lmap,.mapcard,.pinpop,.side-inner,nav,.side,img") && el.scrollHeight > el.clientHeight + 3 && !/(auto|scroll)/.test(s.overflowY)) add("content cut off at the bottom", el, dy + " px");
       }
-      if (el.clientHeight > 0 && oh > 3 && s.overflowY === "visible" && s.height !== "auto" && /px/.test(s.height) && el.children.length === 0)
-        add("text runs below its box", el, oh + " px taller");
-      if ((s.display.includes("flex") || s.display.includes("grid")) && el.children.length <= 40) {
-        const kids = Array.from(el.children).filter(k => vis(k) && !/(absolute|fixed)/.test(getComputedStyle(k).position));
+      if (el.children.length && el.children.length <= 60 && !/^(TR|TBODY|THEAD|TABLE|SELECT|UL\.lpins)$/.test(el.tagName)) {
+        const kids = Array.from(el.children).filter(k => vis(k) && inflow(k) && !skip(k));
         const rs = kids.map(k => k.getBoundingClientRect());
         for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
           const a = rs[i], b = rs[j], x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
@@ -59,10 +72,23 @@ FIND = r"""
       }
     }
   }
+  const tabs = document.querySelector("[data-tabs]:not([hidden]) ul");
+  if (tabs && tabs.scrollWidth > tabs.clientWidth + 2) out.push({ kind: "page tabs do not fit in one row", el: "nav.grouptabs", more: (tabs.scrollWidth - tabs.clientWidth) + " px too wide" });
+  if (tabs) { const tops = new Set(Array.from(tabs.children).map(li => Math.round(li.getBoundingClientRect().top))); if (tops.size > 1) out.push({ kind: "page tabs wrap onto a second row", el: "nav.grouptabs", more: tops.size + " rows" }); }
   if (document.documentElement.scrollWidth > W + 1) out.push({ kind: "page scrolls sideways", el: "html", more: (document.documentElement.scrollWidth - W) + " px" });
   return out;
 }
 """
+
+
+LOG_PAGES = set(filter(None, os.environ.get("UI_LOG_PAGES", "dash,ucheck,uploads,queue,map,scorecard,teams,reports,engines,follow").split(",")))
+
+
+def log_shot(pg, label):
+    """A small picture of the screen, printed into the log (the log is easier to reach than the artifact)."""
+    import base64
+    b = pg.screenshot(type="jpeg", quality=45)
+    print(f"\n=== SHOT {label} ===\n{base64.b64encode(b).decode()}\n=== END SHOT ===", flush=True)
 
 
 def seed():
@@ -118,6 +144,8 @@ def main():
             pg.wait_for_load_state("networkidle")
             report += [dict(f, page="login", size=tag) for f in pg.evaluate(FIND)]
             pg.screenshot(path=str(OUT / f"{tag}_login.png"), full_page=True)
+            if tag == "1366x768":
+                log_shot(pg, f"{tag} login")
             pg.fill("input[name=username]", "tester")
             pg.fill("input[name=password]", "pass-word-1")
             pg.click("button.primary")
@@ -137,12 +165,16 @@ def main():
                 found = pg.evaluate(FIND)
                 report += [dict(f, page=pid, size=tag) for f in found]
                 pg.screenshot(path=str(OUT / f"{tag}_{pid.replace('/', '_')[:40]}.png"), full_page=True)
+                if tag == "1366x768" and (pid in LOG_PAGES or pid.startswith(("lamp/", "survey/"))):
+                    log_shot(pg, f"{tag} {pid}")
             # the side menu, open
             pg.evaluate("() => window.PremiumApp.go('dash')")
             pg.hover("#side")
             pg.wait_for_timeout(600)
             report += [dict(f, page="side menu open", size=tag) for f in pg.evaluate(FIND)]
             pg.screenshot(path=str(OUT / f"{tag}_side_open.png"))
+            if tag == "1366x768":
+                log_shot(pg, f"{tag} side menu open")
             report += [dict(kind="script error", el=e, more="", page="any", size=tag) for e in errors]
             ctx.close()
         b.close()

@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ app_name }}</title>
 <link rel="icon" href="/static/brand/logo.png">
+<link rel="stylesheet" href="/static/leaflet/leaflet.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/premium.css?v={{ version }}">
@@ -84,5 +85,7 @@
 <button type="button" class="totop" data-totop title="Back to the top">{{ icon('top') }}</button>
 <script>window.LAMPS={{ lamps_json|safe }};window.ROUTES={{ route_json|safe }};window.PAGES={{ {'pages': pages, 'icons': icons, 'feats': feats, 'slabel': slabel, 'checks': checks_js, 'user': user, 'rounds': rounds_js, 'counts': counts, 'version': version, 'groups': groups_js}|tojson }};</script>
 <script src="/static/premium/side.js?v={{ version }}"></script>
+<script src="/static/leaflet/leaflet.js?v={{ version }}"></script><script src="/static/premium/basemap.js?v={{ version }}"></script>
+<script>window.PENDING={{ pending_json|safe }};</script>
 <script src="/static/premium/premium.js?v={{ version }}"></script>
 </body></html>

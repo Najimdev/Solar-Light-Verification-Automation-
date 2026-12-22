@@ -46,13 +46,13 @@ GROUPS = [
     dict(key="install", go="queue", label="Installation", icon="list", section="Installation report",
          tabs=[("alloc", "Allocation", "lamp", None), ("uploads", "Upload exports", "upload", None), ("ucheck", "Upload check", "flag", "held"),
                ("sendback", "Send back", "left", None), ("queue", "Review", "list", "review"), ("just", "Justifications", "refresh", None),
-               ("final", "Final approval", "check", None), ("workload", "Workload", "users", None), ("teams", "Trainers and groups", "users", None)]),
+               ("final", "Final approval", "check", None), ("workload", "Workload", "users", None), ("teams", "Trainers", "users", None)]),
     dict(key="lamps", go="map", label="Lamps", icon="map", tabs=[("map", "Lamp map", "map", None), ("lprof", "Lamp profiles", "lamp", None)]),
     dict(key="monitor", go="rounds", label="Monitoring", icon="refresh", section="First-year monitoring",
          tabs=[("project", "Overview", "chart", None), ("rounds", "Rounds and surveys", "refresh", None), ("follow", "Follow-up visits", "calendar", "follow"),
                ("missues", "Repairs", "flag", "missues"), ("feedback", "Farmer feedback", "doc", None)]),
     dict(key="proof", go="reports", label="Proof and reports", icon="shield", section="Proof and reports",
-         tabs=[("reports", "Reports", "doc", None), ("vpack", "Community proof packs", "download", None), ("packs", "Group packs", "mail", None),
+         tabs=[("reports", "Reports", "doc", None), ("vpack", "Proof packs", "download", None), ("packs", "Group packs", "mail", None),
                ("emails", "Emails", "mail", "emails"), ("mistakes", "Repeat mistakes", "alert", None), ("scorecard", "Scorecards", "chart", None), ("learning", "Learning", "chart", None),
                ("contacts", "Contacts", "users", None), ("archive", "Proof archive", "archive", None), ("audit", "Audit trail", "shield", None)]),
     dict(key="projects", go="projects", label="Projects", icon="layers", section="Setup",
@@ -299,5 +299,6 @@ def build(W, user):
                nopole=[L for L in cap if any(a["code"] == "photo_no_pole" and a["dec"] != "cleared" for a in L["alerts"])][:8])
     ctx["lamps_json"] = json.dumps(lj, default=str).replace("</", "<\\/")
     ctx["route_json"] = json.dumps({"keys": route_keys, "routes": routes}, default=str).replace("</", "<\\/")
+    ctx["pending_json"] = json.dumps([{"comm": P.get("comm"), "k": P.get("k")} for P in pending], default=str).replace("</", "<\\/")
     ctx["pages"] = PAGES
     return ctx

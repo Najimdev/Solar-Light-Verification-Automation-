@@ -119,6 +119,7 @@ def full(items, pending):
         for L in ls:
             x, y = proj(L["lat"], L["lon"])
             r = {"id": L["id"], "num": L["num"], "comm": L["comm"], "date": L["date"], "time": L["time"], "x": round(x, 1), "y": round(y, 1),
+                 "lat": L["lat"], "lon": L["lon"],
                  "km": None, "min": None, "far": L.get("far_m")}
             if prev:
                 d = 2 * 6371 * math.asin(math.sqrt(math.sin(math.radians(L["lat"] - prev["lat"]) / 2) ** 2 + math.cos(math.radians(L["lat"]))

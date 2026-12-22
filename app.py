@@ -411,9 +411,20 @@ def frag_lamp(cid):
     hist = [r for r in S.audit_rows(2000) if cid in (r["detail"] or "")][:40]
     return render_template("premium/lamp.html", L=L, p=p, pos=pos + 1, total=len(q), prev_id=q[pos - 1]["id"] if pos > 0 else "",
                            next_id=q[pos + 1]["id"] if 0 <= pos < len(q) - 1 else "", nb=nb, mon=mon, comm=comm, comm_caps=comm_caps, used=used,
-                           prev=prev, near=near, hist=hist, map_lamp=mapsvg.lamp(L, rel), settings=W.settings(p["key"]),
+                           prev=prev, near=near, hist=hist, settings=W.settings(p["key"]), **lamp_map(L, rel),
                            stage_label=dbm.STAGE_LABEL, slabel=mon_mod.SLABEL, just=D.justs().get(cid), ocr_ok=ocr.available(),
                            is_admin=(me() or {}).get("role") == "admin", fas=sorted({x["fa"] for x in items if x["fa"]}))
+
+
+def lamp_map(L, rel):
+    """The other lamps of the same community for the lamp page's map, and the nearest one with its distance."""
+    if L["lat"] is None:
+        return dict(map_others=[], map_near=None)
+    from solar.places import haversine_km
+    others = [dict(id=o["id"], num=o["num"], lat=o["lat"], lon=o["lon"], st=o["st"], m=round(haversine_km(L["lat"], L["lon"], o["lat"], o["lon"]) * 1000))
+              for o in rel if o["comm"] == L["comm"] and o["id"] != L["id"] and o["lat"] is not None]
+    near = min(others, key=lambda o: o["m"]) if others else None
+    return dict(map_others=others, map_near=near)
 
 
 @app.route("/frag/survey/<int:vid>")
