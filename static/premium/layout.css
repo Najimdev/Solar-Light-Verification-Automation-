@@ -75,7 +75,7 @@ body.onlamp .decbar{display:flex}
 /* tables fit the page; on a phone each row becomes a small card with its labels */
 .tbl{width:100%;border-collapse:collapse;table-layout:auto}
 .tbl th,.tbl td{padding:10px 12px;vertical-align:middle}
-.tbl td{overflow-wrap:anywhere}
+.tbl td{overflow-wrap:break-word;word-break:normal}  /* words wrap whole; a column is never squeezed to one letter per line */
 @media (max-width:700px){
   .tbl.tstack,.tbl.tstack tbody,.tbl.tstack tr,.tbl.tstack td{display:block;width:100%}
   .tbl.tstack tr:first-child:has(th){display:none}
