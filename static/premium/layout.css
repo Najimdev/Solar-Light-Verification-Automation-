@@ -207,3 +207,16 @@ label.tog{display:inline-flex;align-items:center;gap:8px}
 td form,.inlineform{flex-wrap:wrap;max-width:100%}
 /* lamp page: the sticky decision buttons line up with the panel's edges */
 .rvside .rvdecide .actions{margin-left:-16px!important;margin-right:-16px!important;padding-left:16px;padding-right:16px}
+/* a label around a checkbox or switch reads as words, not as a field caption */
+label:has(> input[type=checkbox]),label:has(> input[type=radio]),.vplist label,.switch label{text-transform:none;letter-spacing:0;font-size:13.5px;font-weight:600;color:var(--ink)}
+/* breadcrumbs stay on one line: section names drop out first when the bar is short */
+.topbar .crumbs li{white-space:nowrap}
+@media (max-width:1599px){.topbar .crumbs li:has(> .sect){display:none}}
+.funnel a.frow{margin:4px 0!important}
+.donut span{display:flex!important;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.sechead>.muted.small,.sechead>span.small{white-space:normal!important;overflow:visible!important;text-overflow:clip!important}
+/* users: "New password" opens its small form in the row, never off the side of the window */
+details.pwreset{display:block}
+details.pwreset[open] form{position:static!important;display:flex!important;flex-wrap:wrap;gap:6px;width:auto!important;box-shadow:none!important;border:0!important;padding:8px 0 0!important;background:none!important}
+details.pwreset form input{flex:1 1 120px;min-width:0;width:auto}
+td.acts{white-space:normal}
