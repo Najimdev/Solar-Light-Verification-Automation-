@@ -12,7 +12,7 @@
 <aside class="side" id="side" aria-label="Main menu"><script>try { if (localStorage.getItem("pp-side-pin") === "1") { document.currentScript.parentNode.classList.add("pinned"); document.body.classList.add("side-pinned"); } } catch (e) {}</script><div class="side-inner">
   <div class="brandrow"><a class="brand" href="#dash" data-go="dash" title="Solar Light home">
     <span class="logo"><img src="/static/brand/logo.png" alt="ofi"></span>
-    <span class="brandtext lbl"><b>{{ app_name }}</b><small>Farmer projects, checked and monitored</small></span>
+    <span class="brandtext lbl"><b>{{ app_name }}</b><small>Checked and monitored</small></span>
   </a><button type="button" class="iconbtn sidepin" data-side-pin title="Keep the menu open" aria-label="Keep the menu open" aria-pressed="false">{{ icon('pin', 16) }}</button>
   <button type="button" class="iconbtn sideclose" data-side-close title="Close the menu" aria-label="Close the menu">{{ icon('x', 16) }}</button></div>
   <nav aria-label="Pages">
@@ -54,6 +54,7 @@
 </header>
 <main class="main" id="content" tabindex="-1">
 <nav class="grouptabs" data-tabs aria-label="Pages in this section" hidden></nav>
+{% if job.running %}<div class="jobbar" data-job>{{ icon('clock', 16) }} <span class="joblabel">{{ job.label }}: the new upload is saved; the photo and number checks run now. This page shows the results when they are done.</span> <progress max="{{ job.total }}" value="{{ job.done }}"></progress> <span class="jobcount">{{ (job.done / 2)|round(0, 'ceil')|int }} / {{ (job.total / 2)|int }} lamps</span></div>{% endif %}
 {% include "premium/p_dash.html" %}
 {% include "premium/p_review.html" %}
 <section class="pg" id="p-lamp" data-title="Lamp"><div data-lampfrag><div class="emptystate">{{ si('lamp',26) }}<b>Pick a lamp</b><span class="small muted">Open one from the review queue, the map or a lamp profile.</span><a class="button small" href="#queue" data-go="queue">Open the review queue</a></div></div></section>

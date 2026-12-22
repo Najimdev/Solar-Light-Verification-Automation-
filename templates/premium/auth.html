@@ -1,55 +1,49 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ {'login': 'Sign in', 'setup': 'First admin', 'password': 'Choose your password'}[mode] }} · {{ app_name }}</title>
+<meta name="color-scheme" content="light">
+<title>{{ {'login': 'Log in', 'setup': 'Welcome', 'password': 'Choose your password'}[mode] }} · {{ app_name }} · ofi</title>
 <link rel="icon" href="/static/brand/logo.png">
 <link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
-<style>
-body.auth{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(1200px 600px at 20% 0%,var(--plum) 0%,transparent 60%),linear-gradient(160deg,var(--plum-d),var(--plum-dd))}
-.authbox{width:400px;max-width:100%;background:#fff;border-radius:18px;padding:28px 28px 22px;box-shadow:0 20px 60px rgba(20,4,28,.45);animation:rise .35s ease-out}
-@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.authbox{animation:none}}
-.authhead{display:flex;gap:12px;align-items:center;margin-bottom:18px}
-.authhead img{width:52px;height:52px;border-radius:12px;background:#fff;object-fit:contain;padding:4px;border:1px solid var(--line)}
-.authhead b{display:block;font-size:17px}.authhead small{color:var(--muted)}
-.authbox label{display:block;font-size:12.5px;font-weight:600;margin:0 0 12px;text-transform:none;letter-spacing:0;color:var(--ink)}
-.authbox input{display:block;width:100%;margin-top:5px;height:40px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font:inherit;font-size:14px}
-.authbox input:focus{outline:2px solid var(--plum);outline-offset:1px;border-color:var(--plum)}
-.authbox button{display:flex;align-items:center;justify-content:center;width:100%;height:42px;border:0;border-radius:10px;background:var(--plum);color:#fff;font:inherit;font-weight:700;font-size:14px;cursor:pointer;margin-top:4px}
-.authbox button:hover{background:var(--plum-d)}
-.authmsg{background:var(--bad-l);color:var(--bad);border-radius:10px;padding:9px 12px;font-size:13px;margin-bottom:14px}
-.authnote{color:var(--muted);font-size:12px;margin:14px 0 0;line-height:1.5}
-.authfoot{display:flex;justify-content:space-between;margin-top:14px;font-size:12px;color:var(--muted)}
-</style></head>
-<body class="auth">
-<main class="authbox">
-  <div class="authhead"><img src="/static/brand/logo.png" alt=""><div><b>{{ app_name }}</b><small>{{ {'login': 'Sign in to carry on', 'setup': 'Create the first admin login', 'password': 'Choose your own password'}[mode] }}</small></div></div>
-  {% if msg %}<div class="authmsg" role="alert">{{ msg }}</div>{% endif %}
-  {% if mode == 'login' %}
-  <form method="post" action="/login" autocomplete="on">
-    <label>Username<input name="username" value="{{ (form or {}).get('username', '') }}" autocomplete="username" autocapitalize="none" required autofocus></label>
-    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-    <button type="submit">Sign in</button>
-  </form>
-  <p class="authnote">Forgot your password? Ask an admin to set a new one for you under Settings, Users.</p>
-  {% elif mode == 'setup' %}
-  <p class="authnote" style="margin:0 0 14px">No one can use the app yet. This first login is the admin: it adds the other users and can wipe the test run before going live. Logins stay on this laptop.</p>
-  <form method="post" action="/setup" autocomplete="off">
-    <label>Your name, as it shows on decisions<input name="display_name" value="{{ (form or {}).get('display_name', '') }}" required autofocus></label>
-    <label>Username<input name="username" value="{{ (form or {}).get('username', '') }}" autocapitalize="none" placeholder="for example a.bello" required></label>
-    <label>Password <span class="muted">(8 or more characters)</span><input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
-    <label>The password again<input name="password2" type="password" autocomplete="new-password" minlength="8" required></label>
-    <button type="submit">Create the admin and sign in</button>
-  </form>
-  {% else %}
-  <p class="authnote" style="margin:0 0 14px">{% if u and u.must_change %}An admin set a password for you. Choose your own before you carry on.{% else %}Change your password.{% endif %}</p>
-  <form method="post" action="/password" autocomplete="off">
-    <label>Current password<input name="current" type="password" autocomplete="current-password" required autofocus></label>
-    <label>New password <span class="muted">(8 or more characters)</span><input name="new" type="password" autocomplete="new-password" minlength="8" required></label>
-    <label>The new password again<input name="new2" type="password" autocomplete="new-password" minlength="8" required></label>
-    <button type="submit">Save my password</button>
-  </form>
-  <div class="authfoot"><span>Signed in as {{ u.display_name if u else '' }}</span>{% if u and not u.must_change %}<a href="/">Back to the app</a>{% else %}<a href="/logout">Sign out</a>{% endif %}</div>
-  {% endif %}
-  <div class="authfoot"><span>Version {{ version }}</span><span>Runs on this laptop only</span></div>
-</main>
+<link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
+<style>.authcard h1{margin:0 0 4px}.authcard .authsub{margin:0 0 14px}.authmsg{background:var(--bad-l);color:var(--bad);border-radius:10px;padding:9px 12px;font-size:13px;margin:0 0 12px}</style>
+</head>
+{# The card app's log-in page: ofi logo, the app's name, a white card on the ofi purple. #}
+<body class="public">
+<div class="authwrap"><div class="authcard">
+<img class="authlogo" src="/static/brand/logo.png" alt="ofi">
+{% if mode == 'login' %}
+<h1>{{ app_name }}</h1>
+<p class="muted authsub">Solar Light installation report · first-year monitoring</p>
+{% if msg %}<div class="authmsg" role="alert">{{ msg }}</div>{% endif %}
+<form method="post" action="/login">
+<label>Username<input name="username" value="{{ (form or {}).get('username', '') }}" autofocus required autocomplete="username" autocapitalize="none"></label>
+<label>Password<input type="password" name="password" required autocomplete="current-password"></label>
+<button class="primary wide">Log in</button>
+</form>
+<p class="muted small">Data stays on this computer. Forgot your password? Ask the admin.</p>
+{% elif mode == 'setup' %}
+<h1>Welcome to {{ app_name }}</h1>
+<p class="muted authsub">Setting up the first laptop. This first account is the admin: it adds the other users and can wipe the test run before going live.</p>
+{% if msg %}<div class="authmsg" role="alert">{{ msg }}</div>{% endif %}
+<form method="post" action="/setup">
+<label>Your name<input name="display_name" value="{{ (form or {}).get('display_name', '') }}" required autofocus placeholder="e.g. Najimdeen Yoonus"></label>
+<label>Username<input name="username" value="{{ (form or {}).get('username', '') }}" required autocomplete="username" autocapitalize="none" placeholder="e.g. najim"></label>
+<label>Password (8+ characters)<input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+<label>Type it again<input type="password" name="password2" required minlength="8" autocomplete="new-password"></label>
+<button class="primary wide">Create account and open</button>
+</form>
+<p class="muted small">Data stays on this computer.</p>
+{% else %}
+<h1>Choose your password</h1>
+<p class="muted authsub">{% if u and u.must_change %}An admin set a password for you. Choose your own before you carry on.{% else %}Change your password.{% endif %}</p>
+{% if msg %}<div class="authmsg" role="alert">{{ msg }}</div>{% endif %}
+<form method="post" action="/password">
+<label>Current password<input type="password" name="current" required autofocus autocomplete="current-password"></label>
+<label>New password (8+ characters)<input type="password" name="new" required minlength="8" autocomplete="new-password"></label>
+<label>Type it again<input type="password" name="new2" required minlength="8" autocomplete="new-password"></label>
+<button class="primary wide">Save my password</button>
+</form>
+<p class="muted small">Signed in as {{ u.display_name if u else '' }} · {% if u and not u.must_change %}<a href="/">Back to the app</a>{% else %}<a href="/logout">Log out</a>{% endif %}</p>
+{% endif %}
+</div></div>
 </body></html>

@@ -31,6 +31,20 @@ function idle(btn) {
 }
 window.addEventListener("pageshow", () => { busyN = 0; document.body.classList.remove("busy"); loadBar.classList.remove("on"); $$("button.spin").forEach(b => b.classList.remove("spin")); });
 
+/* ---------- the checks after an upload run in the background: progress line, then the results (card app) */
+(function () {
+  const bar = $("[data-job]"); if (!bar) return;
+  const timer = setInterval(() => {
+    fetch("/api/job").then(r => r.json()).then(j => {
+      const p = $("progress", bar), n = $(".jobcount", bar), lab = $(".joblabel", bar);
+      if (j.running) { p.max = j.total; p.value = j.done; n.textContent = Math.ceil(j.done / 2) + " / " + Math.floor(j.total / 2) + " lamps"; if (j.label) lab.textContent = j.label + ": the new upload is saved; the photo and number checks run now. This page shows the results when they are done."; return; }
+      clearInterval(timer);
+      if (!dirty) { lab.textContent = "Checks finished. Showing the results…"; setTimeout(() => location.reload(), 600); }
+      else lab.textContent = "Checks finished. Save your answers, then refresh to see the results.";
+    }).catch(() => {});
+  }, 1500);
+})();
+
 /* ---------- toasts */
 function toast(t, kind) {
   const box = $("[data-toasts]"); if (!box || !t) return;

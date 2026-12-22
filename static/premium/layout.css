@@ -137,3 +137,10 @@ td.num.bad{color:var(--u-red,#C8323B);font-weight:700}
 @keyframes pvin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.pvfile{animation:none}.pbar i{transition:none}}
 @media (max-width:560px){.pvnums{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* ---- 1.8: side menu header never runs under the pin and close buttons */
+.brandrow .brand{padding:12px 4px 12px 12px;gap:10px}
+.brand .brandtext{min-width:0;overflow:hidden}
+.brand .brandtext b,.brand .brandtext small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brand .brandtext b{font-size:14px}
+.side .sidepin,.side .sideclose{margin-right:10px}
