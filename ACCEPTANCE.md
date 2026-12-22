@@ -201,7 +201,18 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 - [ ] Troubleshooting lists the daily log files (every upload, decision, share, backup and error); the admin can download them
 - [ ] Pull the plug while the app is saving (or end it in Task Manager): it opens again with the last saved work and the database check passes
 
+## Field features (1.6)
+
+- [ ] No-pole check (R17): on your real photos it flags fewer lamps that do have a pole (a number plate or branch across the pole, or a slight lean, no longer trips it); Settings shows its pole line
+- [ ] After 5 or more reviewers' answers on no-pole flags (Clear when there is a pole, Confirm when there isn't), Settings says the line is learned from them, and similar photos follow their answers
+- [ ] Reports, Monthly funder report: pick a month, Download the PDF: one page with lamps captured, approved and installed, visits, share working, repairs and farmer quotes; anything your template doesn't collect is named at the bottom
+- [ ] Monitoring, Follow-up visits, "Messages for field assistants this week": one message per field assistant for visits due in 7 days or late; WhatsApp and Text open with the message ready (phone from Contacts, role Field assistant); Copy works
+- [ ] Monitoring, Farmer feedback: per community, what lamps are used for, themes from what farmers said and a few quotes; Download Excel lists every answer
+- [ ] Monitoring, Repairs, Warranty claims: set the supplier, their email and the warranty months; open repairs on dim, faulty or damaged lamps within warranty are listed (removed, stolen, no date installed and out of warranty are left out and counted)
+- [ ] Make the claim: a zip with the claim sheet and each lamp's installation and latest photo downloads, and an email to the supplier is drafted with the sheet
+
 ## Left out on purpose (as agreed)
 
 - Two-step approval rules beyond the roles.
+- Lamp health warnings and a visit route planner: the current SW Maps template doesn't collect what they need.
 - Card-only parts that don't apply to lamps: OFIS, face and ID checks, cards, Annex 2 and distribution planning.

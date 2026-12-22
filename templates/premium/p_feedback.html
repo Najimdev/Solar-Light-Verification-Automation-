@@ -1,0 +1,14 @@
+<section class="pg" id="p-feedback" data-title="Farmer feedback">
+<div class="pagehead"><div><h1>{{ icon('doc') }} Farmer feedback</h1><p class="muted">What households said in monitoring visits and how they use the lamps, per community. Themes are picked out from the words they used.</p></div>
+<div class="pageacts"><a class="button ghost" href="/download/feedback.xlsx">{{ icon('download',14) }} Download Excel</a></div></div>
+{% if not fsum.have.feedback and not fsum.have.uses %}<div class="card"><p>{{ icon('info') }} No feedback or use case answers yet. {% if fsum.visits %}The monitoring template in use has no feedback or use case field, so there is nothing to sum up.{% else %}They appear here after the first monitoring upload.{% endif %}</p></div>
+{% else %}
+<div class="kpis"><div class="kpi"><span>Visits</span><b>{{ fsum.visits }}</b></div><div class="kpi"><span>With feedback</span><b>{{ fsum.answered }}</b></div>
+{% for t, n in fsum.themes[:3] %}<div class="kpi"><span>{{ t }}</span><b>{{ n }}</b></div>{% endfor %}</div>
+<div class="cols">{% for r in fsum.rows %}<section class="card" data-fbcomm><h2>{{ icon('map') }} {{ r.comm }} <span class="muted small">{{ r.answered }} of {{ r.visits }} visits with feedback</span></h2>
+{% if r.uses %}<p class="small"><b>Used for:</b> {% for u, n in r.uses %}{{ u }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+{% if r.themes %}<p class="small"><b>Themes:</b> {% for t, n in r.themes %}{{ t }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+{% for who, q in r.quotes %}<blockquote class="small fbq">“{{ q }}”{% if who %} <span class="muted">({{ who }})</span>{% endif %}</blockquote>{% endfor %}</section>{% endfor %}</div>
+{% if not fsum.have.feedback %}<p class="small muted">The monitoring template has no feedback field, so only use cases are shown.</p>{% elif not fsum.have.uses %}<p class="small muted">The monitoring template has no use case field, so only feedback is shown.</p>{% endif %}
+{% endif %}
+</section>

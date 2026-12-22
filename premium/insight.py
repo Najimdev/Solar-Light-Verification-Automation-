@@ -296,7 +296,7 @@ def status_file(rows, ext, verified=STATUS_DEFAULT["approved"]):
 
 
 # ------------------------------------------------------------------ contact directory
-ROLES = ("Field coordinator", "Field assistant", "Program coordinator", "Manager")
+ROLES = ("Field coordinator", "Field assistant", "Program coordinator", "Manager", "Supplier", "Funder")
 CONTACT_COLS = ["Name", "Email", "Role", "Farmer groups covered", "Program", "Phone"]
 
 

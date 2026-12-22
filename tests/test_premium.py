@@ -373,6 +373,51 @@ def test_card_features_on_the_sample(client):
     assert app.item(L["id"])[0]
 
 
+def test_field_features(client):
+    """Monthly funder report, visit reminders, farmer feedback and warranty claims (on the sample, before the wipe)."""
+    from datetime import date, timedelta
+    import zipfile
+    c, app = client, client.mod
+    from premium import field
+    visits = app.D.visits("solar")
+    assert visits
+    ym = str(visits[0]["at"])[:7]
+    r = c.get(f"/download/funder.pdf?month={ym}")
+    assert r.status_code == 200 and r.data[:4] == b"%PDF"
+    items, mon = app.solar_mon()
+    s = field.month_summary(ym, items, visits, app.D.missues("solar"), app.D.install_dates("solar"))
+    assert s["visits_month"] >= 1 and s["lamps"] == len({str(L["n"]) for L in items}) and s["left_out"] == []
+    assert field.month_summary("nonsense", items, visits, [], {}) is None
+    # reminders: one message per field assistant, WhatsApp link with the phone from the directory
+    today = date.today()
+    fus = [dict(fa="Ade Musa", comm="Odo", due=3, date="Mon 23 Dec", iso=(today + timedelta(days=2)).isoformat(), late=0),
+           dict(fa="Ade Musa", comm="Oke", due=1, date="Fri 13 Dec", iso=(today - timedelta(days=5)).isoformat(), late=5),
+           dict(fa="Bola Ojo", comm="Far", due=2, date="", iso=(today + timedelta(days=30)).isoformat(), late=0)]
+    rem = field.reminders(fus, [dict(name="Ade Musa", role="Field assistant", phone="0803 123 4567", active=1)], today)
+    assert len(rem) == 1 and rem[0]["lamps"] == 4 and "late since" in rem[0]["text"]
+    assert rem[0]["phone"] == "2348031234567" and rem[0]["wa"].startswith("https://wa.me/2348031234567?text=")
+    # feedback
+    fs = field.feedback_summary(visits, mon["by_num"])
+    assert fs["rows"] and fs["visits"] == len(visits)
+    assert field.themes("The children study at night, thank you") == ["Children's study", "Safety", "Thanks"]
+    r = c.get("/download/feedback.xlsx")
+    assert r.status_code == 200 and zipfile.ZipFile(io.BytesIO(r.data)).namelist()
+    assert 'id="p-feedback"' in c.get("/").get_data(as_text=True)
+    # warranty claims
+    inst = {"1": {"day": (today - timedelta(days=100)).isoformat()}, "2": {"day": (today - timedelta(days=100)).isoformat()},
+            "4": {"day": (today - timedelta(days=500)).isoformat()}}
+    issues = [dict(id=1, lamp="1", state="faulty", stage="Open", problem="Not working", lampobj={"comm": "Odo"}),
+              dict(id=2, lamp="2", state="stolen", stage="Open"), dict(id=3, lamp="3", state="dim", stage="Open"),
+              dict(id=4, lamp="4", state="damaged", stage="Open"), dict(id=5, lamp="1", state="faulty", stage="Closed")]
+    rows, skipped = field.claims(issues, inst, 12, today)
+    assert [x["lamp"] for x in rows] == ["1"] and skipped == {"not a fault (removed or stolen)": 1, "date installed not known": 1, "out of warranty": 1}
+    zb, xb = field.claim_pack("Acme Solar", rows, lambda r: b"jpg", lambda r: None)
+    assert "lamp_1_installed.jpg" in zipfile.ZipFile(io.BytesIO(zb)).namelist()
+    ok(c.post("/api/claims", data={"action": "settings", "supplier": "Acme Solar", "email": "claims@example.com", "months": "12"}))
+    j = c.post("/api/claims", data={"action": "make"}).get_json()
+    assert j["ok"] or "No open repair" in j["toast"]
+
+
 def test_before_going_live_wipe(client):
     c, app = client, client.mod
     assert app.S.uploads(active=False) and app.D.q("select * from emails")
@@ -562,3 +607,16 @@ def test_self_check_backup_check_and_log(client):
     assert not golive.verify(bad)[0]
     logs = list((app.DATA / "logs").glob("app.log*"))
     assert logs and "api/backup" in logs[0].read_text()
+
+
+def test_no_pole_check_is_tuned_and_learns(demo):
+    import zipfile
+    from premium import nopole
+    z = zipfile.ZipFile(demo / "2_installation_SAMPLE.zip")
+    scores = [nopole.longest_upright_edge(z.read(n)) for n in z.namelist() if n.lower().endswith(".jpg")]
+    assert sum(s < nopole.MIN_RUN for s in scores) <= 3          # was 5 of 65 sample photos before the tuning
+    # learning: reviewers cleared flags on photos scoring 0.30 to 0.34 (there was a pole) and confirmed one at 0.20
+    decided = [(0.30, True), (0.31, True), (0.33, True), (0.34, True), (0.20, False), (0.60, True)]
+    t = nopole.learned_threshold(decided)
+    assert 0.20 < t <= 0.30
+    assert nopole.learned_threshold(decided[:3]) == nopole.MIN_RUN      # too few answers: stays at the default
