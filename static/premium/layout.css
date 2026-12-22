@@ -225,3 +225,5 @@ td.acts{white-space:normal}
 .tfeats li.off>i::before{content:"";width:10px;height:10px;background:linear-gradient(45deg,transparent 43%,#fff 43%,#fff 57%,transparent 57%),linear-gradient(-45deg,transparent 43%,#fff 43%,#fff 57%,transparent 57%)}
 /* status chips and badges are short words: they never break */
 .chip,.badge,.pill{white-space:nowrap}
+/* long notes (they can hold file names) may break anywhere; short columns keep whole words */
+.tbl td.wraptxt{overflow-wrap:anywhere;min-width:220px}
