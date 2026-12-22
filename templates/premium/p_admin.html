@@ -1,0 +1,81 @@
+{# Settings: users, engines and Before going live #}
+<section class="pg" id="p-users" data-title="Users">
+<div class="pagehead"><div><h1>Users</h1><p class="muted">Who can sign in on this laptop, and what each person may do. Logins are kept on this laptop only: they are not shared with other laptops or with the prepaid card app.</p></div></div>
+{% if role != 'admin' %}
+<div class="card"><p>{{ icon('lock') }} Only an admin can add or change users. You are signed in as <b>{{ me.display_name }}</b> ({{ role_short[role] }}).</p><a class="button small ghost" href="/password">Change my password</a></div>
+{% else %}
+<div class="cols">
+<form class="card" data-apiform="/api/users" autocomplete="off"><h2>{{ icon('users') }} Add a user</h2>
+<input type="hidden" name="action" value="add">
+<div class="formrow"><label>Name on decisions<input name="display_name" placeholder="for example Aisha Bello" required></label><label>Username<input name="username" placeholder="a.bello" autocapitalize="none" required></label></div>
+<div class="formrow"><label>Role<select name="role">{% for k, v in roles.items() %}<option value="{{ k }}"{{ ' selected' if k == 'reviewer' }}>{{ v }}</option>{% endfor %}</select></label></div>
+<div class="formrow"><label>First password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><label>Again<input name="password2" type="password" autocomplete="new-password" minlength="8" required></label></div>
+<p class="small muted">Give them this password yourself. They choose their own the first time they sign in.</p>
+<div class="btnrow"><button type="submit" class="primary">{{ si('plus',14) }} Add user</button></div></form>
+<section class="card"><h2>{{ icon('shield') }} What each role can do</h2>
+<ul class="small rolelist">{% for k, v in roles.items() %}<li><b>{{ role_short[k] }}</b>: {{ v.split(': ', 1)[1] }}</li>{% endfor %}</ul>
+<p class="small muted">The name of whoever is signed in goes on every decision, email and audit entry. A sign-in ends after 12 hours without use.</p></section>
+</div>
+<div class="card flush"><div class="tblwrap"><table class="tbl rows" data-userlist><tr><th>User</th><th>Role</th><th>Last signed in</th><th>State</th><th></th></tr>
+{% for x in logins %}<tr data-user="{{ x.username }}"><td><b>{{ x.display_name }}</b><br><span class="small muted">{{ x.username }}{{ ' · you' if x.username == me.username }}</span></td>
+<td><form class="inlineform" data-apiform="/api/users"><input type="hidden" name="action" value="role"><input type="hidden" name="username" value="{{ x.username }}"><select name="role" aria-label="Role for {{ x.username }}">{% for k in roles %}<option value="{{ k }}"{{ ' selected' if k == x.role }}>{{ role_short[k] }}</option>{% endfor %}</select><button type="submit" class="small ghost">Save</button></form></td>
+<td class="small">{{ x.last_login|nicedate if x.last_login else 'Not yet' }}</td>
+<td>{% if not x.active %}<span class="chip bad">Switched off</span>{% elif x.must_change %}<span class="chip warn">Must choose a password</span>{% else %}<span class="chip ok">Active</span>{% endif %}</td>
+<td class="acts"><details class="pwreset"><summary class="button small ghost">New password</summary><form data-apiform="/api/users" autocomplete="off"><input type="hidden" name="action" value="reset"><input type="hidden" name="username" value="{{ x.username }}"><input name="password" type="password" placeholder="New password" minlength="8" autocomplete="new-password" required aria-label="New password"><input name="password2" type="password" placeholder="Again" minlength="8" autocomplete="new-password" required aria-label="New password again"><button type="submit" class="small primary">Set</button></form></details>
+{% if x.username != me.username %}<button type="button" class="small ghost" data-api="/api/users" data-f-action="toggle" data-f-username="{{ x.username }}">{{ 'Switch on' if not x.active else 'Switch off' }}</button>{% endif %}</td></tr>{% endfor %}
+</table></div></div>
+{% endif %}
+</section>
+
+<section class="pg" id="p-engines" data-title="Engines">
+<div class="pagehead"><div><h1>Engines</h1><p class="muted">The programs the checks run on. Only Tesseract (the number reader) needs installing; the photo checks are built in.</p></div><div class="pageacts"><button type="button" class="ghost" data-api="/api/engines" data-f-action="">{{ icon('refresh',14) }} Re-check</button></div></div>
+<div class="cols">
+<section class="card enginecard{{ ' ready' if tess.ok else ' missing' }}" data-engine="tesseract"><h2>{{ si('hash') }} Tesseract OCR: reads the lamp number</h2>
+{% if tess.ok %}<p><span class="chip ok">{{ icon('check',13) }} Ready</span> Version {{ tess.version }}{% if tess.langs %} · languages {{ tess.langs|join(', ') }}{% endif %}</p>
+<p class="small muted">Found at <code>{{ tess.path }}</code>{{ ' (the app\'s own copy)' if tess.own }}.</p>
+{% if tess.langs and not tess.eng %}<p class="small bad-text">The English language file (eng) is missing, so numbers may not be read. Install again with English ticked.</p>{% endif %}
+{% else %}<p><span class="chip bad">{{ icon('x',13) }} Not installed</span> The number reader is off, so every lamp shows "Number not read" until Tesseract is here.</p>
+{% if not tess.package %}<p class="small bad-text">The Python part (pytesseract) is missing too. Close the app and run start.bat again: it installs it.</p>{% endif %}{% endif %}
+<h3>Install it, one of three ways</h3>
+<ol class="howsteps small">
+<li><b>From the official installer.</b> <a href="{{ installer_page }}" target="_blank" rel="noopener">Open the Tesseract download page</a> (UB Mannheim build for Windows), run the installer, keep the folder it suggests, then press Re-check.</li>
+<li><b>From a zip.</b> Zip the whole Tesseract-OCR folder from a laptop that has it, and upload it here. The app keeps its own copy; no admin rights needed.
+{% if role == 'admin' %}<form class="engform" data-apiform="/api/engines" enctype="multipart/form-data"><input type="hidden" name="action" value="zip"><input type="file" name="file" accept=".zip" aria-label="Zip of the Tesseract-OCR folder"><button type="submit" class="small primary">{{ icon('upload',14) }} Upload and install</button></form>{% endif %}</li>
+<li><b>From a folder.</b> Copy it from a folder on this laptop or a shared OneDrive folder the team keeps it in.
+{% if role == 'admin' %}<form class="engform" data-apiform="/api/engines"><input type="hidden" name="action" value="folder"><input name="folder" placeholder="for example C:\Users\you\OneDrive\Premium\Tesseract-OCR" aria-label="Folder with Tesseract-OCR"><button type="submit" class="small primary">Copy and install</button></form>{% endif %}</li>
+</ol>
+{% if role != 'admin' %}<p class="small muted">An admin can install it from this page.</p>{% endif %}
+{% if tess.own and role == 'admin' %}<button type="button" class="small ghost" data-api="/api/engines" data-f-action="remove" data-confirm="Remove the app's own Tesseract copy?">Remove the app's own copy</button>{% endif %}
+<p class="small muted">The app's own copy lives in <code>{{ engines_dir }}</code>.</p></section>
+
+<section class="card"><h2>{{ si('photo') }} Photo checks</h2>
+<p><span class="chip ok">{{ icon('check',13) }} Built in</span> Nothing to download.</p>
+<ul class="small"><li>No pole in the Full picture</li><li>The same photo used on two lamps</li><li>Photo edited, or taken long before saving (tamper)</li><li>Monitoring photo matches the installation photo</li></ul>
+<h2 style="margin-top:16px">{{ icon('map') }} Place list</h2>
+<p>{% if places_ok %}<span class="chip ok">{{ icon('check',13) }} Ready</span> Nigerian places loaded for the community check.{% else %}<span class="chip warn">Not downloaded</span> The community check needs it.{% endif %}</p>
+{% if role == 'admin' %}<button type="button" class="small ghost" data-api="/api/places">{{ icon('download',14) }} {{ 'Download again' if places_ok else 'Download the place list' }}</button>{% endif %}</section>
+
+<section class="card"><h2>{{ icon('gear') }} Python packages</h2>
+<table class="tbl small"><tr><th>Package</th><th>What for</th><th>State</th></tr>
+{% for p in pkgs %}<tr><td>{{ p.name }}</td><td>{{ p.what }}</td><td>{% if p.ok %}<span class="ok-text">{{ icon('check',13) }} {{ p.version or 'installed' }}</span>{% else %}<span class="bad-text">Missing</span>{% endif %}</td></tr>{% endfor %}</table>
+<p class="small muted">start.bat installs these. If one is missing, close the app and run start.bat again.</p></section>
+</div>
+</section>
+
+<section class="pg" id="p-golive" data-title="Before going live">
+<div class="pagehead"><div><h1>Before going live</h1><p class="muted">Tried the app out? Wipe the test run here and start clean. A backup of everything is saved and downloaded first, so nothing is lost for good.</p></div></div>
+{% if role != 'admin' %}
+<div class="card"><p>{{ icon('lock') }} Only an admin can wipe the test run.</p></div>
+{% else %}
+<div class="cols">
+<form class="card wipecard" data-apiform="/api/golive" data-wipe><h2>{{ icon('alert') }} Wipe the test run</h2>
+<p class="small"><b>This removes:</b> {% if wipe_counts %}{% for k, n in wipe_counts %}{{ n }} {{ k }}{{ ', ' if not loop.last }}{% endfor %}{% else %}nothing yet (the app is already empty){% endif %}, and the files they made (emails, packs, sealed proofs).</p>
+<p class="small"><b>It keeps:</b> users and logins, projects, SW Maps templates and their fields, settings and check limits, the place list, the engines and the audit trail (which records the wipe).</p>
+<label class="check"><input type="checkbox" name="keep_dbfiles" value="1"> Keep the database files (allocation list, farmer list) and dates installed</label>
+<div class="formrow"><label>Type WIPE to confirm<input name="confirm" autocomplete="off" placeholder="WIPE" required pattern="[Ww][Ii][Pp][Ee]" data-wipeconfirm></label></div>
+<div class="btnrow"><button type="submit" class="danger" data-wipebtn disabled>{{ icon('archive',14) }} Back up, then wipe</button></div>
+<p class="small muted">The backup goes to <code>{{ data_path }}\backups</code> and downloads to your computer. To go back to it, close the app and unzip it over the data folder.</p></form>
+<section class="card"><h2>{{ icon('info') }} After the wipe</h2><ol class="howsteps small"><li>Upload the real allocation list (or keep yours with the tick).</li><li>Upload the real SW Maps exports.</li><li>Review as usual. The audit trail shows when the test run was wiped and by whom.</li></ol></section>
+</div>
+{% endif %}
+</section>

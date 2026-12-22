@@ -17,13 +17,13 @@ import webbrowser
 from datetime import date, datetime
 from pathlib import Path
 
-from flask import Flask, Response, abort, jsonify, render_template, request, send_file
+from flask import Flask, Response, abort, jsonify, redirect, render_template, request, send_file
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from solar import allocation, analysis, ingest, reports, store, template  # noqa: E402
+from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
-from premium import db as dbm, mail, mapsvg, monitor as mon_mod, packs, view  # noqa: E402
+from premium import db as dbm, engines, golive, mail, mapsvg, monitor as mon_mod, packs, users as users_mod, view  # noqa: E402
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
@@ -56,11 +56,161 @@ DATA.mkdir(parents=True, exist_ok=True)
 S = store.Store(DATA)
 D = dbm.DB(S)
 PLACES = Places(DATA)
+engines.find(DATA)                      # also looks at the app's own Tesseract copy in the data folder
 W = Work(S, D, PLACES, DATA, os.environ.get("SOLAR_USER") or "")
 
 
+U = users_mod.Users(S)
+CUR = threading.local()                 # who is signed in, for this request
+COOKIE = "pp_session"
+PUBLIC = ("/login", "/setup", "/health", "/api/quit", "/favicon.ico")
+ADMIN_ONLY = ("/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines")
+
+
+def me():
+    return getattr(CUR, "u", None)
+
+
 def user():
-    return S.get("user_name") or os.environ.get("SOLAR_USER") or "M&E"
+    u = me()
+    return (u or {}).get("display_name") or (u or {}).get("username") or "M&E"
+
+
+@app.before_request
+def sign_in_guard():
+    """Every page and action needs a signed-in user; what a user may change depends on the role."""
+    path = request.path
+    CUR.u = None
+    if path.startswith("/static/") or path in PUBLIC:
+        return None
+    wants_json = path.startswith(("/api/", "/frag/"))
+    if not U.count():
+        return (jsonify(ok=False, login=True, toast="Create the first admin login first."), 401) if wants_json else redirect("/setup")
+    u = U.from_token(request.cookies.get(COOKIE))
+    if not u:
+        return (jsonify(ok=False, login=True, toast="Please sign in again."), 401) if wants_json else redirect("/login")
+    CUR.u = u
+    if u.get("must_change") and path not in ("/password", "/logout"):
+        return (jsonify(ok=False, login=True, toast="Choose your own password first."), 401) if wants_json else redirect("/password")
+    if request.method == "POST" and path.startswith("/api/"):
+        if u["role"] == "viewer":
+            return jsonify(ok=False, toast="Your login can look but not change anything. Ask an admin if you need more."), 403
+        if u["role"] != "admin" and path.startswith(ADMIN_ONLY):
+            return jsonify(ok=False, toast="Only an admin can change this."), 403
+    return None
+
+
+def auth_page(mode, msg="", **kw):
+    return render_template("premium/auth.html", mode=mode, msg=msg, app_name=APP_NAME, version=VERSION, **kw)
+
+
+def signed_in(token, go="/"):
+    r = redirect(go)
+    r.set_cookie(COOKIE, token, httponly=True, samesite="Lax")
+    return r
+
+
+@app.route("/setup", methods=["GET", "POST"])
+def setup_page():
+    if U.count():
+        return redirect("/login")
+    if request.method == "POST":
+        f = request.form
+        if f.get("password", "") != f.get("password2", ""):
+            return auth_page("setup", "The two passwords are not the same.", form=f)
+        try:
+            un = U.add(f.get("username", ""), f.get("display_name", ""), "admin", f.get("password", ""), must_change=0)
+        except ValueError as e:
+            return auth_page("setup", str(e), form=f)
+        S.audit(un, "created the first admin login", un)
+        return signed_in(U.login(un, f["password"]))
+    return auth_page("setup")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login_page():
+    if not U.count():
+        return redirect("/setup")
+    if request.method == "POST":
+        tok = U.login(request.form.get("username", ""), request.form.get("password", ""))
+        if not tok:
+            return auth_page("login", "That username and password don't match, or the login is switched off.", form=request.form)
+        u = U.from_token(tok)
+        S.audit(u["display_name"], "signed in", u["username"])
+        return signed_in(tok, "/password" if u.get("must_change") else "/")
+    return auth_page("login")
+
+
+@app.route("/password", methods=["GET", "POST"])
+def password_page():
+    u = me()
+    if request.method == "POST":
+        f = request.form
+        full = U.get(u["username"])
+        if not users_mod.check_password(full["password_hash"], f.get("current", "")):
+            return auth_page("password", "Your current password is not right.", u=u)
+        if f.get("new", "") != f.get("new2", ""):
+            return auth_page("password", "The two new passwords are not the same.", u=u)
+        if f.get("new") == f.get("current"):
+            return auth_page("password", "Choose a password that is different from the one the admin gave you.", u=u)
+        try:
+            U.set_password(u["username"], f.get("new", ""))
+        except ValueError as e:
+            return auth_page("password", str(e), u=u)
+        S.audit(user(), "changed own password", u["username"])
+        return signed_in(U.login(u["username"], f["new"]))
+    return auth_page("password", u=u)
+
+
+@app.route("/logout", methods=["POST", "GET"])
+def logout_page():
+    U.logout(request.cookies.get(COOKIE))
+    r = redirect("/login")
+    r.delete_cookie(COOKIE)
+    return r
+
+
+@app.route("/api/users", methods=["POST"])
+def api_users():
+    f = request.form
+    a, un = f.get("action", ""), f.get("username", "")
+    try:
+        if a == "add":
+            if f.get("password", "") != f.get("password2", ""):
+                return bad("The two passwords are not the same.")
+            un = U.add(un, f.get("display_name", ""), f.get("role", ""), f.get("password", ""), must_change=1)
+            S.audit(user(), "added a login", f"{un} ({f.get('role')})")
+            return ok(f"{un} can sign in now. They choose their own password the first time.", go="users")
+        t = U.get(un)
+        if not t:
+            return bad("That login is not on this laptop.")
+        last_admin = t["role"] == "admin" and t["active"] and U.count(active_admins=True) <= 1
+        if a == "role":
+            role = f.get("role", "")
+            if role not in users_mod.ROLES:
+                return bad("Pick a role.")
+            if last_admin and role != "admin":
+                return bad("This is the only admin. Make someone else an admin first.")
+            U.update(un, role=role, display_name=(f.get("display_name") or t["display_name"]).strip())
+            S.audit(user(), "changed a login", f"{un}: {role}")
+            return ok(f"{un} saved.", go="users")
+        if a == "toggle":
+            if un == me()["username"]:
+                return bad("You can't switch off your own login.")
+            if last_admin:
+                return bad("This is the only admin. Make someone else an admin first.")
+            U.update(un, active=0 if t["active"] else 1)
+            S.audit(user(), "switched a login " + ("off" if t["active"] else "on"), un)
+            return ok(f"{un} is switched {'off' if t['active'] else 'on'}.", go="users")
+        if a == "reset":
+            if f.get("password", "") != f.get("password2", ""):
+                return bad("The two passwords are not the same.")
+            U.set_password(un, f.get("password", ""), must_change=0 if un == me()["username"] else 1)
+            S.audit(user(), "set a new password for a login", un)
+            return ok(f"New password set for {un}." + ("" if un == me()["username"] else " They choose their own when they next sign in."), go="users")
+    except ValueError as e:
+        return bad(str(e))
+    return bad("Unknown action.")
 
 
 def ok(msg, **kw):
@@ -102,6 +252,11 @@ def index():
     ctx = view.build(W, user())
     ctx["checks_js"] = [[name, key] for name, key, _ in CHECKS]
     ctx["rounds_js"] = [[r["key"], r["short"]] for r in ctx["mon"]["rounds"]]
+    u = me() or {}
+    ctx.update(me=u, role=u.get("role", "viewer"), roles=users_mod.ROLES, role_short=users_mod.ROLE_SHORT,
+               logins=U.all() if u.get("role") == "admin" else [],
+               tess=engines.tesseract_status(DATA), pkgs=engines.packages(), installer_page=engines.INSTALLER_PAGE,
+               engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S), data_path=str(DATA))
     return render_template("premium/index.html", app_name=APP_NAME, version=VERSION, icons=icons(), **ctx)
 
 
@@ -141,7 +296,8 @@ def frag_lamp(cid):
     return render_template("premium/lamp.html", L=L, p=p, pos=pos + 1, total=len(q), prev_id=q[pos - 1]["id"] if pos > 0 else "",
                            next_id=q[pos + 1]["id"] if 0 <= pos < len(q) - 1 else "", nb=nb, mon=mon, comm=comm, comm_caps=comm_caps, used=used,
                            prev=prev, near=near, hist=hist, map_lamp=mapsvg.lamp(L, rel), settings=W.settings(p["key"]),
-                           stage_label=dbm.STAGE_LABEL, slabel=mon_mod.SLABEL, just=D.justs().get(cid))
+                           stage_label=dbm.STAGE_LABEL, slabel=mon_mod.SLABEL, just=D.justs().get(cid), ocr_ok=ocr.available(),
+                           is_admin=(me() or {}).get("role") == "admin")
 
 
 @app.route("/frag/survey/<int:vid>")
@@ -901,6 +1057,63 @@ def api_vpack():
     return ok(f"{comm} pack made for the {who.lower()}.", download=f"/download/{fname}")
 
 
+# ------------------------------------------------------------------ before going live, engines
+@app.route("/api/golive", methods=["POST"])
+def api_golive():
+    f = request.form
+    if f.get("confirm", "").strip().upper() != "WIPE":
+        return bad("Type WIPE in the box to confirm. Nothing was changed.")
+    keep = f.get("keep_dbfiles") == "1"
+    try:
+        zpath = golive.backup(S, DATA)
+    except Exception as e:     # noqa: BLE001
+        return bad(f"The backup could not be made ({e}), so nothing was wiped.")
+    removed = golive.wipe(S, DATA, keep_dbfiles=keep)
+    W.ocr_cache.clear()
+    W.nopole_cache.clear()
+    changed()
+    summary = ", ".join(f"{n} {k}" for k, n in removed) or "nothing to remove"
+    S.audit(user(), "wiped the test run before going live", f"{summary}; backup {zpath.name}" + ("; database files kept" if keep else ""))
+    return ok(f"Test run wiped ({summary}). The backup is downloading.", go="golive", download=f"/download/backup/{zpath.name}")
+
+
+@app.route("/download/backup/<name>")
+def download_backup(name):
+    if (me() or {}).get("role") != "admin":
+        abort(403)
+    p = DATA / "backups" / Path(name).name
+    if not p.exists():
+        abort(404)
+    return send_file(p, as_attachment=True, download_name=p.name)
+
+
+@app.route("/api/engines", methods=["POST"])
+def api_engines():
+    f = request.form
+    a = f.get("action", "")
+    if a == "zip":
+        z = request.files.get("file")
+        if not z:
+            return bad("Choose the zip of the Tesseract-OCR folder first.")
+        good, msg = engines.install_zip(DATA, z.read())
+    elif a == "folder":
+        good, msg = engines.install_folder(DATA, f.get("folder", ""))
+    elif a == "remove":
+        good, msg = engines.remove_own(DATA), "The app's own Tesseract copy was removed."
+    else:
+        good, msg = True, ""
+    if not good:
+        return bad(msg)
+    found = engines.find(DATA)
+    W.ocr_cache.clear()
+    changed()
+    if a:
+        S.audit(user(), "engines: " + a, msg)
+    if found:
+        return ok((msg + " " if msg else "") + f"Tesseract is ready ({found}). Numbers are read again on the next page load.", go="engines")
+    return ok((msg + " " if msg else "") + "Tesseract is still not found.", go="engines", warn=True)
+
+
 # ------------------------------------------------------------------ setup: settings, templates, projects
 @app.route("/api/settings", methods=["POST"])
 def api_settings():
@@ -922,8 +1135,6 @@ def api_settings():
         on = set(f.getlist("on"))
         for name, key, _ in CHECKS:
             cur[key] = key in on
-    if f.get("user_name", "").strip():
-        S.put("user_name", f["user_name"].strip())
     W.save_settings(project, cur)
     S.audit(user(), "changed settings", json.dumps(cur))
     return ok("Saved. The checks run again with these settings.")
@@ -1026,7 +1237,9 @@ def api_reread(cid):
     L = item(cid)[0]
     o = (L or {}).get("ocr") or {}
     if o.get("status") in (None, "not_run"):
-        return ok("The number reader is not set up on this computer (Tesseract is missing), so nothing was read.", warn=True)
+        why = ("Tesseract is not installed on this laptop. An admin can install it on Settings, Engines." if not ocr.available()
+               else "The number reader is switched off in Settings, or this capture has no number or photo.")
+        return ok("Nothing was read: " + why, warn=True)
     return ok(f"Read again: {o.get('read') or 'not readable'}" + (f", {o.get('conf')}% sure." if o.get("conf") else "."))
 
 

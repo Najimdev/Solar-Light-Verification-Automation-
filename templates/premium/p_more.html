@@ -33,10 +33,9 @@
 <section class="pg" id="p-settings" data-title="Settings">
 <div class="pagehead"><div><h1>Settings</h1></div></div>
 <div class="cols">
-<form class="card" data-apiform="/api/settings"><h2>{{ icon('users') }} You</h2>
-<p class="small">Logins are off, so the app writes this name on every decision, email and audit entry.</p>
-<div class="formrow"><label>Your name<input name="user_name" value="{{ user }}" required></label></div>
-<div class="btnrow"><button type="submit" class="primary">Save</button></div></form>
+<section class="card"><h2>{{ icon('users') }} Your login</h2>
+<p class="small">Signed in as <b>{{ me.display_name }}</b> ({{ me.username }}), {{ role_short[role] }}. Your name goes on every decision, email and audit entry.</p>
+<div class="btnrow"><a class="button small ghost" href="/password">Change my password</a>{% if role == 'admin' %}<a class="button small ghost" href="#users" data-go="users">{{ icon('users',14) }} Users</a>{% endif %}<a class="button small ghost" href="/logout">Sign out</a></div></section>
 <form class="card" data-apiform="/api/settings"><h2>{{ icon('gear') }} Check limits</h2>
 <div class="formrow"><label>Pin far from the community after <span class="inputtag">METRES</span><input name="pin_far_m" inputmode="numeric" value="{{ settings.pin_far_m }}"></label><label>Weak GPS above <span class="inputtag">METRES</span><input name="weak_accuracy_m" inputmode="numeric" value="{{ settings.weak_accuracy_m }}"></label></div>
 <div class="formrow"><label>Too quick between two lamps under <span class="inputtag">SECONDS</span><input name="min_gap_s" inputmode="numeric" value="{{ settings.min_gap_s }}"></label><label>Lamp numbers from<input name="lamp_min" inputmode="numeric" value="{{ settings.lamp_min }}"></label><label>to<input name="lamp_max" inputmode="numeric" value="{{ settings.lamp_max }}"></label></div>
@@ -50,18 +49,22 @@
 <div class="formrow"><label>Round months<input name="round_months" value="{{ settings.round_months|join(', ') }}"></label><label>Window <span class="inputtag">DAYS</span><input name="window_days" inputmode="numeric" value="{{ settings.window_days }}"></label></div>
 <div class="btnrow"><button type="submit" class="primary">Save rounds</button></div></form>
 <form class="card" data-apiform="/api/settings"><h2>{{ si('hash') }} Reading numbers (OCR)</h2><p class="small">Tesseract reads the number in the Up close photo first, then the Full picture, upright and turned. It never guesses.
-{% if not ocr_ok %}<b class="bad-text">Tesseract is not installed on this laptop, so the number reader is off.</b>{% endif %}</p>
+{% if not ocr_ok %}<b class="bad-text">Tesseract is not installed on this laptop, so the number reader is off.</b> <a href="#engines" data-go="engines">Install it on Engines</a>.{% endif %}</p>
 <div class="formrow"><label>Least sure to accept <span class="inputtag">%</span><input name="ocr_conf" inputmode="numeric" value="{{ settings.ocr_conf }}"></label></div>
 <div class="btnrow"><button type="submit" class="ghost">Save</button></div></form>
 <section class="card"><h2>{{ icon('map') }} Place list (community check)</h2><p class="small">{% if places_ok %}The Nigerian place list is loaded: the nearest-place check runs within {{ settings.places_km }} km.{% else %}No place list yet. It is downloaded once from geonames.org (needs internet).{% endif %}</p><button type="button" class="small ghost" data-api="/api/places">{{ icon('download',14) }} {{ 'Download again' if places_ok else 'Download the place list' }}</button></section>
 <section class="card"><h2>{{ icon('doc') }} Approved SW Maps templates</h2><p class="small">{% for t in tpages if t.project == 'solar' %}{{ t.name }} {{ t.version }} · {{ t.fields|length }} fields ({{ t.purpose }}){{ '; ' if not loop.last }}{% endfor %}. An export that doesn't match is held at the upload check.</p><a class="button small ghost" href="#template" data-go="template">See the fields</a></section>
-<section class="card" id="team"><h2>{{ icon('users') }} Team sharing (OneDrive)</h2><p class="small">Not set up in this version: everything stays on this laptop. Team sharing with logins and two-step approval can be added later.</p></section>
+<section class="card"><h2>{{ icon('gear') }} Engines and going live</h2><p class="small">Tesseract (the number reader) is {{ 'ready' if ocr_ok else '<b class="bad-text">not installed</b>'|safe }}. Install or check it on Engines. To clear the test run before real work starts, use Before going live.</p><div class="btnrow"><a class="button small ghost" href="#engines" data-go="engines">{{ si('hash',14) }} Engines</a><a class="button small ghost" href="#golive" data-go="golive">{{ icon('archive',14) }} Before going live</a></div></section>
+<section class="card" id="team"><h2>{{ icon('users') }} Team sharing (OneDrive)</h2><p class="small">Not set up in this version: everything, logins included, stays on this laptop.</p></section>
 </div>
 </section>
 
 <section class="pg" id="p-whatsnew" data-title="What's new">
 <div class="whatsnew">
 <header class="wn-hero"><span class="wn-tag">Update</span><h1>What's new in version {{ version }}</h1><p class="muted">Premium Project: every lamp is checked, mapped, sealed and followed through the first year in one place.</p></header>
+<h2>New in 1.3</h2>
+<ul class="small wn13"><li><b>Logins and users:</b> admin, reviewer and viewer roles, added under Settings, Users.</li><li><b>Engines:</b> install and check Tesseract, the number reader, under Settings, Engines.</li><li><b>Before going live:</b> wipe the test run, with a backup first.</li><li><b>Lamp number:</b> each lamp page shows the number read from the photo, or why there is none.</li><li><b>New logo:</b> a solar lamp giving light.</li></ul>
+<h2>Features</h2>
 <ul class="wnlist">{% for f in feats %}<li><span class="wnnum">{{ f.id }}</span><b>{{ f.name }}</b><span>{{ f.what }}</span><button type="button" class="small" data-try="{{ loop.index0 }}">{{ si('play',13) }} Try it</button></li>{% endfor %}</ul>
 <div class="wn-actions"><button type="button" class="primary" data-tour>{{ si('gift',16) }} Take the tour</button><a class="button" href="#dash" data-go="dash">Continue to the app</a></div>
 </div>

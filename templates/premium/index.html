@@ -1,7 +1,7 @@
 {% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ app_name }}</title>
-<link rel="icon" href="/static/brand/logo.png">
+<link rel="icon" href="/static/brand/favicon.png">
 <link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/premium.css?v={{ version }}">
@@ -11,7 +11,7 @@
 <a class="skiplink" href="#content">Skip to the page</a>
 <aside class="side" id="side" aria-label="Main menu"><script>try { if (localStorage.getItem("pp-side-pin") === "1") { document.currentScript.parentNode.classList.add("pinned"); document.body.classList.add("side-pinned"); } } catch (e) {}</script><div class="side-inner">
   <div class="brandrow"><a class="brand" href="#dash" data-go="dash" title="Solar Light home">
-    <span class="logo"><img src="/static/brand/logo.png" alt="ofi"></span>
+    <span class="logo brandlogo"><img src="/static/brand/logo.png" alt="Premium Project"></span>
     <span class="brandtext lbl"><b>{{ app_name }}</b><small>Farmer projects, checked and monitored</small></span>
   </a><button type="button" class="iconbtn sidepin" data-side-pin title="Keep the menu open" aria-label="Keep the menu open" aria-pressed="false">{{ icon('pin', 16) }}</button>
   <button type="button" class="iconbtn sideclose" data-side-close title="Close the menu" aria-label="Close the menu">{{ icon('x', 16) }}</button></div>
@@ -21,8 +21,8 @@
   </nav>
   <div class="me">
     <span class="avatar" title="{{ user }}">{{ user[:2]|upper }}</span>
-    <span class="who lbl"><b>{{ user }}</b><small>On this laptop</small><a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }} · What's new</a><a class="verlink tourlink" href="#dash" data-tour>Tour</a></span>
-    <a class="iconbtn lbl" href="#settings" data-go="settings" title="Your name and settings" aria-label="Your name and settings">{{ icon('gear') }}</a>
+    <span class="who lbl"><b>{{ user }}</b><small>{{ role_short[role] }} · <a class="verlink" href="/logout">Sign out</a></small><a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }} · What's new</a><a class="verlink tourlink" href="#dash" data-tour>Tour</a></span>
+    <a class="iconbtn lbl" href="#settings" data-go="settings" title="Settings" aria-label="Settings">{{ icon('gear') }}</a>
   </div>
 </div></aside>
 <div class="sidescrim" data-side-close hidden></div>
@@ -64,6 +64,7 @@
 <section class="pg" id="p-survey" data-title="Monitoring survey"><div data-surveyfrag><div class="emptystate">{{ icon('doc',26) }}<b>Pick a survey</b><span class="small muted">Open one from Monitoring rounds or a lamp profile.</span><a class="button small" href="#rounds" data-go="rounds">Open Monitoring rounds</a></div></div></section>
 {% include "premium/p_multi.html" %}
 {% include "premium/p_arch.html" %}
+{% include "premium/p_admin.html" %}
 </main>
 </div>
 <div class="coach" data-coach hidden role="dialog" aria-live="polite" aria-label="Tour of what's new"><span class="coachstep" data-coachstep></span><b class="coachtitle" data-coachtitle></b><p data-coachtext></p>

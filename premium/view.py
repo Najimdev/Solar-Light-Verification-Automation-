@@ -26,7 +26,8 @@ PAGES = {"dash": ["dash", "Dashboard", None], "queue": ["review", "Review queue"
          "map": ["map", "Lamp map", "Field"], "lprof": ["lprof", "Lamp profile", "Field"], "packs": ["packs", "Group packs & email", "Reports and proof"],
          "emails": ["emails", "Emails", "Reports and proof"], "vpack": ["vpack", "Community proof packs", "Reports and proof"],
          "archive": ["archive", "Proof archive", "Reports and proof"], "audit": ["audit", "Audit trail", "Reports and proof"],
-         "settings": ["settings", "Settings", "Setup"], "project": ["project", "Project overview", "Project monitoring"],
+         "settings": ["settings", "Settings", "Setup"], "users": ["users", "Users", "Setup"], "engines": ["engines", "Engines", "Setup"],
+         "golive": ["golive", "Before going live", "Setup"], "project": ["project", "Project overview", "Project monitoring"],
          "rounds": ["rounds", "Monitoring rounds", "Project monitoring"], "survey": ["rounds", "Monitoring survey", "Project monitoring"],
          "follow": ["follow", "Follow-up visits", "Project monitoring"], "missues": ["missues", "Monitoring issues", "Project monitoring"],
          "reports": ["reports", "Reports", "Project monitoring"], "projects": ["projects", "All projects", "Projects"],
@@ -51,10 +52,12 @@ GROUPS = [
                ("emails", "Emails", "mail", "emails"), ("archive", "Proof archive", "archive", None), ("audit", "Audit trail", "shield", None)]),
     dict(key="projects", go="projects", label="Projects", icon="layers", section="Setup",
          tabs=[("projects", "All projects", "layers", None), ("addproj", "Add project", "plus", None), ("template", "Templates and fields", "upload", None)]),
-    dict(key="settings", go="settings", label="Settings", icon="gear", tabs=[]),
+    dict(key="settings", go="settings", label="Settings", icon="gear",
+         tabs=[("settings", "Settings", "gear", None), ("users", "Users", "users", None), ("engines", "Engines", "hash", "engines"),
+               ("golive", "Before going live", "archive", None)]),
     dict(key="help", go="whatsnew", label="Help", icon="info", tabs=[("whatsnew", "What's new", "info", None), ("arch", "How the app works", "doc", None)]),
 ]
-SI = {"lamp", "layers", "plus", "eye", "play", "seal"}     # icons drawn by sicons.html, the rest by _icons.html
+SI = {"lamp", "layers", "plus", "eye", "play", "seal", "hash"}     # icons drawn by sicons.html, the rest by _icons.html
 
 
 def nav(counts, projects=None):
@@ -239,7 +242,7 @@ def build(W, user):
     counts = dict(review=sum(1 for L in allq if L["stage"] in ("none", "returned", "submitted")) or None,
                   held=len(held) or None, follow=sum(f["due"] for f in mon["fus"]) or None,
                   missues=sum(1 for i in mon["issues"] if i["stage"] != "Closed") or None,
-                  emails=sum(1 for e in emails if e["status"] == "Draft") or None)
+                  emails=sum(1 for e in emails if e["status"] == "Draft") or None, engines=None if ocr.available() else 1)
     bell = []
     if kp["sub"]:
         bell.append(("final", "check", f"<b>{kp['sub']} lamps</b> waiting for your final approval"))
