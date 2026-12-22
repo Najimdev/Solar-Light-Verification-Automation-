@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
 from premium import backups, db as dbm, engines, field, golive, insight, updates, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
+from premium import people, preview  # noqa: E402
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
@@ -294,7 +295,8 @@ def save_email(project, kind, key, to, cc, subject, plain, rich, attach=(), stat
 LAZY = {"users": ("Users", "p_admin.html"), "engines": ("Engines", "p_admin.html"), "golive": ("Before going live", "p_admin.html"),
         "team": ("Team sharing", "p_team.html"), "backups": ("Backups", "p_team.html"), "trouble": ("Troubleshooting", "p_team.html"),
         "workload": ("Workload", "p_insight.html"), "mistakes": ("Repeat mistakes", "p_insight.html"),
-        "learning": ("Learning", "p_insight.html"), "contacts": ("Contact directory", "p_insight.html")}
+        "learning": ("Learning", "p_insight.html"), "contacts": ("Contact directory", "p_insight.html"),
+        "scorecard": ("Enumerator scorecard", "p_people.html"), "teams": ("Trainers and groups", "p_people.html")}
 
 
 def lazy_ctx(file):
@@ -311,6 +313,15 @@ def lazy_ctx(file):
                    backup_auto=S.get("backup_auto") or False, backup_hour=S.get("backup_hour") or 12, restored=RESTORED,
                    trouble=trouble_info(), selfcheck=self_check(),
                    log_files=sorted([f.name for f in (DATA / "logs").glob("app.log*")], reverse=True)[:10])
+    elif file == "p_people.html":
+        its = all_items()
+        everything = []
+        for p in D.projects():
+            ls, _ = W.items(p["key"])
+            everything += [dict(L, pname=p["name"]) for L in ls]
+        m = insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3))
+        ctx.update(card=people.scorecard(its, m, insight.contacts(D)), grows=people.groups(everything, W.workspace("solar")["comms"]),
+                   trows=people.trainers(everything))
     else:
         from premium.work import title as check_title
         its = all_items()
@@ -442,14 +453,48 @@ def frag_seal(cap):
     return render_template("premium/seal.html", s=s, L=L, m=json.loads(s["manifest"]), ok=ok_, why=why)
 
 
+THUMB_PX = 360
+
+
+def thumb_path(cid, slot):
+    """A capture id holds its export's fingerprint, so one small copy per capture and photo slot stays right."""
+    return DATA / "thumbs" / (safe_name(f"{cid}_{slot}") + ".jpg")
+
+
+def make_thumb(raw):
+    from PIL import Image
+    im = Image.open(io.BytesIO(raw))
+    im.draft("RGB", (THUMB_PX * 2, THUMB_PX * 2))       # JPEG: decode at a smaller size straight away
+    im = im.convert("RGB")
+    im.thumbnail((THUMB_PX, THUMB_PX))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=72, optimize=True)
+    return out.getvalue()
+
+
 @app.route("/photo/<cid>/<slot>")
 def photo(cid, slot):
+    small = request.args.get("s") == "1"
+    if small:
+        tp = thumb_path(cid, slot)
+        if tp.exists():
+            return send_file(tp, mimetype="image/jpeg", max_age=86400)
     L, items, p = item(cid)
     if not L:
         abort(404)
     b = W.photo(p["key"], cid, slot)
     if not b:
         abort(404)
+    if small:
+        try:
+            t = make_thumb(b)
+            tp.parent.mkdir(parents=True, exist_ok=True)
+            tmp = tp.with_suffix(".part")
+            tmp.write_bytes(t)
+            os.replace(tmp, tp)
+            return Response(t, mimetype="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+        except Exception:      # noqa: BLE001  (an odd photo still shows, full size)
+            log.warning("small copy failed for %s %s", cid, slot)
     return Response(b, mimetype="image/jpeg", headers={"Cache-Control": "max-age=3600"})
 
 
@@ -488,6 +533,54 @@ def detect_purpose(name, data, project):
     return "monitoring" if any(e.accepted for e in ex) else "installation"
 
 
+def guess_kind(name, data, kind):
+    if kind != "auto":
+        return kind
+    if name.lower().endswith((".xlsx", ".xlsb", ".csv", ".xlsm")):
+        try:
+            allocation.load(name, data)
+            return "allocation"
+        except Exception:      # noqa: BLE001
+            return "dbfile"
+    return "export"
+
+
+KIND_LABEL = {"allocation": "Allocation sheet", "dbfile": "Farmer list or other database file", "install_dates": "Dates installed",
+              "export": "SW Maps export", "monitoring": "SW Maps export: monitoring survey"}
+
+
+@app.route("/api/upload/preview", methods=["POST"])
+def api_upload_preview():
+    """What each chosen file holds, before anything is saved (see premium/preview.py)."""
+    project = request.form.get("project") or "solar"
+    kind = request.form.get("kind") or "auto"
+    files = [f for f in request.files.getlist("file") if f and f.filename]
+    if not files:
+        return bad("Choose a file first.")
+    w = W.workspace(project)
+    items, _ = W.items(project)
+    known = {str(L["n"]) for L in items if L["n"] is not None}
+    shas = {u["sha256"] for u in S.uploads()}
+    nm = float((w["settings"] or {}).get("name_match") or analysis.DEFAULTS["name_match"])
+
+    def read_exports(name, data):
+        purpose = "monitoring" if kind == "monitoring" else detect_purpose(name, data, project)
+        tpls = (W.templates(project, "monitoring") + W.templates(project, "installation")) if purpose == "monitoring" else W.templates(project)
+        if not tpls:
+            return [], [], purpose, []
+        ex, problems = ingest.read_upload(name, data, tpls)
+        return ex, problems, purpose, tpls
+
+    out = []
+    for f in files:
+        data = f.read()
+        k = guess_kind(f.filename, data, kind)
+        s = preview.file_summary(f.filename, data, k, shas, read_exports, known, w["comms"], nm)
+        s["kind_label"] = KIND_LABEL["monitoring"] if s.get("purpose") == "monitoring" else KIND_LABEL.get(k, k)
+        out.append(s)
+    return jsonify(ok=True, files=out, project=D.project(project)["name"])
+
+
 @app.route("/api/upload", methods=["POST"])
 def api_upload():
     project = request.form.get("project") or "solar"
@@ -499,17 +592,7 @@ def api_upload():
     msgs, made = [], []
     for f in files:
         data = f.read()
-        low = f.filename.lower()
-        k = kind
-        if k == "auto":
-            if low.endswith((".xlsx", ".xlsb", ".csv", ".xlsm")):
-                try:
-                    allocation.load(f.filename, data)
-                    k = "allocation"
-                except Exception:      # noqa: BLE001
-                    k = "dbfile"
-            else:
-                k = "export"
+        k = guess_kind(f.filename, data, kind)
         if k == "allocation":
             try:
                 comms, info = allocation.load(f.filename, data)

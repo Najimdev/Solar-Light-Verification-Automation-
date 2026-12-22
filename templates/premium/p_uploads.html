@@ -16,7 +16,7 @@
 {{ pswitch(projects) }}
 <div class="top">
 <section class="box" id="upload"><div class="boxhead"><div><h2>Upload files</h2><p>SW Maps exports (KMZ or ZIP with photos), a monitoring survey export, the allocation sheet, a farmer list, or dates installed. Several at once is fine.</p></div></div>
-<form class="uploader" data-upform action="/api/upload">
+<form class="uploader" data-upform data-preview action="/api/upload">
 <label class="drop"><input type="file" name="file" multiple data-dropin><span class="dropmsg">{{ icon('upload',26) }}<b>Drop files here or click to choose</b><small>KMZ, ZIP, XLSX, XLSB or CSV</small></span><span class="chosen" data-chosen></span></label>
 <div class="uprow"><select name="kind" aria-label="What are you uploading?" data-kind><option value="auto">Let the app work out what each file is (recommended)</option><option value="export">SW Maps export: installation</option><option value="monitoring">SW Maps export: monitoring survey</option><option value="allocation">Allocation (what should be installed)</option><option value="dbfile">Farmer list or other database file</option><option value="install_dates">Dates installed (lamp number and date)</option></select>
 <select name="project" aria-label="Project">{% for p in projects %}<option value="{{ p.key }}">{{ p.name }}</option>{% endfor %}</select>

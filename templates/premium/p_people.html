@@ -1,0 +1,32 @@
+{# Enumerator scorecard, and progress by trainer and farmer group (premium/people.py) #}
+<section class="pg" id="p-scorecard" data-title="Enumerator scorecard">
+<div class="pagehead"><div><h1>Enumerator scorecard</h1><p class="muted">For each enumerator: lamps captured and the share sent back, week by week, with their most common mistakes. Ready to send by WhatsApp or text.</p></div>
+<div class="pageacts"><a class="button ghost" href="#mistakes" data-go="mistakes">{{ icon('alert',14) }} Repeat mistakes</a></div></div>
+<div class="card flush"><div class="tblwrap"><table class="tbl small heat" data-scoretable><tr><th>Enumerator</th><th class="num">Lamps</th><th class="num">Sent back</th>{% for w in card.weeks %}<th class="num" title="Week of {{ w }}: captured, and the share sent back">{{ w }}</th>{% endfor %}<th>Top mistakes</th><th>Status</th></tr>
+{% for c in card.cards %}<tr><td><b>{{ c.fa }}</b></td><td class="num">{{ c.lamps }}</td><td class="num">{{ c.back }} <span class="muted">({{ c.share }}%)</span></td>
+{% for w in c.weekly %}<td class="num hm{{ 3 if w.share >= 30 else 2 if w.share >= 15 else 1 if w.share else 0 }}">{% if w.captured %}{{ w.captured }}<small class="muted"> · {{ w.share }}%</small>{% else %}<span class="muted">—</span>{% endif %}</td>{% endfor %}
+<td class="small">{% for k, n in c.top %}{{ k }} ({{ n }}){{ ', ' if not loop.last }}{% else %}<span class="muted">None</span>{% endfor %}</td>
+<td><span class="chip {{ 'bad' if c.status == 'Retrain now' else 'warn' if c.status in ('Coach','Watch') else 'ok' }}">{{ c.status }}</span>{% if c.trend %} <span class="small muted">{{ '▲ worse' if c.trend == 'worse' else '▼ better' }}</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="{{ 6 + card.weeks|length }}" class="muted">No lamps in the review queue yet. Scorecards start when an upload is sent to the queue.</td></tr>{% endfor %}</table></div></div>
+<p class="small muted">Each week shows lamps captured that week, then the share sent back for correction. Mistakes come from the same findings as Repeat mistakes.</p>
+<details class="fold card" data-scoremsgs{{ ' open' if card.cards }}><summary><b>{{ icon('mail',15) }} Messages for enumerators</b> <span class="muted small">({{ card.cards|length }}): their scorecard in a short message</span></summary>
+{% for c in card.cards %}<div class="remind"><div class="remhead"><b>{{ c.fa }}</b> <span class="muted small">{{ c.lamps }} lamp{{ 's' if c.lamps != 1 }}, {{ c.share }}% sent back</span>
+<span class="remacts">{% if c.wa %}<a class="button small ghost" href="{{ c.wa }}" target="_blank" rel="noopener">WhatsApp</a><a class="button small ghost" href="{{ c.sms }}">Text</a>{% else %}<span class="small muted">No phone: add one under Contacts with the same name</span>{% endif %}<button type="button" class="small ghost" data-copy>Copy</button></span></div>
+<pre class="remtext" data-copytext>{{ c.text }}</pre></div>{% else %}<p class="small muted">No scorecards yet.</p>{% endfor %}
+<p class="small muted">The app sends nothing: WhatsApp or your phone opens with the message ready, and you press Send.</p></details>
+</section>
+
+<section class="pg" id="p-teams" data-title="Trainers and groups">
+<div class="pagehead"><div><h1>Trainers and farmer groups</h1><p class="muted">Progress and open issues for each farmer group and each trainer, from every lamp captured, including lamps still at the upload check.</p></div></div>
+<div class="chips teamtabs" data-teamtabs><button type="button" class="fchip on" aria-pressed="true" data-teamtab="g">{{ icon('users',14) }} Farmer groups ({{ grows|length }})</button><button type="button" class="fchip" aria-pressed="false" data-teamtab="t">{{ icon('users',14) }} Trainers ({{ trows|length }})</button></div>
+<div class="card flush" data-teampane="g"><div class="tblwrap"><table class="tbl small rows" data-grouptable><tr><th>Farmer group</th><th class="num">Communities</th><th class="num">Target</th><th class="num">Captured</th><th class="num">Approved</th><th>Progress</th><th class="num">In review</th><th class="num">Sent back</th><th class="num">Must fix</th><th class="num">Have a look</th><th>Trainers</th></tr>
+{% for r in grows %}<tr><td><b>{{ r.group }}</b></td><td class="num">{{ r.communities }}</td><td class="num">{{ r.target or '—' }}</td><td class="num">{{ r.lamps }}{% if r.held %}<div class="small muted">{{ r.held }} at the check</div>{% endif %}</td><td class="num">{{ r.approved }}</td>
+<td><div class="pbar" title="{{ r.progress }}% approved{{ ' of the target' if r.target else ' of captured' }}"><i style="width:{{ r.progress }}%"></i></div><small class="muted">{{ r.progress }}%</small></td>
+<td class="num">{{ r.waiting }}</td><td class="num">{{ r.back }}</td><td class="num{{ ' bad' if r.must }}">{{ r.must }}</td><td class="num">{{ r.look }}</td><td class="small">{{ r.trainers|join(', ') or '—' }}</td></tr>
+{% else %}<tr><td colspan="11" class="muted">No lamps captured yet.</td></tr>{% endfor %}</table></div></div>
+<div class="card flush" data-teampane="t" hidden><div class="tblwrap"><table class="tbl small rows" data-trainertable><tr><th>Trainer</th><th>Trainer ID</th><th>Farmer groups</th><th class="num">Communities</th><th class="num">Captured</th><th class="num">Approved</th><th>Progress</th><th class="num">Sent back</th><th class="num">Must fix</th><th>Last capture</th></tr>
+{% for r in trows %}<tr><td><b>{{ r.fa }}</b></td><td class="small">{{ r.ids|join(', ') or '—' }}</td><td class="small">{{ r.groups|join(', ') or '—' }}</td><td class="num">{{ r.communities }}</td><td class="num">{{ r.lamps }}</td><td class="num">{{ r.approved }}</td>
+<td><div class="pbar"><i style="width:{{ r.progress }}%"></i></div><small class="muted">{{ r.progress }}%</small></td><td class="num">{{ r.back }}</td><td class="num{{ ' bad' if r.must }}">{{ r.must }}</td><td class="small">{{ r.last or '—' }}</td></tr>
+{% else %}<tr><td colspan="10" class="muted">No lamps captured yet.</td></tr>{% endfor %}</table></div></div>
+<p class="small muted">Progress is lamps approved out of the allocation target, or out of lamps captured when no allocation sheet is loaded. Must fix and Have a look count lamps not yet approved.</p>
+</section>

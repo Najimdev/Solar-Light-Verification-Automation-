@@ -211,6 +211,17 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 - [ ] Monitoring, Repairs, Warranty claims: set the supplier, their email and the warranty months; open repairs on dim, faulty or damaged lamps within warranty are listed (removed, stolen, no date installed and out of warranty are left out and counted)
 - [ ] Make the claim: a zip with the claim sheet and each lamp's installation and latest photo downloads, and an email to the supplier is drafted with the sheet
 
+## Uploads, people and speed (1.7)
+
+- [ ] Upload files: choose files and press Upload. A panel opens first with each file's kind, size and a green, amber or red mark: uploaded before, template match, lamps, new lamp numbers, numbers already in the app, numbers used twice, rows with no number, lamps missing a photo, communities not on the allocation sheet
+- [ ] Cancel in that panel saves nothing (the uploads list and counts stay the same); Import saves the files as before and opens the upload check
+- [ ] The small "Upload dates installed" button on Lamp profiles still uploads straight away, with no panel
+- [ ] Proof and reports, Scorecards: one row per enumerator with lamps, sent back and the share, the last 6 weeks (captured and share sent back), top mistakes and status; Repeat mistakes is one click away
+- [ ] Messages for enumerators: WhatsApp and Text open with the scorecard message ready (phone from Contacts with the same name); Copy works
+- [ ] Installation, Trainers and groups: Farmer groups shows communities, target, captured, approved, a progress bar, in review, sent back, must fix, have a look and trainers; Trainers shows trainer ID, groups, communities, counts, progress and last capture
+- [ ] Lamp map popup and the lamp timeline open faster: they show small saved copies of photos; clicking one still zooms to the full photo
+- [ ] Before going live, Wipe also removes the saved small photo copies
+
 ## Left out on purpose (as agreed)
 
 - Two-step approval rules beyond the roles.

@@ -418,6 +418,80 @@ def test_field_features(client):
     assert j["ok"] or "No open repair" in j["toast"]
 
 
+def test_upload_preview_scorecard_teams_and_small_photos(client, demo):
+    """1.7: upload preview saves nothing, enumerator scorecard, trainers and groups, small photo copies."""
+    import zipfile
+    from datetime import date, timedelta
+    from types import SimpleNamespace
+    from premium import people
+    c, app = client, client.mod
+    n_up = len(app.S.uploads())
+    # the same file again: shown as uploaded before, and nothing is saved
+    j = ok(c.up(demo / "2_installation_SAMPLE.zip", _url="/api/upload/preview"))
+    f = j["files"][0]
+    assert f["before"] and f["verdict"] == "red" and f["kind_label"] == "SW Maps export"
+    e = f["exports"][0]
+    assert e["accepted"] and e["seen"] + e["new"] <= e["rows"]
+    assert e["seen"] > 0                                                     # the allocation sits in another project by now
+    from premium import preview
+    assert preview.verdict(dict(accepted=True, seen=0, repeated=[], no_num=0, miss_photo=0, unknown=[])) == "green"
+    assert preview.verdict(dict(accepted=True, seen=0, repeated=[], no_num=0, miss_photo=0, unknown=["Odo"])) == "amber"
+    assert preview.verdict(dict(accepted=False)) == "red"
+    # a changed copy: not uploaded before, every lamp number already in the app, so "have a look"
+    raw = (demo / "2_installation_SAMPLE.zip").read_bytes()
+    buf = io.BytesIO(raw)
+    with zipfile.ZipFile(buf, "a") as z:
+        z.writestr("note.txt", "copy")
+    tmp = demo / "2b_copy.zip"
+    tmp.write_bytes(buf.getvalue())
+    j = ok(c.up(tmp, _url="/api/upload/preview"))
+    f = j["files"][0]
+    assert not f["before"] and f["verdict"] == "amber" and f["exports"][0]["new"] == 0
+    j = ok(c.up(demo / "1_allocation_SAMPLE.xlsx", _url="/api/upload/preview"))
+    assert j["files"][0]["kind_label"] == "Allocation sheet"
+    assert len(app.S.uploads()) == n_up                                      # preview saved nothing
+    assert c.post("/api/upload/preview", data={}).status_code == 400
+    # small photo copies: made once, then read from disk
+    items, _ = app.W.items("solar")
+    L = next(x for x in items if any(ph.get("present") for ph in x["photos"].values()))
+    slot = next(k for k, ph in L["photos"].items() if ph.get("present"))
+    full = c.get(f"/photo/{L['id']}/{slot}")
+    small = c.get(f"/photo/{L['id']}/{slot}?s=1")
+    assert small.status_code == 200 and small.data[:2] == b"\xff\xd8"
+    assert app.thumb_path(L["id"], slot).exists() and len(small.data) <= len(full.data)
+    again = c.get(f"/photo/{L['id']}/{slot}?s=1")
+    assert again.status_code == 200 and again.data == small.data
+    assert c.get("/photo/nope/Full picture?s=1").status_code == 404
+    # scorecard: weekly counts, share sent back, top mistakes and a WhatsApp link
+    today = date.today()
+    d0, d1 = (today - timedelta(days=today.weekday())).isoformat(), (today - timedelta(days=today.weekday() + 7)).isoformat()
+    its = [dict(fa="Ade Musa", day=d0, stage="returned"), dict(fa="Ade Musa", day=d0, stage="approved"),
+           dict(fa="Ade Musa", day=d1, stage="returned"), dict(fa="Bola Ojo", day=d0, stage="approved")]
+    m = dict(people=[dict(fa="Ade Musa", per={"Wrong number": 2, "Blurred photo": 1}, status="Coach", trend="worse", retrain=["Read the number twice."])])
+    sc = people.scorecard(its, m, [dict(name="Ade Musa", phone="0803 123 4567", active=1)], weeks=4, today=today)
+    a = sc["cards"][0]
+    assert a["fa"] == "Ade Musa" and a["lamps"] == 3 and a["back"] == 2 and a["share"] == 67
+    assert a["weekly"][-1] == dict(start=a["weekly"][-1]["start"], captured=2, back=1, share=50) and a["weekly"][-2]["captured"] == 1
+    assert a["top"][0] == ("Wrong number", 2) and "Tip: Read the number twice." in a["text"]
+    assert a["wa"].startswith("https://wa.me/2348031234567?text=") and sc["cards"][1]["wa"] == ""
+    # groups and trainers
+    its2 = [dict(fa="Ade Musa", group="G1", comm="Odo", stage="approved", released=True, st="ok", trainer_id="T7", day=d0),
+            dict(fa="Ade Musa", group="G1", comm="Oke", stage="none", released=True, st="flag", trainer_id="T7", day=d1),
+            dict(fa="Bola Ojo", group="G2", comm="Far", stage="none", released=False, st="check", trainer_id="", day=d0)]
+    comms = [SimpleNamespace(group="G1", lamps=4, name="Odo"), SimpleNamespace(group="G3", lamps=2, name="Ise")]
+    g = {r["group"]: r for r in people.groups(its2, comms)}
+    assert g["G1"]["target"] == 4 and g["G1"]["approved"] == 1 and g["G1"]["progress"] == 25 and g["G1"]["must"] == 1
+    assert g["G2"]["held"] == 1 and g["G2"]["progress"] == 0 and g["G3"]["lamps"] == 0 and g["G3"]["target"] == 2
+    t = {r["fa"]: r for r in people.trainers(its2)}
+    assert t["Ade Musa"]["ids"] == ["T7"] and t["Ade Musa"]["progress"] == 50 and t["Ade Musa"]["last"] == d0
+    # the two pages load
+    for pid, mark in (("scorecard", "data-scoretable"), ("teams", "data-grouptable")):
+        h = c.get(f"/frag/page/{pid}").get_data(as_text=True)
+        assert f'id="p-{pid}"' in h and mark in h and "Traceback" not in h
+    html = c.get("/").get_data(as_text=True)
+    assert 'data-lazy="scorecard"' in html and 'data-lazy="teams"' in html and "data-preview" in html
+
+
 def test_before_going_live_wipe(client):
     c, app = client, client.mod
     assert app.S.uploads(active=False) and app.D.q("select * from emails")
