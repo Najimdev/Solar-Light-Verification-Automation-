@@ -57,7 +57,8 @@ FIND = r"""
       if (!inScroll && r.right > W + 1 && !el.closest(".side") && el.tagName !== "TD" && el.tagName !== "TH") add("past the right edge of the window", el, Math.round(r.right - W) + " px");
       if (!el.closest(".side:not(.open):not(.pinned)") && !/(auto|scroll)/.test(s.overflowX) && !inScroll) {
         const [dx, dy] = spill(el);
-        if (dx > 2 && s.overflowX === "visible" && !/^(TD|TH|TR|TABLE)$/.test(el.tagName)) add("content runs out of its box", el, dx + " px wider");
+        if (dx > 2 && s.overflowX === "visible" && !/^(TD|TH|TR|TABLE)$/.test(el.tagName)) { let w = null, wr = 0; for (const c of el.querySelectorAll("*")) { const cr = c.getBoundingClientRect().right; if (cr > wr) { wr = cr; w = c; } }
+          add("content runs out of its box", el, dx + " px wider" + (w ? "; widest part: " + name(w) + " " + Math.round(w.getBoundingClientRect().width) + " px" : "")); }
         if (dx > 2 && s.overflowX !== "visible" && s.textOverflow !== "ellipsis" && el.children.length === 0) add("text cut off", el, dx + " px");
         if (s.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1 && !el.closest(".side,select,option,.brand")) add('text shortened with "..."', el, (el.scrollWidth - el.clientWidth) + " px hidden");
         if (dy > 3 && s.overflowY === "visible" && /px/.test(s.height) && s.height !== "auto" && el.style.height !== "" ) add("content runs below its box", el, dy + " px taller");
