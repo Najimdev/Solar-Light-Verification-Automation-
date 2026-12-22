@@ -47,6 +47,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt playwright
           python -m playwright install --with-deps chromium
+          sudo apt-get install -y -q fonts-urw-base35 >/dev/null
+          # Century Gothic is the app's font on Windows; URW Gothic has nearly the same letter widths, so text that would
+          # run over on the laptops runs over here too
+          mkdir -p ~/.config/fontconfig
+          printf '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><alias binding="same"><family>Century Gothic</family><prefer><family>URW Gothic</family></prefer></alias></fontconfig>' > ~/.config/fontconfig/fonts.conf
+          fc-cache -f >/dev/null; fc-match "Century Gothic"
       - name: Open every page at 1366x768 and 1920x1080 and look for overflow and overlap
         env:
           SOLAR_NO_OPEN: "1"

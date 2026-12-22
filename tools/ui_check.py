@@ -63,7 +63,7 @@ FIND = r"""
         if (dy > 3 && s.overflowY !== "visible" && !el.matches(".lmap,.mapcard,.pinpop,.side-inner,nav,.side,img") && el.scrollHeight > el.clientHeight + 3 && !/(auto|scroll)/.test(s.overflowY)) add("content cut off at the bottom", el, dy + " px");
       }
       if (el.children.length && el.children.length <= 60 && !/^(TR|TBODY|THEAD|TABLE|SELECT|UL\.lpins)$/.test(el.tagName)) {
-        const kids = Array.from(el.children).filter(k => vis(k) && inflow(k) && !skip(k));
+        const kids = Array.from(el.children).filter(k => vis(k) && inflow(k) && !skip(k) && getComputedStyle(k).display !== "inline");
         const rs = kids.map(k => k.getBoundingClientRect());
         for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
           const a = rs[i], b = rs[j], x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
@@ -81,7 +81,18 @@ FIND = r"""
 """
 
 
-LOG_PAGES = set(filter(None, os.environ.get("UI_LOG_PAGES", "dash,ucheck,uploads,queue,map,scorecard,teams,reports,engines,follow").split(",")))
+LOG_PAGES = set(filter(None, os.environ.get("UI_LOG_PAGES", "dash,ucheck,uploads,queue,map,scorecard,teams,reports,engines,follow,users,settings,team,lprof,rounds,missues,feedback").split(",")))
+
+
+DEBUG = r"""
+() => {
+  const t = document.querySelector(".pg.on table"); if (!t) return "no table";
+  const d = el => { const s = getComputedStyle(el), r = el.getBoundingClientRect(); return el.tagName.toLowerCase() + "." + Array.from(el.classList).join(".") + " h=" + Math.round(r.height) + " top=" + Math.round(r.top) + " disp=" + s.display + " pos=" + s.position + " ov=" + s.overflow + " cssh=" + s.height + " maxh=" + s.maxHeight + " anim=" + s.animationName + " op=" + s.opacity + " cv=" + s.contentVisibility; };
+  const out = []; for (let p = t; p && !p.matches(".pg"); p = p.parentElement) out.push(d(p));
+  const rows = t.querySelectorAll("tr"); out.push("rows=" + rows.length); if (rows[1]) out.push("row1 " + d(rows[1])); if (rows[1] && rows[1].cells[0]) out.push("cell " + d(rows[1].cells[0]));
+  return out.join("\n");
+}
+"""
 
 
 def log_shot(pg, label):
@@ -167,6 +178,8 @@ def main():
                 pg.screenshot(path=str(OUT / f"{tag}_{pid.replace('/', '_')[:40]}.png"), full_page=True)
                 if tag == "1366x768" and (pid in LOG_PAGES or pid.startswith(("lamp/", "survey/"))):
                     log_shot(pg, f"{tag} {pid}")
+                    if pid in ("dash", "queue", "scorecard"):
+                        print(f"--- table on {pid} ---\n" + pg.evaluate(DEBUG), flush=True)
             # the side menu, open
             pg.evaluate("() => window.PremiumApp.go('dash')")
             pg.hover("#side")

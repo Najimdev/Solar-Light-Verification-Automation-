@@ -171,3 +171,8 @@ td.num.bad{color:var(--u-red,#C8323B);font-weight:700}
 .grouptabs a{padding:12px 10px 11px;gap:6px;font-size:13px}
 .grouptabs .gtitle{padding:0 14px;font-size:13.5px}
 @media (max-width:1599px){.grouptabs .gtitle b{display:none}.grouptabs .gtitle{padding:0 12px}.grouptabs a:not(.on) .ic{display:none}}
+.grouptabs a:not(.on) .ic{display:none}
+/* steps: as many columns as fit, never squeezed; the engines page lists its three ways one under another */
+.howsteps{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))!important}
+.enginecard .howsteps{grid-template-columns:1fr!important}
+.engform{flex-wrap:wrap}.engform>*{min-width:0;max-width:100%}.engform input[type=file]{flex:1 1 220px}.engform input[name=folder]{flex:1 1 260px}
