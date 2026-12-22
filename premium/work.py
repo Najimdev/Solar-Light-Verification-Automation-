@@ -54,6 +54,84 @@ CHECKS = [  # name on the Settings page, setting key, alert codes it raises
 ACTION_NOPOLE = "Retake the Full picture so the pole and lamp are in it."
 
 
+class KeptCache:
+    """A dict of check results kept in the database (table kept): the number reader's answers and its cut-out, and
+    the no-pole answers. Keys are tuples; they hold the photos' fingerprints, so a changed photo is read again."""
+
+    def __init__(self, store, kind):
+        self.S, self.kind = store, kind
+        with store.lock:
+            store.db.execute("create table if not exists kept(kind text, key text, value text, blob blob, primary key(kind, key))")
+            store.db.commit()
+        self.mem = {}
+
+    @staticmethod
+    def _k(key):
+        return json.dumps(list(key) if isinstance(key, tuple) else key, default=str)
+
+    def __contains__(self, key):
+        return self.get(key) is not None
+
+    def __bool__(self):
+        return True
+
+    def get(self, key, default=None):
+        k = self._k(key)
+        if k in self.mem:
+            return self.mem[k]
+        with self.S.lock:
+            r = self.S.db.execute("select value, blob from kept where kind=? and key=?", (self.kind, k)).fetchone()
+        if not r:
+            return default
+        v = json.loads(r[0])
+        if isinstance(v, dict) and r[1] is not None:
+            v["crop"] = bytes(r[1])
+        self.mem[k] = v
+        return v
+
+    def __getitem__(self, key):
+        v = self.get(key)
+        if v is None:
+            raise KeyError(key)
+        return v
+
+    def __setitem__(self, key, value):
+        k = self._k(key)
+        self.mem[k] = value
+        blob = value.get("crop") if isinstance(value, dict) else None
+        plain = {a: b for a, b in value.items() if a != "crop"} if isinstance(value, dict) else value
+        with self.S.lock:
+            self.S.db.execute("insert or replace into kept(kind,key,value,blob) values(?,?,?,?)", (self.kind, k, json.dumps(plain, default=str), blob))
+            self.S.db.commit()
+
+    def keys(self):
+        with self.S.lock:
+            rows = self.S.db.execute("select key from kept where kind=?", (self.kind,)).fetchall()
+        return [tuple(json.loads(r[0])) if json.loads(r[0]).__class__ is list else json.loads(r[0]) for r in rows]
+
+    def __iter__(self):
+        return iter(self.keys())
+
+    def __len__(self):
+        with self.S.lock:
+            return self.S.db.execute("select count(*) from kept where kind=?", (self.kind,)).fetchone()[0]
+
+    def pop(self, key, default=None):
+        k = self._k(key)
+        v = self.get(key, default)
+        self.mem.pop(k, None)
+        with self.S.lock:
+            self.S.db.execute("delete from kept where kind=? and key=?", (self.kind, k))
+            self.S.db.commit()
+        return v
+
+    def clear(self):
+        self.mem.clear()
+        with self.S.lock:
+            self.S.db.execute("delete from kept where kind=?", (self.kind,))
+            self.S.db.commit()
+
+
 def title(code):
     if code in TITLE:
         return TITLE[code]
@@ -106,8 +184,8 @@ class Work:
         self.S, self.D, self.places, self.dir, self.user = store, db, places, Path(data_dir), user
         self.lock = threading.RLock()
         self.cache = {}
-        self.ocr_cache = {}
-        self.nopole_cache = {}
+        self.ocr_cache = KeptCache(store, "ocr")
+        self.nopole_cache = KeptCache(store, "nopole")
         self.inactive_cache = {}
 
     # ---- settings (per project; Solar Light's keep the names the first version used)

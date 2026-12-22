@@ -163,6 +163,33 @@ class _Node:
     times: dict = field(default_factory=dict)    # member path -> datetime
 
 
+class _Member:
+    """A photo still inside its zip: read only when a check asks for it, so big exports don't sit in memory twice."""
+    __slots__ = ("z", "info")
+
+    def __init__(self, z, info):
+        self.z, self.info = z, info
+
+    def read(self):
+        return self.z.read(self.info)
+
+
+class LazyPhotos(dict):
+    """name -> photo bytes; photos still in the zip are read on each look-up and never kept."""
+    def __getitem__(self, k):
+        v = dict.__getitem__(self, k)
+        return v.read() if isinstance(v, _Member) else v
+
+    def get(self, k, default=None):
+        return self[k] if k in self else default
+
+    def values(self):
+        return [self[k] for k in self]
+
+    def items(self):
+        return [(k, self[k]) for k in self]
+
+
 def _open_zip(data):
     try:
         return zipfile.ZipFile(io.BytesIO(data))
@@ -183,6 +210,13 @@ def _walk(name, data, chain, depth, out, problems):
             continue
         member = info.filename.replace("\\", "/")
         if member.startswith("__MACOSX/") or PurePosixPath(member).name.startswith("._"):
+            continue
+        if member.lower().endswith(IMG_EXT):            # photos stay in the zip until a check reads them
+            node.files[member] = _Member(z, info)
+            try:
+                node.times[member] = datetime(*info.date_time)
+            except ValueError:
+                pass
             continue
         try:
             b = z.read(info)
@@ -222,7 +256,7 @@ def read_upload(name, data, templates):
     _walk(name, data, [name], 0, nodes, problems)
     exports = []
     for node in nodes:
-        photos_all = {PurePosixPath(m).name.lower(): b for m, b in node.files.items() if m.lower().endswith(IMG_EXT)}
+        photos_all = LazyPhotos((PurePosixPath(m).name.lower(), b) for m, b in node.files.items() if m.lower().endswith(IMG_EXT))
         groups = _groups(node)
         if not groups:
             if node.files and not photos_all:
@@ -250,7 +284,7 @@ def _exports_in(node, folder, g, photos_all, templates, problems):
     label = _label(node, folder)
     in_folder = {PurePosixPath(m).name.lower(): b for m, b in node.files.items()
                  if _under(m, folder) and m.lower().endswith(IMG_EXT)}
-    photos = dict(photos_all)
+    photos = LazyPhotos(dict.items(photos_all))
     photos.update(in_folder)
     times = {m: t for m, t in node.times.items() if _under(m, folder)}
     digest = sha256(node.data)
@@ -284,7 +318,7 @@ def _exports_in(node, folder, g, photos_all, templates, problems):
     # KML / KMZ exports
     for m in g["kml"]:
         b = node.files[m]
-        kml_photos = dict(photos)
+        kml_photos = LazyPhotos(dict.items(photos))
         if m.lower().endswith(".kmz"):
             z = _open_zip(b)
             if z is None:
@@ -296,9 +330,9 @@ def _exports_in(node, folder, g, photos_all, templates, problems):
                 problems.append(f"{' > '.join(node.chain)} > {m}: no KML inside")
                 continue
             kml = decode(z.read(next((n for n in kmls if PurePosixPath(n.strip()).name.lower() == "doc.kml"), kmls[0])))
-            for n in names:
-                if n.lower().endswith(IMG_EXT):
-                    kml_photos[PurePosixPath(n).name.lower()] = z.read(n)
+            for info in z.infolist():
+                if info.filename.lower().endswith(IMG_EXT):
+                    kml_photos[PurePosixPath(info.filename).name.lower()] = _Member(z, info)
             ktimes = {}
             for info in z.infolist():
                 try:

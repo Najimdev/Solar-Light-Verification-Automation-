@@ -30,7 +30,13 @@ class Store:
         self.dir = Path(data_dir)
         (self.dir / "uploads").mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
-        self.db = sqlite3.connect(self.dir / "solar.db", check_same_thread=False)
+        self.db = sqlite3.connect(self.dir / "solar.db", check_same_thread=False, timeout=15)
+        # crash-safe: write-ahead log (a crash or power cut leaves the last good state; reads don't wait on writes)
+        try:
+            self.db.execute("pragma journal_mode=wal")
+            self.db.execute("pragma synchronous=normal")
+        except sqlite3.DatabaseError:
+            pass
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
 

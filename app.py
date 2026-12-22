@@ -228,8 +228,11 @@ def bad(msg, code=400):
     return jsonify(ok=False, toast=msg), code
 
 
-def changed():
-    W.invalidate()
+def changed(full=False):
+    """A decision only changes the lists, which are rebuilt from the saved checks; the checks run again by
+    themselves when an upload, a setting or a template changes. full=True runs every check again."""
+    if full:
+        W.invalidate()
 
 
 def item(cap_id):
@@ -1119,7 +1122,7 @@ def api_golive():
     removed = golive.wipe(S, DATA, keep_dbfiles=keep)
     W.ocr_cache.clear()
     W.nopole_cache.clear()
-    changed()
+    changed(full=True)
     summary = ", ".join(f"{n} {k}" for k, n in removed) or "nothing to remove"
     S.audit(user(), "wiped the test run before going live", f"{summary}; backup {zpath.name}" + ("; database files kept" if keep else ""))
     return ok(f"Test run wiped ({summary}). The backup is downloading.", go="golive", download=f"/download/backup/{zpath.name}")
@@ -1153,8 +1156,7 @@ def api_engines():
     if not good:
         return bad(msg)
     found = engines.find(DATA)
-    W.ocr_cache.clear()
-    changed()
+    changed(full=True)
     if a:
         S.audit(user(), "engines: " + a, msg)
     if found:
@@ -1553,7 +1555,7 @@ def api_places():
     try:
         PLACES.download()
         S.audit(user(), "downloaded place list", f"{len(PLACES.names)} places")
-        changed()
+        changed(full=True)
         return ok(f"{len(PLACES.names):,} Nigerian places loaded.")
     except Exception as e:     # noqa: BLE001
         return bad(f"Could not download the place list ({e}). Put NG.zip from geonames.org in {DATA} and restart.")
@@ -1641,7 +1643,7 @@ def api_project():
 def api_reread(cid):
     for k in [k for k in W.ocr_cache if k and k[0] == cid]:
         W.ocr_cache.pop(k, None)
-    changed()
+    changed(full=True)
     L = item(cid)[0]
     o = (L or {}).get("ocr") or {}
     if o.get("status") in (None, "not_run"):
