@@ -193,3 +193,17 @@ label.tog,label.check,.maptools label{text-transform:none;letter-spacing:0;font-
 /* a table cell must stay a table cell, or its borders stop lining up with the rest of the row */
 @media (min-width:701px){td.right-actions,th.right-actions{display:table-cell!important;text-align:right;white-space:normal}
 td.right-actions>*{display:inline-flex;vertical-align:middle;margin:3px 0 3px 6px}}
+/* checkbox labels: the box sits next to its words */
+label.tog input,label.check input,.tog input[type=checkbox],.tog input[type=radio]{display:inline-block;width:auto;margin:0;flex:none}
+label.tog{display:inline-flex;align-items:center;gap:8px}
+.uploader .drop,.uploader .drop *{text-transform:none;letter-spacing:0}
+.uploader .dropmsg b{font-size:15px;color:var(--plum-d)}
+/* home: the pipeline numbers and the risk ring fit Century Gothic */
+.funnel .frow{grid-template-columns:minmax(120px,170px) 1fr 48px 52px}
+.donut span b{display:block;line-height:1.05}.donut span small{display:block;line-height:1.2}
+/* tables: headings wrap rather than push the table past its card; small forms in cells wrap */
+.tbl th{white-space:normal}
+.card>table.tbl,form.card table.tbl{max-width:100%}
+td form,.inlineform{flex-wrap:wrap;max-width:100%}
+/* lamp page: the sticky decision buttons line up with the panel's edges */
+.rvside .rvdecide .actions{margin-left:-16px!important;margin-right:-16px!important;padding-left:16px;padding-right:16px}
