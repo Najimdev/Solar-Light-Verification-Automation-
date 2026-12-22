@@ -58,7 +58,7 @@
         if (r === head) return; var i = 0;
         Array.prototype.forEach.call(r.children, function (c) { if (c.tagName === "TD") c.setAttribute("data-label", names[i] || ""); i += +(c.getAttribute("colspan") || 1); });
       });
-      t.classList.add("stack");
+      t.classList.add("tstack");          /* not "stack": that name is the coloured bar, which would cut the table to one row */
     });
   }
   labels();

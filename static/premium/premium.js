@@ -519,7 +519,13 @@ function mapFilter() {
   PINNED.forEach(L => { const off = (f && L.st !== f) || (g && L.group !== g) || (pf !== "all" && L.proj !== pf); const mk = MARK[L.id]; if (off) mk.remove(); else { if (!LMAP.hasLayer(mk)) mk.addTo(LMAP); n++; } });
   const em = $("[data-mapempty]"); if (em) em.hidden = n > 0 || !PINNED.length; hidePop();
 }
-function enterMap() { if (!MAPEL) return; const first = !LMAP; lampMap(); setTimeout(() => { if (LMAP) { LMAP.invalidateSize(); if (first) fitMap(false); } }, 60); }
+let mapFitted = false;
+function enterMap() {
+  if (!MAPEL) return; lampMap();
+  /* the page may still be laid out: fit once the map box has its size (as the card app does) */
+  const tryFit = (n) => { if (!LMAP) return; if (MAPEL.clientWidth > 0 && MAPEL.clientHeight > 0) { LMAP.invalidateSize(); if (!mapFitted) { mapFitted = true; fitMap(false); } } else if (n < 40) setTimeout(() => tryFit(n + 1), 50); };
+  tryFit(0);
+}
 function photo(L, slot, label) { const u = "/photo/" + encodeURIComponent(L.id) + "/" + encodeURIComponent(slot); return '<figure class="thumb" data-zoomable><img loading="lazy" decoding="async" src="' + u + '?s=1" data-full="' + u + '" alt="' + esc(label || slot) + " photo of lamp " + esc(L.num) + '"><figcaption>' + esc(label || slot) + "</figcaption></figure>"; }
 function noPhoto(label) { return '<figure class="thumb nophoto"><span>' + ic("camera") + "</span><figcaption>" + esc(label) + ": no photo</figcaption></figure>"; }
 function schip(s, h) { return s ? '<span class="stchip s-' + esc(s) + '">' + esc(SL[s] || s) + (h ? " · " + h + " h" : "") + "</span>" : '<span class="stchip s-none">Not visited</span>'; }

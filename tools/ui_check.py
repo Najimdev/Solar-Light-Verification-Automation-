@@ -59,6 +59,7 @@ FIND = r"""
         const [dx, dy] = spill(el);
         if (dx > 2 && s.overflowX === "visible" && !/^(TD|TH|TR|TABLE)$/.test(el.tagName)) add("content runs out of its box", el, dx + " px wider");
         if (dx > 2 && s.overflowX !== "visible" && s.textOverflow !== "ellipsis" && el.children.length === 0) add("text cut off", el, dx + " px");
+        if (s.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1 && !el.closest(".side,select,option,.brand")) add('text shortened with "..."', el, (el.scrollWidth - el.clientWidth) + " px hidden");
         if (dy > 3 && s.overflowY === "visible" && /px/.test(s.height) && s.height !== "auto" && el.style.height !== "" ) add("content runs below its box", el, dy + " px taller");
         if (dy > 3 && s.overflowY !== "visible" && !el.matches(".lmap,.mapcard,.pinpop,.side-inner,nav,.side,img") && el.scrollHeight > el.clientHeight + 3 && !/(auto|scroll)/.test(s.overflowY)) add("content cut off at the bottom", el, dy + " px");
       }
@@ -81,7 +82,7 @@ FIND = r"""
 """
 
 
-LOG_PAGES = set(filter(None, os.environ.get("UI_LOG_PAGES", "dash,ucheck,uploads,queue,map,scorecard,teams,reports,engines,follow,users,settings,team,lprof,rounds,missues,feedback").split(",")))
+LOG_PAGES = set(filter(None, os.environ.get("UI_LOG_PAGES", "all").split(",")))
 
 
 DEBUG = r"""
@@ -176,7 +177,7 @@ def main():
                 found = pg.evaluate(FIND)
                 report += [dict(f, page=pid, size=tag) for f in found]
                 pg.screenshot(path=str(OUT / f"{tag}_{pid.replace('/', '_')[:40]}.png"), full_page=True)
-                if tag == "1366x768" and (pid in LOG_PAGES or pid.startswith(("lamp/", "survey/"))):
+                if tag == "1366x768" and ("all" in LOG_PAGES or pid in LOG_PAGES or pid.startswith(("lamp/", "survey/"))):
                     log_shot(pg, f"{tag} {pid}")
                     if pid in ("dash", "queue", "scorecard"):
                         print(f"--- table on {pid} ---\n" + pg.evaluate(DEBUG), flush=True)
