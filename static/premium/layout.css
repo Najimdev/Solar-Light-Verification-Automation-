@@ -227,3 +227,4 @@ td.acts{white-space:normal}
 .chip,.badge,.pill{white-space:nowrap}
 /* long notes (they can hold file names) may break anywhere; short columns keep whole words */
 .tbl td.wraptxt{overflow-wrap:anywhere;min-width:220px}
+.tbl td.wraptxt>div,.tbl td.wraptxt>div.muted{white-space:normal}
