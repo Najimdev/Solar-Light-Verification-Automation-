@@ -222,6 +222,15 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 - [ ] Lamp map popup and the lamp timeline open faster: they show small saved copies of photos; clicking one still zooms to the full photo
 - [ ] Before going live, Wipe also removes the saved small photo copies
 
+## Fixes from the 1.7 test (1.8)
+
+- [ ] Upload a SW Maps zip (for example 5 lamps, 10 photos) and press Import: it is saved in a second or two, the page opens with an orange progress line ("Checking photos ... 2 / 5 lamps"), and the results show by themselves when the checks finish
+- [ ] Every table shows all its rows: review queue, justifications, scorecards, follow-up visits, users, reports and the rest
+- [ ] Log-in page looks like the card app's: ofi logo on a white card, ofi purple behind it, Century Gothic
+- [ ] Lamp map, the map on Home and the small map on each lamp page show a real street map (Satellite in the top-right switch), fitted to the pins; pins keep their colours and numbers; without internet the pins still show and a note says the map can't load
+- [ ] Side menu: "Premium Project" shows whole, never under the pin or close buttons; the bottom shows your name, role, Sign out, version and Tour on two short lines
+- [ ] No text or card runs over its box, nothing sits on top of anything else, and page tabs stay on one row, at 1366 x 768 and 1920 x 1080 (GitHub checks this on every pull request in a real browser with a Century Gothic-like font)
+
 ## Left out on purpose (as agreed)
 
 - Two-step approval rules beyond the roles.

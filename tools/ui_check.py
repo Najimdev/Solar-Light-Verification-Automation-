@@ -85,6 +85,9 @@ FIND = r"""
 LOG_PAGES = set(filter(None, os.environ.get("UI_LOG_PAGES", "all").split(",")))
 
 
+SETTLE = """() => Promise.race([Promise.all(document.getAnimations().filter(a => a.effect && isFinite(a.effect.getTiming().iterations))
+  .map(a => a.finished.catch(() => null))), new Promise(r => setTimeout(r, 2500))])"""   # let the opening animations finish first
+
 DEBUG = r"""
 () => {
   const t = document.querySelector(".pg.on table"); if (!t) return "no table";
@@ -174,6 +177,7 @@ def main():
                 except Exception:      # noqa: BLE001
                     pass
                 pg.wait_for_timeout(500 if pid.startswith(("lamp/", "map")) else 150)
+                pg.evaluate(SETTLE)
                 found = pg.evaluate(FIND)
                 report += [dict(f, page=pid, size=tag) for f in found]
                 pg.screenshot(path=str(OUT / f"{tag}_{pid.replace('/', '_')[:40]}.png"), full_page=True)
@@ -185,6 +189,7 @@ def main():
             pg.evaluate("() => window.PremiumApp.go('dash')")
             pg.hover("#side")
             pg.wait_for_timeout(600)
+            pg.evaluate(SETTLE)
             report += [dict(f, page="side menu open", size=tag) for f in pg.evaluate(FIND)]
             pg.screenshot(path=str(OUT / f"{tag}_side_open.png"))
             if tag == "1366x768":
