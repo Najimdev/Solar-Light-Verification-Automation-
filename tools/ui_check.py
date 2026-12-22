@@ -74,6 +74,19 @@ FIND = r"""
     }
   }
   const tabs = document.querySelector("[data-tabs]:not([hidden]) ul");
+  // a word split across two lines: one word is wider than the box it sits in
+  const cv = document.createElement("canvas").getContext("2d");
+  for (const el of document.querySelectorAll(".pg.on td, .pg.on th, .pg.on .chip, .pg.on button, .pg.on .tile, .pg.on label, .pg.on h1, .pg.on h2, .pg.on .kpi, .authcard *")) {
+    if (!el.offsetParent || el.closest(".side,select,.lmap")) continue;
+    const s = getComputedStyle(el); if (s.whiteSpace.startsWith("nowrap") || s.whiteSpace === "pre") continue;
+    const own = Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join(" ");
+    const words = own.split(/\s+/).filter(w => w.length > 2); if (!words.length) continue;
+    cv.font = s.fontWeight + " " + s.fontSize + " " + s.fontFamily;
+    const room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    const ls = parseFloat(s.letterSpacing) || 0;
+    const t = s.textTransform === "uppercase" ? (w => w.toUpperCase()) : (w => w);
+    for (const w of words) { const ww = cv.measureText(t(w)).width + ls * w.length; if (room > 0 && ww > room + 2) { add("a word is split across lines", el, '"' + w + '" needs ' + Math.round(ww) + " px, has " + Math.round(room)); break; } }
+  }
   if (tabs && tabs.scrollWidth > tabs.clientWidth + 2) out.push({ kind: "page tabs do not fit in one row", el: "nav.grouptabs", more: (tabs.scrollWidth - tabs.clientWidth) + " px too wide" });
   if (tabs) { const tops = new Set(Array.from(tabs.children).map(li => Math.round(li.getBoundingClientRect().top))); if (tops.size > 1) out.push({ kind: "page tabs wrap onto a second row", el: "nav.grouptabs", more: tops.size + " rows" }); }
   if (document.documentElement.scrollWidth > W + 1) out.push({ kind: "page scrolls sideways", el: "html", more: (document.documentElement.scrollWidth - W) + " px" });
