@@ -10,7 +10,7 @@ button you pressed.
 ## Starting
 
 - [ ] The first start asks you to create the first admin login (your name, a username and a password); after that the app asks everyone to sign in
-- [ ] The new logo (a solar lamp giving light, on purple) shows on the sign-in page, in the menu, on the browser tab and on the desktop icon (the icon is made again when `start.bat` runs)
+- [ ] The sign-in page, menu, browser tab and desktop icon keep the PR #4 look: the ofi logo on a white tile, ofi purple, and the same desktop icon as before
 
 - [ ] `start.bat` opens the app in the browser at `http://127.0.0.1:5057/` (first run installs the packages, including the two new ones: reportlab and pyzipper)
 - [ ] After `start.bat` has run once (or after double-clicking `Premium Project.vbs`), a **Premium Project** icon is on the desktop and in the Start menu; it opens the app with no black window, or just opens the browser when the app is already running
