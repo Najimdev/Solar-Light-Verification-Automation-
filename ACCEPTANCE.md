@@ -144,6 +144,51 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 - [ ] "Keep the database files" keeps the allocation list, farmer list and dates installed
 - [ ] The audit trail shows the wipe, and its check still passes
 
+## Team sharing (OneDrive)
+
+- [ ] Settings, Team sharing (admin): connect to a folder in your OneDrive; the app makes "Premium Project team" in it
+- [ ] Share that folder with a teammate in OneDrive; on their laptop, add it to their OneDrive, wait for it to sync, then connect to the same folder
+- [ ] Both laptops show in the list, with who is signed in and Online or Offline
+- [ ] An upload, a review or a flag decision on one laptop arrives on the other within a minute or two of OneDrive syncing (or press Share now on both)
+- [ ] When both change the same lamp, the later change wins; a user added on one laptop can sign in on the other
+- [ ] Email drafts, proof packs, check settings and a wipe stay on the laptop that made them
+
+## Backups
+
+- [ ] Back up now downloads a zip and lists it; Download works from the list
+- [ ] Pick a backup folder (a USB disk or your own OneDrive); the team folder and the data folder are refused
+- [ ] Automatic backup: one a day after the hour you pick, the newest 7 kept
+- [ ] Restore (type RESTORE): a safety copy is made, then close and reopen the app; the backup's work is back and the laptop keeps its team link
+
+## Repeat mistakes, learning, workload
+
+- [ ] Proof and reports, Repeat mistakes: a grid of field assistants against mistake types (darker red for a higher share, outlined when repeated), a trend arrow and a status (Retrain now, Coach, Watch, On track)
+- [ ] A card per field assistant with repeat mistakes: the 6-week trend, what to retrain, a colleague to visit, links to the lamps
+- [ ] "Only what reviewers confirmed" and "Repeated after" change the counts; Download Excel has 4 sheets; Email the coordinators drafts one email per farmer group with the workbook
+- [ ] Learning: each check's confirmed and cleared counts and its weight in the risk score; checks confirmed 95% of the time over 30 decisions are sure problems
+- [ ] Review queue, "Only sure problems", and Learning, "Send ... for justification": sends them together and keeps one in twenty back for you to open
+- [ ] Installation, Workload: assign a reviewer to each farmer group; Even out the work gives unassigned groups to whoever has least; the queue's "Only my groups" shows yours
+
+## Status export, contacts and emails
+
+- [ ] Reports, Daily status export: Excel (lamp status and a summary by status, group and field assistant), CSV and JSON; the admin can rename the statuses
+- [ ] Contacts: add a field coordinator, program coordinator or manager with the farmer groups they cover, or load many from the Excel template
+- [ ] A new group email has To filled with that group's field coordinators and Cc with its program coordinators and managers
+- [ ] Each new email opens in Outlook straight away as an unsent draft (switch in Settings, Emails)
+
+## Wrong field assistant and inactive lamps
+
+- [ ] On a lamp page, "Wrong field assistant or not a real lamp?": reassign the field assistant (counts and mistakes move to them) or mark the lamp inactive with a reason
+- [ ] An inactive lamp leaves every list and count, shows under SW Maps uploads, Inactive lamps, and "Make active again" brings it back
+
+## Troubleshooting and app updates
+
+- [ ] Settings, Troubleshooting shows the version, folders, sizes, Tesseract, team folder, the audit check and the last errors
+- [ ] Download details for support gives a text file with no farmer data; Check the database says whether it is whole
+- [ ] App updates: on the admin's laptop, Publish this version puts a signed copy in the team folder; on another laptop the page offers Install version ..., then close and reopen the app
+- [ ] A changed or unsigned update in the team folder is refused
+
 ## Left out on purpose (as agreed)
 
-- Two-step approval rules beyond the roles, and sharing between laptops: logins and data stay on this laptop only.
+- Two-step approval rules beyond the roles.
+- Card-only parts that don't apply to lamps: OFIS, face and ID checks, cards, Annex 2 and distribution planning.

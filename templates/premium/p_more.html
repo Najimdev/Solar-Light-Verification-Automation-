@@ -54,6 +54,10 @@
 <div class="btnrow"><button type="submit" class="ghost">Save</button></div></form>
 <section class="card"><h2>{{ icon('map') }} Place list (community check)</h2><p class="small">{% if places_ok %}The Nigerian place list is loaded: the nearest-place check runs within {{ settings.places_km }} km.{% else %}No place list yet. It is downloaded once from geonames.org (needs internet).{% endif %}</p><button type="button" class="small ghost" data-api="/api/places">{{ icon('download',14) }} {{ 'Download again' if places_ok else 'Download the place list' }}</button></section>
 <section class="card"><h2>{{ icon('doc') }} Approved SW Maps templates</h2><p class="small">{% for t in tpages if t.project == 'solar' %}{{ t.name }} {{ t.version }} · {{ t.fields|length }} fields ({{ t.purpose }}){{ '; ' if not loop.last }}{% endfor %}. An export that doesn't match is held at the upload check.</p><a class="button small ghost" href="#template" data-go="template">See the fields</a></section>
+<form class="card" data-apiform="/api/settings"><h2>{{ icon('mail') }} Emails</h2><input type="hidden" name="outlook_form" value="1">
+<label class="check"><input type="checkbox" name="open_outlook" value="1"{{ ' checked' if open_outlook }}> Open each new email in Outlook straight away, as an unsent draft</label>
+<p class="small muted">Nothing is sent until you press Send in Outlook. To and Cc come from the contact directory.</p>
+<div class="btnrow"><button type="submit" class="ghost">Save</button></div></form>
 <section class="card"><h2>{{ icon('gear') }} Engines and going live</h2><p class="small">Tesseract (the number reader) is {{ 'ready' if ocr_ok else '<b class="bad-text">not installed</b>'|safe }}. Install or check it on Engines. To clear the test run before real work starts, use Before going live.</p><div class="btnrow"><a class="button small ghost" href="#engines" data-go="engines">{{ si('hash',14) }} Engines</a><a class="button small ghost" href="#golive" data-go="golive">{{ icon('archive',14) }} Before going live</a></div></section>
 <section class="card" id="team"><h2>{{ icon('users') }} Team sharing (OneDrive)</h2><p class="small">Not set up in this version: everything, logins included, stays on this laptop.</p></section>
 </div>
@@ -62,6 +66,8 @@
 <section class="pg" id="p-whatsnew" data-title="What's new">
 <div class="whatsnew">
 <header class="wn-hero"><span class="wn-tag">Update</span><h1>What's new in version {{ version }}</h1><p class="muted">Premium Project: every lamp is checked, mapped, sealed and followed through the first year in one place.</p></header>
+<h2>New in 1.4</h2>
+<ul class="small wn13"><li><b>Team sharing:</b> work together through one OneDrive folder, with signed app updates.</li><li><b>Backups:</b> back up now or every day, and restore one.</li><li><b>Repeat mistakes:</b> which field assistant keeps making which mistake, and what to retrain.</li><li><b>Learning:</b> sure problems sent for justification together.</li><li><b>Workload:</b> a reviewer for each farmer group, evened out in one click.</li><li><b>Daily status export</b> in Excel, CSV and JSON.</li><li><b>Contact directory:</b> emails go to the right coordinators and open straight in Outlook.</li><li><b>Lamp fixes:</b> move a capture to the right field assistant, or mark it inactive.</li><li><b>Troubleshooting:</b> details for support and a database check.</li></ul>
 <h2>New in 1.3</h2>
 <ul class="small wn13"><li><b>Logins and users:</b> admin, reviewer and viewer roles, added under Settings, Users.</li><li><b>Engines:</b> install and check Tesseract, the number reader, under Settings, Engines.</li><li><b>Before going live:</b> wipe the test run, with a backup first.</li><li><b>Lamp number:</b> each lamp page shows the number read from the photo, or why there is none.</li><li><b>New logo:</b> a solar lamp giving light.</li></ul>
 <h2>Features</h2>

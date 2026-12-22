@@ -139,6 +139,20 @@
   {% for slot, rep in L.photo_report.items() %}{% set f = rep.facts %}<table class="tbl compact small"><tr><th colspan="2">{{ slot }} · {{ rep.file }}</th></tr><tr><td class="muted">Camera</td><td>{{ f.make }} {{ f.model }}</td></tr><tr><td class="muted">Taken</td><td>{{ f.taken or '—' }}</td></tr><tr><td class="muted">Software</td><td>{{ f.software or '—' }}</td></tr><tr><td class="muted">Size</td><td>{{ f.width }} × {{ f.height }}, {{ ((f.bytes or 0)/1024)|round|int }} KB</td></tr><tr><td class="muted">SHA-256</td><td><code class="sha">{{ (f.sha256 or '')[:16] }}</code></td></tr></table>{% endfor %}</details>
 </section>
 
+<section class="card rvsec folded" id="sec-fix"><button type="button" class="foldbtn" data-foldbtn></button>
+  <div class="sechead"><h2><span class="secnum">{{ icon('gear',14) }}</span> Wrong field assistant or not a real lamp?</h2><span class="muted small">These change the app's lists only, never the SW Maps file</span></div>
+  <div class="cols">
+  <form class="subsec" data-apiform="/api/lampfix"><input type="hidden" name="action" value="fa"><input type="hidden" name="cap" value="{{ L.id }}">
+    <h3>Reassign the field assistant</h3><p class="small muted">SW Maps says <b>{{ L.fa_typed or 'nobody' }}</b>{% if L.fa != L.fa_typed %}; counted for <b>{{ L.fa }}</b>{% endif %}. Use it when a phone was shared or the wrong name was picked.</p>
+    <div class="formrow"><label>Right field assistant<input name="fa" list="fa-list-{{ L.id }}" value="{{ L.fa }}" required></label><datalist id="fa-list-{{ L.id }}">{% for x in fas %}<option value="{{ x }}">{% endfor %}</datalist></div>
+    <div class="btnrow"><button type="submit" class="small ghost">Save</button></div></form>
+  <form class="subsec" data-apiform="/api/lampfix"><input type="hidden" name="action" value="inactive"><input type="hidden" name="cap" value="{{ L.id }}">
+    <h3>Mark inactive</h3><p class="small muted">For a test capture or a lamp taken back: it leaves every list and count, and waits under SW Maps uploads, Inactive lamps.</p>
+    <div class="formrow"><label>Why<input name="why" placeholder="for example test capture" required></label></div>
+    <div class="btnrow"><button type="submit" class="small danger">Mark inactive</button></div></form>
+  </div>
+</section>
+
 <section class="card rvsec folded" id="sec-hist"><button type="button" class="foldbtn" data-foldbtn></button>
   <div class="sechead"><h2><span class="secnum">6</span> History</h2><span class="muted small">Every step is kept in the audit trail</span></div>
   <ul class="hist">{% if L.dt %}<li><b>{{ L.date }} {{ L.time }}</b> Captured by {{ L.fa }}</li>{% endif %}{% for r in hist|reverse %}<li><b>{{ r.at[:16]|replace('T',' ') }}</b> {{ r.action|capitalize }} by {{ r.by }}</li>{% endfor %}</ul>

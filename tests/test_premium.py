@@ -306,6 +306,60 @@ def test_lamp_page_says_why_no_number(client):
         assert "Tesseract, the program that reads numbers, is not installed" in html
 
 
+def test_card_features_on_the_sample(client):
+    """Repeat mistakes, learning, workload, status export, contacts and lamp fixes, on the sample data (before the wipe)."""
+    import zipfile
+    c, app = client, client.mod
+    items = app.all_items()
+    assert items
+    m = app.mistakes_now()
+    assert m["people"] and all(p["status"] in ("Retrain now", "Coach", "Watch", "On track") for p in m["people"])
+    r = c.get("/download/mistakes.xlsx")
+    assert r.status_code == 200 and zipfile.ZipFile(io.BytesIO(r.data)).namelist()
+    ok(c.post("/api/mistakes", data={"confirmed": "1", "min": "2"}))
+    assert app.mistakes_now()["min_repeat"] == 2
+    # contacts: To and Cc are filled from the directory
+    g = items[0]["group"]
+    ok(c.post("/api/contacts", data={"action": "add", "name": "Field Coord", "email": "fc@example.com", "role": "Field coordinator", "groups": g}))
+    ok(c.post("/api/contacts", data={"action": "add", "name": "Prog Coord", "email": "pc@example.com", "role": "Program coordinator", "groups": g}))
+    assert not c.post("/api/contacts", data={"action": "add", "name": "x", "email": "not-an-email", "role": "Manager"}).get_json()["ok"]
+    assert app.insight.recipients(app.D, g) == ("fc@example.com", "pc@example.com")
+    r = c.get("/download/contacts_template.xlsx")
+    assert r.status_code == 200
+    ok(c.post("/api/contacts", data={"action": "upload", "file": (io.BytesIO(r.data), "t.xlsx")}))
+    assert app.D.one("select * from contacts where email='name@example.com'")
+    ok(c.post("/api/mistakes/email"))
+    e = app.D.q("select * from emails where kind='Repeat mistakes'")
+    assert not e or any(x["recipient"] == "fc@example.com" for x in e)
+    # workload
+    ok(c.post("/api/assign", data={"project": "solar", "group": g, "username": "tester"}))
+    assert app.insight.assignments(app.D)[("solar", g)] == "tester"
+    ok(c.post("/api/assign", data={"action": "even"}))
+    html = c.get("/").get_data(as_text=True)
+    assert 'data-who="tester"' in html and 'id="p-workload"' in html and 'id="p-mistakes"' in html
+    # status export in three formats
+    for ext in ("xlsx", "csv", "json"):
+        r = c.get(f"/download/status.{ext}")
+        assert r.status_code == 200, ext
+    doc = json.loads(c.get("/download/status.json").data)
+    assert doc["lamps"] == len(items) and sum(doc["by_status"].values()) == len(items)
+    ok(c.post("/api/statusnames", data={"approved": "Lamp verified"}))
+    # learning
+    codes = app.insight.sure_codes({"pin_far": (40, 1), "pin_weak": (5, 5)})
+    assert "pin_far" in codes and "pin_weak" not in codes and "photo_missing" in codes
+    send, kept = app.insight.spot_check(range(40), seed=1)
+    assert len(kept) == 2 and len(send) == 38
+    # move a lamp to another field assistant, mark one inactive and back
+    L = items[1]
+    ok(c.post("/api/lampfix", data={"action": "fa", "cap": L["id"], "fa": "Someone Else"}))
+    assert app.item(L["id"])[0]["fa"] == "Someone Else"
+    ok(c.post("/api/lampfix", data={"action": "inactive", "cap": L["id"], "why": "test capture"}))
+    assert app.item(L["id"])[0] is None and any(x["id"] == L["id"] for x in app.W.inactive("solar"))
+    assert json.loads(c.get("/download/status.json").data)["by_status"].get("Inactive") == 1
+    ok(c.post("/api/lampfix", data={"action": "active", "cap": L["id"]}))
+    assert app.item(L["id"])[0]
+
+
 def test_before_going_live_wipe(client):
     c, app = client, client.mod
     assert app.S.uploads(active=False) and app.D.q("select * from emails")
@@ -338,3 +392,113 @@ def test_reset_password_tool(client, monkeypatch):
     assert reset_password.main() == 0
     from premium import users as users_mod
     assert users_mod.check_password(client.mod.U.get("tester")["password_hash"], "new-admin-pass")
+
+
+def _laptop(root, demo, name):
+    from solar import store
+    from solar.places import Places
+    from premium import db as dbm, users as users_mod
+    from premium.work import Work
+    d = root / name
+    (d / "exports").mkdir(parents=True)
+    S = store.Store(d)
+    D = dbm.DB(S)
+    W = Work(S, D, Places(d), d, name)
+    users_mod.Users(S)
+    return S, D, W, d
+
+
+def test_team_sharing_between_two_laptops(demo, tmp_path):
+    from premium import team, users as users_mod
+    shared = tmp_path / "OneDrive"
+    shared.mkdir()
+    A = _laptop(tmp_path, demo, "a")
+    B = _laptop(tmp_path, demo, "b")
+    SA, DA, WA, da = A
+    SB, DB_, WB, db_ = B
+    assert team.connect(SA, str(shared), "laptop-a", "Ada")[0]
+    assert team.connect(SB, str(shared), "laptop-b", "Bo")[0]
+    data = (demo / "2_installation_SAMPLE.zip").read_bytes()
+    uid, _ = SA.add_upload("i.zip", data, "swmaps", "Ada")
+    DA.set_upx(uid, project="solar", purpose="installation", released=1)
+    WA.invalidate()
+    items, _ = WA.items("solar")
+    cap = items[0]["id"]
+    DA.set_stage(cap, "submitted", "Ada", comment="looks right", lamp=items[0]["num"])
+    users_mod.Users(SA).add("ada", "Ada", "admin", "pass-word-1", must_change=0)
+    assert team.sync(SA, DA, WA, da, "Ada", "1.4")[0]
+    ok_, msg = team.sync(SB, DB_, WB, db_, "Bo", "1.4")
+    assert ok_ and "laptop-a" in msg
+    WB.invalidate()
+    itemsB, _ = WB.items("solar")
+    assert len(itemsB) == len(items)
+    assert DB_.one("select stage from review where cap=?", cap)["stage"] == "submitted"
+    assert users_mod.Users(SB).get("ada")
+    # a later change on B wins back on A (times are kept to the second)
+    import time
+    time.sleep(1.1)
+    DB_.set_stage(cap, "approved", "Bo", lamp=items[0]["num"])
+    team.sync(SB, DB_, WB, db_, "Bo", "1.4")
+    team.sync(SA, DA, WA, da, "Ada", "1.4")
+    assert DA.one("select stage from review where cap=?", cap)["stage"] == "approved"
+    names = {d["name"] for d in team.devices(SA)}
+    assert names == {"laptop-a", "laptop-b"}
+
+
+def test_backup_and_restore(demo, tmp_path):
+    from premium import backups
+    S, D, W, d = _laptop(tmp_path, demo, "c")
+    S.add_upload("i.zip", (demo / "2_installation_SAMPLE.zip").read_bytes(), "swmaps", "T")
+    z = backups.make(S, d, "manual")
+    assert backups.check(z)[0] and backups.listing(S, d)[0]["kind"] == "By hand"
+    assert not backups.set_folder(S, d, str(d / "inside"))[0]
+    S.put("team_device", "keep-me")
+    good, safety = backups.stage(S, d, z)
+    assert good and (d / backups.PENDING).exists()
+    S.db.execute("delete from uploads")
+    S.db.commit()
+    S.db.close()
+    assert backups.apply_pending(d) == "A backup was put back."
+    import sqlite3
+    con = sqlite3.connect(str(d / "solar.db"))
+    assert con.execute("select count(*) from uploads").fetchone()[0] == 1
+    assert '"keep-me"' in con.execute("select value from settings where key='team_device'").fetchone()[0]
+
+
+def test_updates_are_signed(tmp_path, demo):
+    from premium import team, updates
+    a = _laptop(tmp_path, demo, "pub")
+    b = _laptop(tmp_path, demo, "sub")
+    shared = tmp_path / "share"
+    shared.mkdir()
+    team.connect(a[0], str(shared), "admin-pc", "A")
+    team.connect(b[0], str(shared), "other-pc", "B")
+    appdir = tmp_path / "app"
+    (appdir / "premium").mkdir(parents=True)
+    (appdir / "VERSION").write_text("1.5")
+    (appdir / "premium" / "x.py").write_text("X = 2")
+    good, msg = updates.publish(a[0], team.settings(a[0])["folder"], appdir, "1.5", "A")
+    assert good, msg
+    updates.trust_on_join(b[0], team.settings(b[0])["folder"])
+    target = tmp_path / "old"
+    (target / "premium").mkdir(parents=True)
+    (target / "premium" / "x.py").write_text("X = 1")
+    assert updates.check(b[0], team.settings(b[0])["folder"], "1.4")["state"] == "newer"
+    good, msg = updates.install(b[0], team.settings(b[0])["folder"], target, "1.4")
+    assert good and (target / "premium" / "x.py").read_text() == "X = 2"
+    assert not updates.publish(b[0], team.settings(b[0])["folder"], appdir, "1.6", "B")[0]   # only the signing laptop
+    rel = shared / team.TEAM_DIR / "app" / updates.RELEASE
+    info = json.loads(rel.read_text())
+    info["version"] = "9.9"                                                                    # a changed release is refused
+    rel.write_text(json.dumps(info))
+    assert updates.check(b[0], team.settings(b[0])["folder"], "1.4")["state"] == "bad"
+
+
+def test_troubleshooting_page(client):
+    c = client
+    c.post("/login", data={"username": "tester", "password": "new-admin-pass"})      # the password tool test changed it
+    html = c.get("/").get_data(as_text=True)
+    assert 'id="p-trouble"' in html and "Download details for support" in html
+    assert c.get("/download/diagnostics.txt").status_code == 200
+    j = ok(c.post("/api/trouble", data={"action": "dbcheck"}))
+    assert "database is whole" in j["toast"]

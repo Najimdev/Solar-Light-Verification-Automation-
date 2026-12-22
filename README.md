@@ -30,6 +30,14 @@ port 5058 with its own data folder, and writes six sample files into `demo_files
 Data (uploads, decisions, audit trail) lives in `%LOCALAPPDATA%\SolarLampVerification\data`; set `SOLAR_DATA`
 to move it. Keep it off OneDrive. Data from the earlier Solar Lamp Verification app carries over.
 
+## Working as a team
+
+Settings, Team sharing connects each laptop to one shared OneDrive folder. Each laptop keeps its own database and works
+offline; every minute it writes its own work into its own folder there and reads the others' (the later change wins).
+Uploads, templates, reviews, flags, dates, answers, users, assignments and contacts are shared. Email drafts, proof
+packs, check settings and a wipe are not. App updates go through the same folder, signed by the admin's laptop
+(Ed25519), so only that laptop can push code to the others. Keep the folder private to the team.
+
 ## Acceptance
 
 `ACCEPTANCE.md` is the tick list of every screen and action.

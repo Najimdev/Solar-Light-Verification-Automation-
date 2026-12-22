@@ -76,6 +76,9 @@ class Users:
         self.S = store
         with store.lock:
             store.db.executescript(SCHEMA)
+            cols = [r[1] for r in store.db.execute("pragma table_info(users)")]
+            if "changed_at" not in cols:              # when the login last changed, so team sharing keeps the latest
+                store.db.execute("alter table users add column changed_at text")
             store.db.commit()
 
     def _q(self, sql, a=()):
@@ -111,8 +114,8 @@ class Users:
         p = password_problem(password, un)
         if p:
             raise ValueError(p)
-        self._x("insert into users(username,display_name,role,password_hash,active,created_at,must_change) values(?,?,?,?,1,?,?)",
-                (un, (display_name or "").strip() or un, role, hash_password(password), now(), 1 if must_change else 0))
+        self._x("insert into users(username,display_name,role,password_hash,active,created_at,must_change,changed_at) values(?,?,?,?,1,?,?,?)",
+                (un, (display_name or "").strip() or un, role, hash_password(password), now(), 1 if must_change else 0, now()))
         return un
 
     def update(self, username, **kw):
@@ -120,6 +123,8 @@ class Users:
         sets = {k: v for k, v in kw.items() if k in allowed}
         if not sets:
             return
+        if set(sets) - {"last_login"}:
+            sets["changed_at"] = now()
         self._x(f"update users set {', '.join(k + '=?' for k in sets)} where username=?", (*sets.values(), username))
         if sets.get("active") == 0 or "password_hash" in sets:
             self.end_sessions(username)

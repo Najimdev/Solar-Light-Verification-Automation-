@@ -108,6 +108,7 @@ class Work:
         self.cache = {}
         self.ocr_cache = {}
         self.nopole_cache = {}
+        self.inactive_cache = {}
 
     # ---- settings (per project; Solar Light's keep the names the first version used)
     def settings(self, project="solar"):
@@ -298,7 +299,8 @@ class Work:
             t = c["time"]
             items.append({
                 "id": c["id"], "num": num or "—", "n": n, "comm": c["community"] or c["community_typed"].strip() or "(no community)",
-                "group": c["group"] or "Unassigned", "fa": c["capturer"], "lat": c["lat"], "lon": c["lon"], "acc": c["accuracy"],
+                "group": c["group"] or "Unassigned", "fa": cc.get("fa") or c["capturer"], "fa_typed": c["capturer"],
+                "inactive": cc.get("inactive") or "", "lat": c["lat"], "lon": c["lon"], "acc": c["accuracy"],
                 "time": f"{t:%H:%M}" if t else "", "date": fmt_day(t.date()) if t else "", "dt": t.isoformat() if t else "",
                 "day": t.date().isoformat() if t else "", "st": stt, "risk": risk,
                 "issue": (top["sev"], top["title"], top["text"]) if top else None, "action": top["action"] if top else "",
@@ -310,7 +312,13 @@ class Work:
                 "farmer": (farmers.get(str(n)) or {}).get("farmer", ""), "household": (farmers.get(str(n)) or {}).get("household", ""),
                 "photo_report": c.get("photo_report") or {}, "sats": c.get("sats"),
             })
-        return items, exp_alerts
+        # a lamp marked inactive (a test capture, a lamp taken back) leaves every list and count; it waits on its own list
+        self.inactive_cache[project] = [dict(L, inactive_why=L["inactive"]) for L in items if L["inactive"]]
+        return [L for L in items if not L["inactive"]], exp_alerts
+
+    def inactive(self, project="solar"):
+        self.items(project)
+        return self.inactive_cache.get(project, [])
 
     def pending(self, project, items, comms):
         out = []

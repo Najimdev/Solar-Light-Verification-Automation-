@@ -46,6 +46,10 @@
 <details class="box edge-grey fold" data-aside><summary><div class="boxhead"><div><h2>Set aside: {{ aside|length }} file{{ 's' if aside|length != 1 }}</h2><p>Not in the queue, dashboard or reports. Open to restore one.</p></div><span class="pill grey">{{ aside|length }}</span></div></summary>
 <div class="tblwrap"><table class="ftab">{% for u in aside %}<tr><td><b>{{ u.name }}</b><div class="sub">Uploaded {{ u.at[:16]|replace('T',' ') }} by {{ u.by }}</div></td><td class="right-actions"><button type="button" class="small ghost" data-api="/api/upload/{{ u.id }}/restore">Restore</button></td></tr>{% else %}<tr><td class="muted small">Nothing set aside.</td></tr>{% endfor %}</table></div></details>
 </div>
+<details class="fold card" id="inactive"><summary><b>Inactive lamps</b> <span class="muted small">({{ inactive|length }}): test captures and lamps taken out; they are left out of every list and count</span></summary>
+<table class="tbl small" data-inactivelist><tr><th>Lamp</th><th>Community</th><th>Field assistant</th><th>Why</th><th></th></tr>
+{% for L in inactive %}<tr><td>{{ L.num }}</td><td>{{ L.comm }}</td><td>{{ L.fa }}</td><td>{{ L.inactive_why }}</td><td>{% if role != 'viewer' %}<button type="button" class="small ghost" data-api="/api/lampfix" data-f-action="active" data-f-cap="{{ L.id }}">Make active again</button>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">None.</td></tr>{% endfor %}</table></details>
 </section>
 
 <section class="pg" id="p-ucheck" data-title="Upload check">

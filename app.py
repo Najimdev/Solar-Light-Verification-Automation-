@@ -8,6 +8,7 @@ Run it with start.bat / start.sh, or:  python app.py
 Everything (uploads, decisions, emails, audit trail) stays in the data folder on this computer.
 """
 import io
+from collections import Counter
 import json
 import os
 import re
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
-from premium import db as dbm, engines, golive, mail, mapsvg, monitor as mon_mod, packs, users as users_mod, view  # noqa: E402
+from premium import backups, db as dbm, engines, golive, insight, updates, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
@@ -53,18 +54,23 @@ app.jinja_env.filters["nicedate"] = nicedate
 DATA = data_dir()
 DATA.mkdir(parents=True, exist_ok=True)
 (DATA / "exports").mkdir(exist_ok=True)
+RESTORED = backups.apply_pending(DATA)   # a backup chosen on the Backups page goes back before the database opens
 S = store.Store(DATA)
 D = dbm.DB(S)
 PLACES = Places(DATA)
+insight.init(S)
+team.EXTRA[:] = [("assign", ("project", "grp"), ("at",), (), True), ("contacts", ("email",), ("at",), (), True)]
 engines.find(DATA)                      # also looks at the app's own Tesseract copy in the data folder
 W = Work(S, D, PLACES, DATA, os.environ.get("SOLAR_USER") or "")
 
 
 U = users_mod.Users(S)
 CUR = threading.local()                 # who is signed in, for this request
+LAST_WHO = [""]                         # the last person who used the app (shown to teammates)
 COOKIE = "pp_session"
 PUBLIC = ("/login", "/setup", "/health", "/api/quit", "/favicon.ico")
-ADMIN_ONLY = ("/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines")
+ADMIN_ONLY = ("/api/assign", "/api/statusnames", "/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines",
+              "/api/team/connect", "/api/team/leave", "/api/backup", "/api/restore", "/api/update/publish", "/api/update/install")
 
 
 def me():
@@ -90,6 +96,7 @@ def sign_in_guard():
     if not u:
         return (jsonify(ok=False, login=True, toast="Please sign in again."), 401) if wants_json else redirect("/login")
     CUR.u = u
+    LAST_WHO[0] = u.get("display_name") or u["username"]
     if u.get("must_change") and path not in ("/password", "/logout"):
         return (jsonify(ok=False, login=True, toast="Choose your own password first."), 401) if wants_json else redirect("/password")
     if request.method == "POST" and path.startswith("/api/"):
@@ -238,10 +245,28 @@ def due_date(days=3):
     return mail.M.due_text(request.form.get("due", ""), days)
 
 
+def group_of(project, kind, key):
+    """The farmer group an email is about, from its key (a group, a community or an export)."""
+    try:
+        items, _ = W.items(project)
+    except Exception:          # noqa: BLE001
+        return ""
+    groups = {L["group"] for L in items}
+    if key in groups:
+        return key
+    by = Counter(L["group"] for L in items if key in (L["comm"], L["export"]))
+    return by.most_common(1)[0][0] if by else ""
+
+
 def save_email(project, kind, key, to, cc, subject, plain, rich, attach=(), status="Draft"):
+    if not to:                                  # the contact directory fills To and Cc (field coordinators, then program coordinators)
+        to, cc2 = insight.recipients(D, group_of(project, kind, key))
+        cc = cc or cc2
     name = f"{datetime.now():%Y%m%d_%H%M%S}_{safe_name(kind)}_{safe_name(key)}.eml"
     path = DATA / "exports" / name
     path.write_bytes(mail.build_eml(to, cc, subject, plain, rich, attach))
+    if S.get("open_outlook", True) and mail.open_in_mail(path):   # straight into Outlook as an unsent draft, like the card app
+        status = "In Outlook"
     return D.add_email(user(), project=project, kind=kind, key=key, recipient=to, cc=cc, subject=subject, plain=plain, rich=rich,
                        file=name, attach=json.dumps([Path(a).name for a in attach]), status=status)
 
@@ -249,6 +274,11 @@ def save_email(project, kind, key, to, cc, subject, plain, rich, attach=(), stat
 # ------------------------------------------------------------------ the app page
 @app.route("/")
 def index():
+    if backups.auto_due(S):
+        try:
+            backups.make(S, DATA, "auto")
+        except Exception:      # noqa: BLE001  (a missing USB disk must not stop the page)
+            pass
     ctx = view.build(W, user())
     ctx["checks_js"] = [[name, key] for name, key, _ in CHECKS]
     ctx["rounds_js"] = [[r["key"], r["short"]] for r in ctx["mon"]["rounds"]]
@@ -256,7 +286,25 @@ def index():
     ctx.update(me=u, role=u.get("role", "viewer"), roles=users_mod.ROLES, role_short=users_mod.ROLE_SHORT,
                logins=U.all() if u.get("role") == "admin" else [],
                tess=engines.tesseract_status(DATA), pkgs=engines.packages(), installer_page=engines.INSTALLER_PAGE,
-               engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S), data_path=str(DATA))
+               engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S), data_path=str(DATA),
+               team_cfg=team.settings(S), team_devices=team.devices(S),
+               backup_list=backups.listing(S, DATA) if u.get("role") == "admin" else [], backup_dir=str(backups.folder(S, DATA)),
+               backup_auto=S.get("backup_auto") or False, backup_hour=S.get("backup_hour") or 12, restored=RESTORED)
+    learned = D.learned()
+    codes = insight.sure_codes(learned)
+    assign = insight.assignments(D)
+    for L in ctx["qrows"]:
+        L["who"] = assign.get((L["proj"], L["group"]), "")
+        L["sure"] = insight.is_sure(L, codes)
+    its = all_items()
+    wrows, wpeople = insight.workload(its, assign, [x for x in U.all() if x["active"] and x["role"] != "viewer"])
+    from premium.work import title as check_title
+    ctx.update(mistakes=insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3)),
+               learning=insight.learning_rows(learned, check_title), sure_n=sum(1 for L in ctx["qrows"] if L["sure"]),
+               wrows=wrows, wpeople=wpeople, contacts=insight.contacts(D), contact_roles=insight.ROLES,
+               inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
+               status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True),
+               trouble=trouble_info())
     return render_template("premium/index.html", app_name=APP_NAME, version=VERSION, icons=icons(), **ctx)
 
 
@@ -297,7 +345,7 @@ def frag_lamp(cid):
                            next_id=q[pos + 1]["id"] if 0 <= pos < len(q) - 1 else "", nb=nb, mon=mon, comm=comm, comm_caps=comm_caps, used=used,
                            prev=prev, near=near, hist=hist, map_lamp=mapsvg.lamp(L, rel), settings=W.settings(p["key"]),
                            stage_label=dbm.STAGE_LABEL, slabel=mon_mod.SLABEL, just=D.justs().get(cid), ocr_ok=ocr.available(),
-                           is_admin=(me() or {}).get("role") == "admin")
+                           is_admin=(me() or {}).get("role") == "admin", fas=sorted({x["fa"] for x in items if x["fa"]}))
 
 
 @app.route("/frag/survey/<int:vid>")
@@ -1081,8 +1129,8 @@ def api_golive():
 def download_backup(name):
     if (me() or {}).get("role") != "admin":
         abort(403)
-    p = DATA / "backups" / Path(name).name
-    if not p.exists():
+    p = backups.find(S, DATA, name)
+    if not p or not p.exists():
         abort(404)
     return send_file(p, as_attachment=True, download_name=p.name)
 
@@ -1114,6 +1162,364 @@ def api_engines():
     return ok((msg + " " if msg else "") + "Tesseract is still not found.", go="engines", warn=True)
 
 
+# ------------------------------------------------------------------ team sharing (shared OneDrive folder)
+@app.route("/api/team/connect", methods=["POST"])
+def api_team_connect():
+    good, msg = team.connect(S, request.form.get("folder", ""), request.form.get("device", ""), user())
+    if not good:
+        return bad(msg)
+    updates.trust_on_join(S, team.settings(S)["folder"])
+    S.audit(user(), "connected to the team folder", team.settings(S)["folder"])
+    good2, msg2 = team.sync(S, D, W, DATA, user(), VERSION)
+    return ok(msg + " " + msg2, go="team")
+
+
+@app.route("/api/team/leave", methods=["POST"])
+def api_team_leave():
+    team.disconnect(S)
+    S.audit(user(), "left the team folder", "")
+    return ok("This laptop no longer shares. Its work stays here, and what it shared stays with the team.", go="team")
+
+
+@app.route("/api/team/sync", methods=["POST"])
+def api_team_sync():
+    good, msg = team.sync(S, D, W, DATA, user(), VERSION)
+    return ok(msg, go="team") if good else bad(msg)
+
+
+# ------------------------------------------------------------------ backups
+@app.route("/api/backup", methods=["POST"])
+def api_backup():
+    f = request.form
+    a = f.get("action", "now")
+    if a == "folder":
+        good, msg = backups.set_folder(S, DATA, f.get("folder", ""))
+        return ok(msg, go="backups") if good else bad(msg)
+    if a == "auto":
+        S.put("backup_auto", f.get("auto") == "1")
+        try:
+            S.put("backup_hour", max(0, min(23, int(f.get("hour") or 12))))
+        except ValueError:
+            return bad("The hour must be a number from 0 to 23.")
+        return ok("Automatic backup " + ("on." if f.get("auto") == "1" else "off."), go="backups")
+    try:
+        p = backups.make(S, DATA, "manual")
+    except Exception as e:     # noqa: BLE001
+        return bad(f"The backup could not be made ({e}).")
+    S.audit(user(), "made a backup", p.name)
+    return ok(f"Backup made: {p.name}.", go="backups", download=f"/download/backup/{p.name}")
+
+
+@app.route("/api/restore", methods=["POST"])
+def api_restore():
+    f = request.form
+    up = request.files.get("file")
+    if up:
+        tmp = DATA / "backups" / f"uploaded_{datetime.now():%Y%m%d_%H%M%S}.zip"
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(up.read())
+        z = tmp
+    else:
+        z = backups.find(S, DATA, f.get("name", ""))
+        if not z:
+            return bad("Pick a backup from the list, or choose a backup file.")
+    if f.get("confirm", "").strip().upper() != "RESTORE":
+        return bad("Type RESTORE to confirm. Nothing was changed.")
+    good, msg = backups.stage(S, DATA, z)
+    if not good:
+        return bad(msg)
+    S.audit(user(), "chose a backup to put back", f"{z.name}; safety copy {msg}")
+    return ok(f"Ready: a safety copy ({msg}) was made. Close the app and open it again from the desktop icon; {z.name} is put back as it starts.",
+              go="backups")
+
+
+# ------------------------------------------------------------------ field assistant, inactive lamps
+@app.route("/api/lampfix", methods=["POST"])
+def api_lampfix():
+    f = request.form
+    a, cap = f.get("action", ""), f.get("cap", "")
+    if a == "active":
+        L = next((x for p in D.projects() for x in W.inactive(p["key"]) if x["id"] == cap), None)
+        if not L:
+            return bad("That lamp is not on the inactive list.")
+        D.correct(cap, "inactive", "", user(), lamp=L["num"])
+        changed()
+        return ok(f"Lamp {L['num']} is active again and back in the lists.", go="uploads")
+    L, _, _ = item(cap)
+    if not L:
+        abort(404)
+    if a == "fa":
+        fa = f.get("fa", "").strip()
+        if not fa:
+            return bad("Pick or type the right field assistant.")
+        D.correct(cap, "fa", fa if fa != L["fa_typed"] else "", user(), lamp=L["num"])
+        changed()
+        return ok(f"Lamp {L['num']} now counts for {fa}. The SW Maps file is not changed.")
+    if a == "inactive":
+        why = f.get("why", "").strip()
+        if not why:
+            return bad("Say why the lamp is inactive (for example a test capture).")
+        D.correct(cap, "inactive", why, user(), lamp=L["num"])
+        changed()
+        return ok(f"Lamp {L['num']} is inactive: it leaves the lists and counts. Make it active again under SW Maps uploads.", go="queue")
+    return bad("Unknown action.")
+
+
+# ------------------------------------------------------------------ repeat mistakes, learning, workload, status export
+def all_items():
+    out = []
+    for p in D.projects():
+        items, _ = W.items(p["key"])
+        out += [dict(L, pname=p["name"]) for L in items if L["released"]]
+    return out
+
+
+def mistakes_now():
+    return insight.mistakes(all_items(), confirmed_only=bool(S.get("mistakes_confirmed")), min_repeat=int(S.get("mistakes_min") or 3))
+
+
+@app.route("/api/mistakes", methods=["POST"])
+def api_mistakes():
+    f = request.form
+    S.put("mistakes_confirmed", f.get("confirmed") == "1")
+    try:
+        S.put("mistakes_min", max(2, int(f.get("min") or 3)))
+    except ValueError:
+        return bad("Repeated after must be a number.")
+    return ok("Repeat mistakes worked out again.", go="mistakes")
+
+
+@app.route("/download/mistakes.xlsx")
+def download_mistakes():
+    m = mistakes_now()
+    data = insight.mistakes_xlsx(m, all_items(), m["confirmed_only"])
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"Repeat_mistakes_{date.today():%Y-%m-%d}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@app.route("/api/mistakes/email", methods=["POST"])
+def api_mistakes_email():
+    m = mistakes_now()
+    items = all_items()
+    xl = DATA / "exports" / f"Repeat_mistakes_{datetime.now():%Y%m%d_%H%M%S}.xlsx"
+    xl.write_bytes(insight.mistakes_xlsx(m, items, m["confirmed_only"]))
+    by_group = {}
+    for L in items:
+        by_group.setdefault(L["group"], set()).add(L["fa"])
+    n = 0
+    for g, fas in sorted(by_group.items()):
+        rows = [[p["fa"], p["lamps"], p["status"], "; ".join(p["repeat"]) or "None"] for p in m["people"] if p["fa"] in fas]
+        if not any(r[2] != "On track" for r in rows):
+            continue
+        subject = f"Repeat mistakes by field assistant - {g}"
+        plain, rich = mail.letter(D.projects()[0]["name"] if D.projects() else "Premium Project", f"Dear {g} coordinator,",
+                                  ["These are the mistakes your field assistants keep making on lamp captures.",
+                                   "The attached workbook has each lamp, the weekly trend and what to retrain."], user(),
+                                  summary=[("Farmer group", g), ("Field assistants", len(rows)),
+                                           ("To retrain now", sum(1 for r in rows if r[2] == "Retrain now"))],
+                                  sections=[(None, [], (["Field assistant", "Lamps", "Status", "Repeat mistakes"], rows))],
+                                  asks=["Retrain the field assistants marked Retrain now before their next captures."],
+                                  attachments=["Repeat mistakes (Excel)"])
+        save_email("solar", "Repeat mistakes", g, "", "", subject, plain, rich, [str(xl)])
+        n += 1
+    if not n:
+        return ok("Every field assistant is on track, so no email was drafted.")
+    return ok(f"{n} email draft{'s' if n != 1 else ''} made, one per farmer group, with the workbook attached.", go="emails")
+
+
+@app.route("/api/sure/send", methods=["POST"])
+def api_sure_send():
+    codes = insight.sure_codes(D.learned())
+    sure = [L for L in all_items() if insight.is_sure(L, codes)]
+    if not sure:
+        return bad("No lamps with only sure problems are waiting.")
+    send, kept = insight.spot_check([L["id"] for L in sure])
+    by_id = {L["id"]: L for L in sure}
+    for cid in send:
+        L = by_id[cid]
+        lines = [a["title"] + ": " + a["action"] for a in L["alerts"] if a["code"] in codes and a["dec"] != "cleared"]
+        D.set_stage(cid, "returned", user(), comment="Sure problem, sent for justification", lamp=L["num"],
+                    sb_kind="Justification required", sb_text="\n".join(lines))
+        for line in lines:
+            D.add_sendback(user(), project=L["proj"], export=L["export"], cap=cid, lamp=L["num"], comm=L["comm"], alert="",
+                           tone="amber", what="Justification required", detail=line)
+        D.set_just(cid, user(), project=L["proj"], lamp=L["num"], grp=L["group"], comm=L["comm"], kind="Justification required",
+                   what="\n".join(lines), state="toemail")
+    S.audit(user(), "sent sure problems for justification", f"{len(send)} lamps; {len(kept)} kept back for a spot check")
+    changed()
+    return ok(f"{len(send)} lamps sent for justification together. {len(kept)} kept back in the queue for you to open by hand.", go="just")
+
+
+@app.route("/api/assign", methods=["POST"])
+def api_assign():
+    f = request.form
+    if f.get("action") == "even":
+        reviewers = [u["username"] for u in U.all() if u["active"] and u["role"] in ("reviewer", "admin")]
+        rows, _ = insight.workload(all_items(), insight.assignments(D), U.all())
+        moves = insight.even_out(rows, reviewers)
+        for p, g, un in moves:
+            D.run("insert or replace into assign(project,grp,username,at,by) values(?,?,?,?,?)", p, g, un, insight.now(), user())
+        S.audit(user(), "evened out the review work", f"{len(moves)} groups given out")
+        return ok(f"{len(moves)} farmer group{'s' if len(moves) != 1 else ''} given out, least work first." if moves else "Every group with work already has a reviewer.", go="workload")
+    p, g, un = f.get("project", "solar"), f.get("group", ""), f.get("username", "")
+    if un and not U.get(un):
+        return bad("That reviewer is not on this laptop.")
+    D.run("insert or replace into assign(project,grp,username,at,by) values(?,?,?,?,?)", p, g, un, insight.now(), user())
+    S.audit(user(), "assigned review work", f"{g}: {un or 'nobody'}")
+    return ok(f"{g} now goes to {un}." if un else f"{g} has no reviewer now.", go="workload")
+
+
+@app.route("/api/statusnames", methods=["POST"])
+def api_statusnames():
+    names = {k: request.form.get(k, "").strip() or v for k, v in insight.STATUS_DEFAULT.items()}
+    S.put("status_names", names)
+    S.audit(user(), "changed the status names", json.dumps(names))
+    return ok("Status names saved.", go="reports")
+
+
+@app.route("/download/status.<ext>")
+def download_status(ext):
+    if ext not in ("xlsx", "csv", "json"):
+        abort(404)
+    items, inactive, installed = [], [], {}
+    for p in D.projects():
+        its, _ = W.items(p["key"])
+        items += [dict(L, pname=p["name"]) for L in its if L["released"]]
+        inactive += [dict(L, pname=p["name"]) for L in W.inactive(p["key"])]
+        for lamp, r in D.install_dates(p["key"]).items():
+            installed[(p["key"], str(lamp))] = r["day"]
+    names = dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {}))
+    data, mt = insight.status_file(insight.status_rows(items, inactive, names, installed), ext, names["approved"])
+    S.audit(user(), "made the daily status export", ext)
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"Lamp_status_{date.today():%Y-%m-%d}.{ext}", mimetype=mt)
+
+
+# ------------------------------------------------------------------ contact directory
+@app.route("/api/contacts", methods=["POST"])
+def api_contacts():
+    f = request.form
+    a = f.get("action", "add")
+    try:
+        if a == "add":
+            e = insight.add_contact(D, f.get("name"), f.get("email"), f.get("role"), f.get("groups"), f.get("program"), f.get("phone"))
+            S.audit(user(), "added a contact", e)
+            return ok(f"{e} added to the contact directory.", go="contacts")
+        if a == "remove":
+            D.run("update contacts set active=0, at=? where email=?", insight.now(), f.get("email", ""))
+            S.audit(user(), "removed a contact", f.get("email", ""))
+            return ok("Contact removed.", go="contacts")
+        if a == "upload":
+            up = request.files.get("file")
+            if not up:
+                return bad("Choose the filled-in template first.")
+            n, problems = insight.read_contacts(D, up.read())
+            S.audit(user(), "loaded the contact directory", f"{n} contacts")
+            return ok(f"{n} contacts loaded." + (" " + "; ".join(problems[:3]) if problems else ""), go="contacts", warn=bool(problems))
+    except ValueError as e:
+        return bad(str(e))
+    except Exception as e:     # noqa: BLE001
+        return bad(f"That file could not be read ({e}). Use the template.")
+    return bad("Unknown action.")
+
+
+@app.route("/download/contacts_template.xlsx")
+def download_contacts_template():
+    return send_file(io.BytesIO(insight.template_xlsx()), as_attachment=True, download_name="Contact_directory_template.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+# ------------------------------------------------------------------ troubleshooting and app updates
+LOG = DATA / "logs" / "errors.log"
+
+
+@app.errorhandler(Exception)
+def on_error(e):
+    """Write the error down for the Troubleshooting page, and answer in plain words."""
+    code = getattr(e, "code", None)
+    if isinstance(code, int) and code < 500:
+        return e
+    import traceback
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(f"--- {datetime.now():%Y-%m-%d %H:%M:%S} {request.method} {request.path} ({user()})\n{traceback.format_exc()}\n")
+    except OSError:
+        pass
+    if request.path.startswith(("/api/", "/frag/")):
+        return jsonify(ok=False, toast="Something went wrong. Nothing was changed. The details are on Settings, Troubleshooting."), 500
+    return Response("Something went wrong. The details are on Settings, Troubleshooting.", 500, mimetype="text/plain")
+
+
+def trouble_info():
+    import platform
+
+    def size(p):
+        try:
+            return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file())
+        except OSError:
+            return 0
+    errs = []
+    if LOG.exists():
+        text = LOG.read_text(encoding="utf-8", errors="replace")
+        errs = [b.strip() for b in text.split("--- ") if b.strip()][-10:][::-1]
+    t = engines.tesseract_status(DATA)
+    return dict(version=VERSION, python=platform.python_version(), system=f"{platform.system()} {platform.release()}",
+                app_dir=str(ROOT), data_dir=str(DATA), data_mb=f"{size(DATA) / 1e6:.1f}", db_mb=f"{(DATA / 'solar.db').stat().st_size / 1e6:.1f}" if (DATA / 'solar.db').exists() else "0",
+                uploads=len(S.uploads(active=False)), tesseract=t["path"] or "not installed", team=team.settings(S), errors=errs,
+                audit_ok=S.audit_check()[0], update=updates.check(S, team.settings(S)["folder"], VERSION) if team.settings(S)["folder"] else None,
+                signs=bool(S.get("update_private")))
+
+
+@app.route("/api/trouble", methods=["POST"])
+def api_trouble():
+    a = request.form.get("action", "")
+    if a == "dbcheck":
+        with S.lock:
+            r = S.db.execute("pragma integrity_check").fetchone()[0]
+        good, chain = r == "ok", S.audit_check()
+        return ok(("The database is whole." if good else f"The database has a problem: {r}. Restore a backup.") +
+                  (" The audit trail chain is intact." if chain[0] else f" The audit trail chain breaks at entry {chain[1]}."), warn=not (good and chain[0]))
+    if a == "clearlog":
+        if (me() or {}).get("role") != "admin":
+            return bad("Only an admin can clear the error list.")
+        if LOG.exists():
+            LOG.write_text("", encoding="utf-8")
+        return ok("Error list cleared.", go="trouble")
+    return bad("Unknown action.")
+
+
+@app.route("/download/diagnostics.txt")
+def download_diagnostics():
+    i = trouble_info()
+    lines = [f"{APP_NAME} diagnostics, {datetime.now():%Y-%m-%d %H:%M}", ""]
+    for k in ("version", "python", "system", "app_dir", "data_dir", "data_mb", "db_mb", "uploads", "tesseract", "audit_ok"):
+        lines.append(f"{k}: {i[k]}")
+    lines += [f"team folder: {i['team']['folder'] or 'not set'}", f"team error: {i['team']['error'] or 'none'}", "", "Last errors:"]
+    lines += i["errors"] or ["none"]
+    return send_file(io.BytesIO("\n".join(lines).encode("utf-8")), as_attachment=True, download_name="PremiumProject_diagnostics.txt",
+                     mimetype="text/plain")
+
+
+@app.route("/api/update/publish", methods=["POST"])
+def api_update_publish():
+    folder = team.settings(S)["folder"]
+    if not folder:
+        return bad("Connect to the team folder first (Settings, Team sharing).")
+    good, msg = updates.publish(S, folder, ROOT, VERSION, user())
+    if good:
+        S.audit(user(), "published an app update to the team", VERSION)
+    return ok(msg, go="trouble") if good else bad(msg)
+
+
+@app.route("/api/update/install", methods=["POST"])
+def api_update_install():
+    folder = team.settings(S)["folder"]
+    good, msg = updates.install(S, folder, ROOT, VERSION)
+    if good:
+        S.audit(user(), "installed an app update from the team", msg)
+    return ok(msg, go="trouble") if good else bad(msg)
+
+
 # ------------------------------------------------------------------ setup: settings, templates, projects
 @app.route("/api/settings", methods=["POST"])
 def api_settings():
@@ -1131,6 +1537,8 @@ def api_settings():
         if not months:
             return bad("Round months must be numbers, like 3, 6, 12.")
         cur["round_months"] = months
+    if f.get("outlook_form") == "1":
+        S.put("open_outlook", f.get("open_outlook") == "1")
     if f.get("switches") == "1":
         on = set(f.getlist("on"))
         for name, key, _ in CHECKS:
@@ -1317,6 +1725,7 @@ def main():
     print(f"{APP_NAME} {VERSION}: {url}  (data in {DATA})")
     if not os.environ.get("SOLAR_NO_BROWSER"):
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    team.start_background(S, D, W, DATA, lambda: LAST_WHO[0], VERSION)
     from waitress import serve
     serve(app, host="127.0.0.1", port=port, threads=6)
 

@@ -169,12 +169,12 @@ function queueMode(final) { const t = $("[data-qtitle]"); if (t) t.textContent =
 function val(s) { const e = $(s); return e ? e.value : ""; }
 function applyQ(final, skel) {
   const tbl = $("[data-qtable]"); if (!tbl) return;
-  const v = val("[data-qverdict]"), g = val("[data-qgroup]"), is = val("[data-qissue]"), fa = val("[data-qfa]"), st = val("[data-qstage]"), q = val("[data-qsearch]").toLowerCase().trim();
+  const v = val("[data-qverdict]"), g = val("[data-qgroup]"), is = val("[data-qissue]"), fa = val("[data-qfa]"), st = val("[data-qstage]"), q = val("[data-qsearch]").toLowerCase().trim(), sh = val("[data-qshow]"), me = document.body.dataset.me || "";
   let n = 0; const vis = [];
   $$("tr.clickable", tbl).forEach(r => {
     const d = r.dataset;
     const ok = (!v || d.st === v) && (!g || d.group === g) && (!is || d.issue === is) && (!fa || d.fa === fa) && (!st || d.stage === st)
-      && (!q || r.textContent.toLowerCase().includes(q)) && (!final || d.stage === "submitted") && (PF === "all" || d.proj === PF);
+      && (!q || r.textContent.toLowerCase().includes(q)) && (sh !== "mine" || d.who === me) && (sh !== "sure" || d.sure === "1") && (!final || d.stage === "submitted") && (PF === "all" || d.proj === PF);
     r.classList.toggle("hide", !ok); if (ok) { n++; vis.push(r); }
   });
   const c = $("[data-qcount]"); if (c) c.textContent = n;
@@ -190,8 +190,8 @@ function sortQ() {
                 num: r => r.dataset.num, new: r => r.dataset.dt ? -Date.parse(r.dataset.dt) || 0 : 0 }[how];
   rows.sort((a, b) => { const x = key(a), y = key(b); return x < y ? -1 : x > y ? 1 : 0; }).forEach(r => body.appendChild(r));
 }
-function clearQ() { ["[data-qverdict]", "[data-qgroup]", "[data-qissue]", "[data-qfa]", "[data-qstage]", "[data-qsearch]"].forEach(s => { const e = $(s); if (e) e.value = ""; }); applyQ(cur === "final"); }
-["[data-qverdict]", "[data-qgroup]", "[data-qissue]", "[data-qfa]", "[data-qstage]"].forEach(s => { const e = $(s); if (e) e.addEventListener("change", () => applyQ(cur === "final")); });
+function clearQ() { ["[data-qverdict]", "[data-qgroup]", "[data-qissue]", "[data-qfa]", "[data-qstage]", "[data-qsearch]", "[data-qshow]"].forEach(s => { const e = $(s); if (e) e.value = ""; }); applyQ(cur === "final"); }
+["[data-qverdict]", "[data-qgroup]", "[data-qissue]", "[data-qfa]", "[data-qstage]", "[data-qshow]"].forEach(s => { const e = $(s); if (e) e.addEventListener("change", () => applyQ(cur === "final")); });
 const qs = $("[data-qsearch]"); if (qs) qs.addEventListener("input", () => applyQ(cur === "final"));
 const qso = $("[data-qsort]"); if (qso) qso.addEventListener("change", sortQ);
 
