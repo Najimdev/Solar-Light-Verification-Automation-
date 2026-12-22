@@ -120,7 +120,7 @@ def wipe(store, data_dir, keep_dbfiles=False):
             Path(p).unlink()
         except (OSError, TypeError):
             pass
-    for name in ("exports", "monitoring", "seals"):
+    for name in ("exports", "monitoring", "seals", "thumbs"):
         d = data_dir / name
         if d.exists():
             shutil.rmtree(d, ignore_errors=True)

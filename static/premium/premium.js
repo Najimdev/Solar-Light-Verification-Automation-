@@ -271,7 +271,8 @@ function zoom(el) {
   const plate = el.classList.contains("ocrcut");
   const z = document.createElement("div"); z.className = "zoomer"; z.setAttribute("role", "dialog"); z.setAttribute("aria-label", "Zoomed picture");
   z.innerHTML = '<div class="zbox"><div class="zimg"></div><div class="zbar"><span class="small">' + (plate ? "The part of the Up close photo the number reader used" : esc(el.title && el.title !== "Click to zoom" ? el.title : "Photo")) + '</span><label class="small">Zoom <input type="range" min="1" max="4" step="0.1" value="1" data-zrange aria-label="Zoom"></label>' + (plate && el.closest("#p-lamp") ? '<button type="button" class="small" data-zreread>Read again</button>' : "") + '<button type="button" class="small ghost" data-zclose>Close</button></div></div>';
-  $(".zimg", z).appendChild(pic.cloneNode(true)); document.body.appendChild(z);
+  const cl = pic.cloneNode(true); if (cl.dataset && cl.dataset.full) { cl.src = cl.dataset.full; cl.removeAttribute("loading"); }
+  $(".zimg", z).appendChild(cl); document.body.appendChild(z);
   const img = $(".zimg > *", z); $("[data-zrange]", z).addEventListener("input", e => { img.style.transform = "scale(" + e.target.value + ")"; });
   $("[data-zclose]", z).addEventListener("click", closeZoom);
   const rr = $("[data-zreread]", z); if (rr) rr.addEventListener("click", () => { closeZoom(); const b = $("#p-lamp [data-reread]"); if (b) reread(b); });
@@ -323,12 +324,51 @@ document.addEventListener("change", e => {
   if (t.matches("[data-checkall]")) { const f = t.closest("form") || t.closest("table"); $$('input[type=checkbox][name="cap"]', f).forEach(c => { c.checked = t.checked; }); }
   if (t.matches("[data-rsel]")) stopReplay(true);
 });
+function pvFile(f) {
+  const tone = { green: "Looks fine", amber: "Have a look", red: "Do not import as it is" }[f.verdict] || "";
+  let h = '<div class="pvfile ' + esc(f.verdict) + '"><h4>' + esc(f.file) + '</h4><div class="small muted">' + esc(f.kind_label) + " · " + Math.max(1, Math.round(f.size / 1024)) + " KB · <b>" + esc(tone) + "</b></div><ul>";
+  if (f.before) h += "<li><b>Uploaded before.</b> The same file is already in the app, so it would not be added again.</li>";
+  (f.problems || []).forEach(p => { h += "<li>" + esc(p) + "</li>"; });
+  (f.exports || []).forEach(e => {
+    if (!e.accepted) { h += "<li><b>" + esc(e.label) + ":</b> not the approved template (" + esc(e.reason) + ", " + e.score + "% match).</li>"; return; }
+    h += "</ul><div class=\"small\" style=\"margin-top:6px\"><b>" + esc(e.label) + "</b> · " + esc(e.template) + " · " + e.score + "% template match</div>" +
+      '<div class="pvnums"><span><b>' + e.rows + "</b>lamps</span><span><b>" + e.new + "</b>new lamp numbers</span><span><b>" + e.seen + "</b>already in the app</span><span><b>" + e.photos + "</b>photos</span></div><ul>";
+    if (e.seen) h += "<li>Lamp numbers already in the app: " + e.seen_list.map(esc).join(", ") + (e.seen > e.seen_list.length ? " and more" : "") + ".</li>";
+    if (e.repeated.length) h += "<li>Numbers used twice in this file: " + e.repeated.map(esc).join(", ") + ".</li>";
+    if (e.no_num) h += "<li>" + e.no_num + " row" + (e.no_num === 1 ? " has" : "s have") + " no lamp number.</li>";
+    if (e.miss_photo) h += "<li>" + e.miss_photo + " lamp" + (e.miss_photo === 1 ? " is" : "s are") + " missing a photo.</li>";
+    if (e.unknown.length) h += "<li>Not on the allocation sheet: " + e.unknown.map(esc).join(", ") + ".</li>";
+    else if (!e.checked_comms) h += '<li class="muted">No allocation sheet yet, so communities were not checked.</li>';
+  });
+  return h + "</ul></div>";
+}
+function preview(form, btn) {
+  const b = btn && btn.tagName === "BUTTON" ? btn : $('button[type=submit]', form);
+  busy(b);
+  fetch("/api/upload/preview", { method: "POST", body: new FormData(form), headers: { "X-Requested-With": "fetch" } })
+    .then(r => r.json().catch(() => ({ ok: false, toast: "The app answered with an error (" + r.status + "). Nothing was saved." })))
+    .then(j => {
+      idle(b);
+      if (j.login) { location.href = "/login"; return; }
+      if (!j.ok) { toast(j.toast || "Could not read the files.", "warn"); return; }
+      const fs = j.files || [], red = fs.filter(f => f.verdict === "red").length, amber = fs.filter(f => f.verdict === "amber").length;
+      const head = '<p class="small">' + (red ? red + " of " + fs.length + " file" + (fs.length === 1 ? "" : "s") + " should not go in as they are. " : "") + (amber ? amber + " to have a look at. " : "") +
+        (!red && !amber ? "Everything looks fine. " : "") + "Nothing is saved until you press Import.</p>";
+      openDrawer("Before you import: " + fs.length + " file" + (fs.length === 1 ? "" : "s") + " for " + (j.project || "the project"),
+        head + fs.map(pvFile).join("") + '<div class="pvacts"><button type="button" class="ghost" data-pvcancel>Cancel</button><button type="button" class="primary" data-pvimport>' + ic("upload") + " Import</button></div>");
+      PVFORM = form;
+    })
+    .catch(() => { idle(b); toast("Could not reach the app. Is the black start window still open?", "warn"); });
+}
+let PVFORM = null;
 function submitForm(form, btn) {
   const url = form.dataset.apiform || form.getAttribute("action");
   if (!url) return;
   if (form.matches("[data-upform]")) {
     const files = $$("input[type=file]", form).reduce((n, i) => n + i.files.length, 0);
     if (!files) { toast("Choose a file first.", "warn"); return; }
+    if (form.matches("[data-preview]") && !form.dataset.pvok) { preview(form, btn); return; }
+    delete form.dataset.pvok;
   }
   if (form.matches("[data-addproj]")) { const ok = apCheck(); if (!ok.name) { toast("Give the project a name first.", "warn"); return; } }
   if (form.dataset.confirm && !confirm(form.dataset.confirm)) return;
@@ -429,7 +469,7 @@ function enterMap() {
   fitMap(false);
 }
 function redrop() { if (RM() || !MAP) return; MAP.classList.remove("drop"); void MAP.getBoundingClientRect(); MAP.classList.add("drop"); }
-function photo(L, slot, label) { return '<figure class="thumb"><img loading="lazy" src="/photo/' + encodeURIComponent(L.id) + "/" + encodeURIComponent(slot) + '" alt="' + esc(label || slot) + " photo of lamp " + esc(L.num) + '"><figcaption>' + esc(label || slot) + "</figcaption></figure>"; }
+function photo(L, slot, label) { const u = "/photo/" + encodeURIComponent(L.id) + "/" + encodeURIComponent(slot); return '<figure class="thumb" data-zoomable><img loading="lazy" decoding="async" src="' + u + '?s=1" data-full="' + u + '" alt="' + esc(label || slot) + " photo of lamp " + esc(L.num) + '"><figcaption>' + esc(label || slot) + "</figcaption></figure>"; }
 function noPhoto(label) { return '<figure class="thumb nophoto"><span>' + ic("camera") + "</span><figcaption>" + esc(label) + ": no photo</figcaption></figure>"; }
 function schip(s, h) { return s ? '<span class="stchip s-' + esc(s) + '">' + esc(SL[s] || s) + (h ? " · " + h + " h" : "") + "</span>" : '<span class="stchip s-none">Not visited</span>'; }
 function histRow(L) {
@@ -685,6 +725,9 @@ document.addEventListener("click", e => {
   const qp = t.closest("[data-qpreset]"); if (qp) { clearQ(); const v = $("[data-qverdict]"); if (v) v.value = qp.dataset.qpreset; }
   const qg = t.closest("[data-qgroupset]"); if (qg) { clearQ(); const v = $("[data-qgroup]"); if (v) v.value = qg.dataset.qgroupset; }
   const dl = t.closest("a[data-dl]"); if (dl) { if (dl.getAttribute("href") === "#") { e.preventDefault(); toast("Pick an item first.", "warn"); return; } busy(dl, 6000); return; }
+  if (t.closest("[data-pvcancel]")) { closeDrawer(); $("[data-drawbody]").innerHTML = ""; PVFORM = null; toast("Nothing was imported."); return; }
+  const pvi = t.closest("[data-pvimport]"); if (pvi && PVFORM) { const f = PVFORM; PVFORM = null; f.dataset.pvok = "1"; submitForm(f, pvi); return; }
+  const tmt = t.closest("[data-teamtab]"); if (tmt) { const k = tmt.dataset.teamtab, box = tmt.closest(".pg"); $$("[data-teamtab]", box).forEach(x => { const on = x === tmt; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); }); $$("[data-teampane]", box).forEach(p => { p.hidden = p.dataset.teampane !== k; }); return; }
   const cp = t.closest("[data-copy]"); if (cp) { e.preventDefault(); const box = cp.closest(".remind"); const tx = box && $("[data-copytext]", box); if (tx && navigator.clipboard) navigator.clipboard.writeText(tx.textContent).then(() => toast("Message copied. Paste it in WhatsApp or a text.")); return; }
   /* actions that post */
   const api = t.closest("[data-api]");

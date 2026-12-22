@@ -124,3 +124,18 @@ blockquote.fbq{margin:6px 0;padding:6px 10px;border-left:3px solid var(--plum-l)
 .heat th{white-space:normal;min-width:70px;font-size:11px}
 .kvtbl td:first-child{color:var(--muted);white-space:nowrap;width:120px}.kvtbl code{word-break:break-all}
 pre.errlog{white-space:pre-wrap;max-height:240px;overflow:auto;background:var(--bg);padding:8px;border-radius:8px}
+
+/* 1.7: trainers and groups, upload preview */
+.teamtabs{margin:0 0 var(--s2)}
+.pbar{display:inline-block;vertical-align:middle;width:84px;height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin-right:6px}
+.pbar i{display:block;height:100%;background:var(--u-green,#2E9B5F);border-radius:99px;transition:width .6s ease}
+td.num.bad{color:var(--u-red,#C8323B);font-weight:700}
+.pvfile{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 10px;border-left:4px solid #BDC1C6;animation:pvin .25s ease both}
+.pvfile.green{border-left-color:var(--u-green,#2E9B5F)}.pvfile.amber{border-left-color:var(--u-amber,#E0A100)}.pvfile.red{border-left-color:var(--u-red,#C8323B)}
+.pvfile h4{margin:0 0 4px;font-size:14px;word-break:break-all}.pvfile ul{margin:6px 0 0;padding-left:18px;font-size:13px}
+.pvnums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0 0}
+.pvnums span{background:var(--bg2,#F6F4F8);border-radius:8px;padding:6px 8px;font-size:12px;color:var(--muted)}.pvnums b{display:block;font-size:16px;color:var(--ink)}
+.pvacts{display:flex;gap:8px;justify-content:flex-end;position:sticky;bottom:0;background:#fff;padding:10px 0 2px}
+@keyframes pvin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.pvfile{animation:none}.pbar i{transition:none}}
+@media (max-width:560px){.pvnums{grid-template-columns:repeat(2,minmax(0,1fr))}}

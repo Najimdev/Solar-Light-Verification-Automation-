@@ -400,7 +400,7 @@ class Work:
                 "typed_comm": c["community_typed"], "typed_group": c["group_typed"], "match": c.get("match"),
                 "condition": c.get("condition"), "note": c.get("comment"), "row": c["row"], "feature": c["feature"],
                 "farmer": (farmers.get(str(n)) or {}).get("farmer", ""), "household": (farmers.get(str(n)) or {}).get("household", ""),
-                "photo_report": c.get("photo_report") or {}, "sats": c.get("sats"),
+                "photo_report": c.get("photo_report") or {}, "sats": c.get("sats"), "trainer_id": c.get("trainer_id") or "",
             })
         # a lamp marked inactive (a test capture, a lamp taken back) leaves every list and count; it waits on its own list
         self.inactive_cache[project] = [dict(L, inactive_why=L["inactive"]) for L in items if L["inactive"]]
