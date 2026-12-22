@@ -13,7 +13,7 @@
 <aside class="side" id="side" aria-label="Main menu"><script>try { if (localStorage.getItem("pp-side-pin") === "1") { document.currentScript.parentNode.classList.add("pinned"); document.body.classList.add("side-pinned"); } } catch (e) {}</script><div class="side-inner">
   <div class="brandrow"><a class="brand" href="#dash" data-go="dash" title="Solar Light home">
     <span class="logo"><img src="/static/brand/logo.png" alt="ofi"></span>
-    <span class="brandtext lbl"><b>{{ app_name }}</b><small>Checked and monitored</small></span>
+    <span class="brandtext lbl"><b>{{ app_name }}</b><small>Solar Light</small></span>
   </a><button type="button" class="iconbtn sidepin" data-side-pin title="Keep the menu open" aria-label="Keep the menu open" aria-pressed="false">{{ icon('pin', 16) }}</button>
   <button type="button" class="iconbtn sideclose" data-side-close title="Close the menu" aria-label="Close the menu">{{ icon('x', 16) }}</button></div>
   <nav aria-label="Pages">
@@ -22,7 +22,7 @@
   </nav>
   <div class="me">
     <span class="avatar" title="{{ user }}">{{ user[:2]|upper }}</span>
-    <span class="who lbl"><b>{{ user }}</b><small>{{ role_short[role] }} · <a class="verlink" href="/logout">Sign out</a></small><a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }} · What's new</a><a class="verlink tourlink" href="#dash" data-tour>Tour</a></span>
+    <span class="who lbl"><b>{{ user }}</b><small class="meline">{{ role_short[role] }} · <a class="verlink" href="/logout">Sign out</a></small><small class="meline"><a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }}</a> · <a class="verlink tourlink" href="#dash" data-tour>Tour</a></small></span>
     <a class="iconbtn lbl" href="#settings" data-go="settings" title="Settings" aria-label="Settings">{{ icon('gear') }}</a>
   </div>
 </div></aside>

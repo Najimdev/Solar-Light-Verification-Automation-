@@ -184,3 +184,12 @@ label.tog,label.check,.maptools label{text-transform:none;letter-spacing:0;font-
 .mapfind{padding:6px 14px}.mapfind input{border:0!important;box-shadow:none!important;height:auto;padding:2px 0}
 /* lamp page: the six check tiles say their whole name */
 .rvstick .sumtile .sumt{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.25}
+/* side menu: the name always shows whole; the footer is two short lines */
+.side .sidepin,.side .sideclose{width:28px;height:28px;margin-right:8px}
+.brandrow .brand{gap:9px}
+.brand .brandtext b{white-space:normal!important;line-height:1.15;font-size:14px}
+.me .who .meline{display:block;white-space:nowrap;overflow:hidden;line-height:1.5}
+.me .who .meline .verlink{display:inline!important;margin:0!important}
+/* a table cell must stay a table cell, or its borders stop lining up with the rest of the row */
+@media (min-width:701px){td.right-actions,th.right-actions{display:table-cell!important;text-align:right;white-space:normal}
+td.right-actions>*{display:inline-flex;vertical-align:middle;margin:3px 0 3px 6px}}
