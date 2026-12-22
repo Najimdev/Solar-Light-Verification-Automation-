@@ -346,7 +346,8 @@ def index():
     ctx.update(me=u, role=u.get("role", "viewer"), role_short=users_mod.ROLE_SHORT, selfcheck=sc,
                lazy_pages=[(k, v[0]) for k, v in LAZY.items()],
                inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
-               status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True))
+               status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True),
+               pole_line=getattr(W, "pole_line", 0.35), pole_answers=len(D.q("select 1 from flagdec where code='photo_no_pole'")))
     codes = insight.sure_codes(D.learned())
     assign = insight.assignments(D)
     for L in ctx["qrows"]:

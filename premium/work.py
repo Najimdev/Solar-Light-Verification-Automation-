@@ -186,6 +186,7 @@ class Work:
         self.cache = {}
         self.ocr_cache = KeptCache(store, "ocr")
         self.nopole_cache = KeptCache(store, "nopole")
+        self.nopole_scores = KeptCache(store, "nopole_score")   # capture id -> score, for learning from reviewers
         self.inactive_cache = {}
 
     # ---- settings (per project; Solar Light's keep the names the first version used)
@@ -258,7 +259,8 @@ class Work:
             ups = self.uploads(project)
             st = self.settings(project)
             tpls = self.templates(project)
-            sig = (tuple((u["id"], u["sha256"], u.get("purpose")) for u in ups), json.dumps(st, sort_keys=True, default=str),
+            self.pole_line = self.nopole_line() if st.get("chk_nopole") else nopole.MIN_RUN
+            sig = (self.pole_line, tuple((u["id"], u["sha256"], u.get("purpose")) for u in ups), json.dumps(st, sort_keys=True, default=str),
                    self.places.ready, ocr.available(), tuple(f"{t.name}{t.version}{[f.role for f in t.fields]}" for t in tpls))
             c = self.cache.get(project)
             if c and c["sig"] == sig:
@@ -311,15 +313,25 @@ class Work:
                 data = ex.photos.get(p["file"].lower())
                 if not data:
                     continue
-                k = (cap["id"], slot, len(data))
-                if k not in self.nopole_cache:
-                    self.nopole_cache[k] = nopole.has_pole(data)
-                if self.nopole_cache[k] is False:
+                k = (nopole.VERSION, cap["id"], slot, len(data))
+                score = self.nopole_cache.get(k)
+                if score is None:
+                    score = nopole.longest_upright_edge(data)
+                    if score is None:
+                        continue
+                    self.nopole_cache[k] = score
+                    self.nopole_scores[cap["id"]] = score
+                if score < self.pole_line:
                     res["alerts"].append({"id": analysis.aid("photo_no_pole", cap["id"] + slot), "sev": "Medium", "code": "photo_no_pole",
                                           "group": cap.get("group") or "Unassigned", "community": cap.get("community") or cap["community_typed"],
                                           "lamp": cap["lamp_typed"], "capture": cap["id"], "capturer": cap["capturer"],
                                           "export": cap["export_label"], "text": f"The {slot} photo shows no upright pole.",
                                           "action": ACTION_NOPOLE, "evidence": {"slot": slot}})
+
+    def nopole_line(self):
+        """The no-pole line learned from reviewers: a cleared flag means there was a pole, a confirmed one that there wasn't."""
+        rows = self.D.q("select cap, state from flagdec where code='photo_no_pole'")
+        return nopole.learned_threshold([(self.nopole_scores.get(r["cap"]), r["state"] == "cleared") for r in rows])
 
     def photo(self, project, cap_id, slot):
         w = self.workspace(project)

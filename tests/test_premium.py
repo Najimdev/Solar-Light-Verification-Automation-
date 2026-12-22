@@ -562,3 +562,16 @@ def test_self_check_backup_check_and_log(client):
     assert not golive.verify(bad)[0]
     logs = list((app.DATA / "logs").glob("app.log*"))
     assert logs and "api/backup" in logs[0].read_text()
+
+
+def test_no_pole_check_is_tuned_and_learns(demo):
+    import zipfile
+    from premium import nopole
+    z = zipfile.ZipFile(demo / "2_installation_SAMPLE.zip")
+    scores = [nopole.longest_upright_edge(z.read(n)) for n in z.namelist() if n.lower().endswith(".jpg")]
+    assert sum(s < nopole.MIN_RUN for s in scores) <= 3          # was 5 of 65 sample photos before the tuning
+    # learning: reviewers cleared flags on photos scoring 0.30 to 0.34 (there was a pole) and confirmed one at 0.20
+    decided = [(0.30, True), (0.31, True), (0.33, True), (0.34, True), (0.20, False), (0.60, True)]
+    t = nopole.learned_threshold(decided)
+    assert 0.20 < t <= 0.30
+    assert nopole.learned_threshold(decided[:3]) == nopole.MIN_RUN      # too few answers: stays at the default
