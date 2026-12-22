@@ -181,7 +181,7 @@ def analyse(exports, comms, templates, places=None, settings=None, ocr_cache=Non
                 others = [o for o in cs if o is not c]
                 where = f", {far:.0f} m apart" if far else ""
                 add("High" if far > 25 else "Medium", "lamp_twice", c,
-                    f"Lamp {c['lamp_typed']} was captured {len(cs)} times{where} (at {', '.join(f'{o['time']:%d %b %H:%M}' for o in cs if o['time'])}).",
+                    f"Lamp {c['lamp_typed']} was captured {len(cs)} times{where} (at {', '.join(format(o['time'], '%d %b %H:%M') for o in cs if o['time'])}).",
                     "Say which record is right and delete or correct the other; if two poles carry the same number, say so.", c["comm_obj"], key=str(n))
 
     # ---- pins
@@ -220,7 +220,7 @@ def analyse(exports, comms, templates, places=None, settings=None, ocr_cache=Non
             near = places.nearest(c["lat"], c["lon"], 3)
             c["places_near"] = near
             if c["comm_obj"] and not hit:
-                add("Low", "place_not_near", c, f"No place called \"{c['comm_obj'].name}\" is listed within {cfg['places_km']} km of the pin (nearest: {', '.join(f'{n['name']} {n['km']} km' for n in near[:2])}).",
+                add("Low", "place_not_near", c, f"No place called \"{c['comm_obj'].name}\" is listed within {cfg['places_km']} km of the pin (nearest: {', '.join(str(n['name']) + ' ' + str(n['km']) + ' km' for n in near[:2])}).",
                     "Confirm the lamp is in this community; local names are often missing from the place list.", c["comm_obj"])
             elif hit:
                 c["place_hit"] = hit
