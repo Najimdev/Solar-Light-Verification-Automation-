@@ -1,0 +1,54 @@
+{# Workload, repeat mistakes, learning and the contact directory #}
+<section class="pg" id="p-workload" data-title="Workload">
+<div class="pagehead"><div><h1>Workload</h1><p class="muted">Who reviews which farmer group. In the review queue, "Only my groups" shows just yours.</p></div>
+{% if role == 'admin' %}<div class="pageacts"><button type="button" class="primary" data-api="/api/assign" data-f-action="even" data-confirm="Give every unassigned group with lamps to review to the reviewer with the least work?">{{ icon('users',14) }} Even out the work</button></div>{% endif %}</div>
+<div class="kpis">{% for pp in wpeople %}<div class="kpi"><span>{{ pp.name }}</span><b>{{ pp.todo }}</b><small>lamps to review</small></div>{% else %}<div class="kpi"><span>Reviewers</span><b>0</b><small>add users first</small></div>{% endfor %}</div>
+<div class="card flush"><div class="tblwrap"><table class="tbl rows" data-worktable><tr><th>Farmer group</th><th>Lamps</th><th>To review</th><th>Awaiting final</th><th>Reviewer</th></tr>
+{% for r in wrows %}<tr><td><b>{{ r.group }}</b><div class="small muted">{{ r.project }}</div></td><td>{{ r.lamps }}</td><td>{{ r.todo }}</td><td>{{ r.submitted }}</td>
+<td>{% if role == 'admin' %}<form class="inlineform" data-apiform="/api/assign"><input type="hidden" name="project" value="{{ r.project }}"><input type="hidden" name="group" value="{{ r.group }}"><select name="username" aria-label="Reviewer for {{ r.group }}"><option value="">Nobody</option>{% for pp in wpeople %}<option value="{{ pp.username }}"{{ ' selected' if pp.username == r.who }}>{{ pp.name }}</option>{% endfor %}</select><button type="submit" class="small ghost">Save</button></form>{% else %}{{ r.who or 'Nobody' }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="muted">No released lamps yet.</td></tr>{% endfor %}</table></div></div>
+</section>
+
+<section class="pg" id="p-mistakes" data-title="Repeat mistakes">
+<div class="pagehead"><div><h1>Repeat mistakes by field assistant</h1><p class="muted">Every finding grouped into plain mistake types, counted once per lamp. A mistake is repeated when it is on {{ mistakes.min_repeat }} or more of a field assistant's lamps.</p></div>
+<div class="pageacts"><a class="button ghost" href="/download/mistakes.xlsx">{{ icon('download',14) }} Download Excel</a><button type="button" class="primary" data-api="/api/mistakes/email">{{ icon('mail',14) }} Email the coordinators</button></div></div>
+<form class="filters card oneline" data-apiform="/api/mistakes"><label class="check"><input type="checkbox" name="confirmed" value="1"{{ ' checked' if mistakes.confirmed_only }}> Only what reviewers confirmed</label>
+<label>Repeated after<input name="min" inputmode="numeric" value="{{ mistakes.min_repeat }}" style="width:60px"> lamps</label><button type="submit" class="small ghost">Work out again</button></form>
+{% if mistakes.team %}<div class="banner info">{{ icon('users') }} For a whole-team briefing (repeated by half the team or more): <b>{{ mistakes.team|join(', ') }}</b></div>{% endif %}
+<div class="card flush"><div class="tblwrap"><table class="tbl small heat" data-mistakegrid><tr><th>Field assistant</th><th>Lamps</th>{% for k in mistakes.kinds %}<th title="{{ k }}">{{ k }}</th>{% endfor %}<th>Trend</th><th>Status</th></tr>
+{% for pp in mistakes.people %}<tr><td><b>{{ pp.fa }}</b></td><td>{{ pp.lamps }}</td>{% for k in mistakes.kinds %}{% set sh = pp.share.get(k, 0) %}<td class="hm{{ 3 if sh >= 50 else 2 if sh >= 25 else 1 if sh else 0 }}{{ ' rep' if k in pp.repeat }}">{{ pp.per.get(k, '') }}</td>{% endfor %}
+<td>{{ '▲ worse' if pp.trend == 'worse' else '▼ better' if pp.trend == 'better' else '' }}</td><td><span class="chip {{ 'bad' if pp.status == 'Retrain now' else 'warn' if pp.status in ('Coach','Watch') else 'ok' }}">{{ pp.status }}</span></td></tr>
+{% else %}<tr><td colspan="12" class="muted">No released lamps yet.</td></tr>{% endfor %}</table></div></div>
+<div class="cols">{% for pp in mistakes.people if pp.repeat %}<section class="card"><h2>{{ icon('users') }} {{ pp.fa }} <span class="chip {{ 'bad' if pp.status == 'Retrain now' else 'warn' }}">{{ pp.status }}</span></h2>
+<p class="small">{{ pp.with_mistakes }} of {{ pp.lamps }} lamps with a mistake. Last 6 weeks (% of lamps): {% for w in pp.weekly %}{{ w if w is not none else '—' }}{{ ', ' if not loop.last }}{% endfor %}.</p>
+<ul class="small">{% for k in pp.repeat %}<li><b>{{ k }}</b> ({{ pp.per[k] }} lamps): {{ pp.retrain[loop.index0] }}{% if pp.buddy.get(k) %} Field visit with {{ pp.buddy[k] }}, who gets this right.{% endif %}
+{% for cid in pp.links[k][:6] %} <a href="#lamp/{{ cid }}" data-go="lamp/{{ cid }}">lamp</a>{% endfor %}</li>{% endfor %}</ul></section>{% endfor %}</div>
+</section>
+
+<section class="pg" id="p-learning" data-title="Learning">
+<div class="pagehead"><div><h1>Learning</h1><p class="muted">The app learns from reviewers' decisions. Checks that reviewers keep clearing weigh less in the risk score; checks they confirm {{ 95 }}% of the time over 30 decisions become <b>sure problems</b>.</p></div>
+{% if sure_n %}<div class="pageacts"><button type="button" class="primary" data-api="/api/sure/send" data-confirm="Send the {{ sure_n }} lamps with sure problems for justification together? One in twenty stays in the queue as a spot check.">{{ icon('refresh',14) }} Send {{ sure_n }} sure problems for justification</button></div>{% endif %}</div>
+<div class="card flush"><div class="tblwrap"><table class="tbl small" data-learntable><tr><th>Check</th><th>Decisions</th><th>Confirmed</th><th>Cleared</th><th>Confirmed share</th><th>Weight in risk</th><th></th></tr>
+{% for r in learning %}<tr><td>{{ r.title }}</td><td>{{ r.n }}</td><td>{{ r.confirmed }}</td><td>{{ r.cleared }}</td><td>{{ r.share }}%</td><td>{{ r.weight }}</td><td>{% if r.sure %}<span class="chip bad">Sure problem</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">No decisions yet. Confirm or clear flags on lamp pages and the app starts learning.</td></tr>{% endfor %}</table></div></div>
+<p class="small muted">A missing photo, number or pin is always a sure problem. In the review queue, "Only sure problems" lists those lamps.</p>
+</section>
+
+<section class="pg" id="p-contacts" data-title="Contact directory">
+<div class="pagehead"><div><h1>Contact directory</h1><p class="muted">Who gets each farmer group's emails. Field coordinators go in To; program coordinators and managers are copied.</p></div>
+<div class="pageacts"><a class="button ghost" href="/download/contacts_template.xlsx">{{ icon('download',14) }} Excel template</a></div></div>
+<div class="cols">
+<form class="card" data-apiform="/api/contacts"><h2>{{ si('plus') }} Add a contact</h2><input type="hidden" name="action" value="add">
+<div class="formrow"><label>Name<input name="name" required></label><label>Email<input name="email" type="email" required></label></div>
+<div class="formrow"><label>Role<select name="role">{% for r in contact_roles %}<option>{{ r }}</option>{% endfor %}</select></label><label>Phone<input name="phone"></label></div>
+<div class="formrow"><label>Farmer groups covered <span class="muted">(separate with ;)</span><input name="groups" placeholder="Group A; Group B"></label><label>Program<input name="program" placeholder="for a program coordinator"></label></div>
+<div class="btnrow"><button type="submit" class="primary">Add</button></div></form>
+<form class="card" data-apiform="/api/contacts" enctype="multipart/form-data"><h2>{{ icon('upload') }} Load many at once</h2><input type="hidden" name="action" value="upload">
+<p class="small">Fill in the Excel template (Name, Email, Role, Farmer groups covered, Program, Phone) and upload it. Rows with the same email replace the old ones.</p>
+<div class="formrow"><label>Template<input type="file" name="file" accept=".xlsx" required></label></div><div class="btnrow"><button type="submit" class="primary">Load</button></div></form>
+</div>
+<div class="card flush"><div class="tblwrap"><table class="tbl rows" data-contacttable><tr><th>Name</th><th>Role</th><th>Farmer groups</th><th>Email</th><th></th></tr>
+{% for c in contacts if c.active %}<tr><td><b>{{ c.name }}</b>{% if c.program %}<div class="small muted">{{ c.program }}</div>{% endif %}</td><td>{{ c.role }}</td><td class="small">{{ c.groups or 'All groups' }}</td><td class="small">{{ c.email }}</td>
+<td><button type="button" class="small ghost" data-api="/api/contacts" data-f-action="remove" data-f-email="{{ c.email }}" data-confirm="Remove {{ c.name }} from the directory?">Remove</button></td></tr>
+{% else %}<tr><td colspan="5" class="muted">No contacts yet. Emails are drafted with an empty To line until you add some.</td></tr>{% endfor %}</table></div></div>
+</section>

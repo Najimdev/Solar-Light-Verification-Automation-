@@ -1,6 +1,6 @@
 {% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}{% from "premium/_pj.html" import pswitch, ptag %}
 {% macro lamprow(L) -%}
-<tr class="clickable" data-go="lamp/{{ L.id }}" data-id="{{ L.id }}" data-proj="{{ L.proj }}" data-st="{{ L.st }}" data-group="{{ L.group }}" data-fa="{{ L.fa }}" data-stage="{{ L.stage }}" data-risk="{{ L.risk }}" data-dt="{{ L.dt }}" data-num="{{ L.num }}" data-issue="{{ L.issue[1] if L.issue else '' }}">
+<tr class="clickable" data-go="lamp/{{ L.id }}" data-id="{{ L.id }}" data-proj="{{ L.proj }}" data-st="{{ L.st }}" data-group="{{ L.group }}" data-fa="{{ L.fa }}" data-stage="{{ L.stage }}" data-risk="{{ L.risk }}" data-dt="{{ L.dt }}" data-num="{{ L.num }}" data-who="{{ L.who }}" data-sure="{{ 1 if L.sure else '' }}" data-issue="{{ L.issue[1] if L.issue else '' }}">
 <td><span class="risk" data-risk="{{ L.risk }}">{{ L.risk }}</span></td>
 <td><a href="#lamp/{{ L.id }}" data-go="lamp/{{ L.id }}"><b>{{ L.pitem|capitalize }} {{ L.num }}</b></a><div class="small muted">{{ ptag(L.proj, L.pname) }} {{ L.date }} · {{ L.time }}</div></td>
 <td>{{ L.group }}<div class="small muted">{{ L.comm }}</div></td>
@@ -22,6 +22,7 @@
 <select data-qfa><option value="">All field assistants</option>{% for fa in qrows|map(attribute='fa')|unique|sort %}<option>{{ fa }}</option>{% endfor %}</select>
 <select data-qissue><option value="">Any issue type</option>{% for msg in qrows|selectattr('issue')|map(attribute='issue')|map(attribute=1)|unique|sort %}<option value="{{ msg }}">{{ msg }}</option>{% endfor %}</select>
 <select data-qgroup><option value="">All groups</option>{% for g in qrows|map(attribute='group')|unique|sort %}<option>{{ g }}</option>{% endfor %}</select>
+<select data-qshow aria-label="Show"><option value="">Everyone's lamps</option><option value="mine">Only my groups</option><option value="sure">Only sure problems</option></select>
 <select data-qsort><option value="prio">Priority</option><option value="num">Lamp number</option><option value="new">Newest capture</option><option value="low">Surest good first</option><option value="high">Surest problems first</option></select>
 <button class="primary" type="button" data-qapply>Apply</button>
 </form>

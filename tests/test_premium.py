@@ -306,6 +306,60 @@ def test_lamp_page_says_why_no_number(client):
         assert "Tesseract, the program that reads numbers, is not installed" in html
 
 
+def test_card_features_on_the_sample(client):
+    """Repeat mistakes, learning, workload, status export, contacts and lamp fixes, on the sample data (before the wipe)."""
+    import zipfile
+    c, app = client, client.mod
+    items = app.all_items()
+    assert items
+    m = app.mistakes_now()
+    assert m["people"] and all(p["status"] in ("Retrain now", "Coach", "Watch", "On track") for p in m["people"])
+    r = c.get("/download/mistakes.xlsx")
+    assert r.status_code == 200 and zipfile.ZipFile(io.BytesIO(r.data)).namelist()
+    ok(c.post("/api/mistakes", data={"confirmed": "1", "min": "2"}))
+    assert app.mistakes_now()["min_repeat"] == 2
+    # contacts: To and Cc are filled from the directory
+    g = items[0]["group"]
+    ok(c.post("/api/contacts", data={"action": "add", "name": "Field Coord", "email": "fc@example.com", "role": "Field coordinator", "groups": g}))
+    ok(c.post("/api/contacts", data={"action": "add", "name": "Prog Coord", "email": "pc@example.com", "role": "Program coordinator", "groups": g}))
+    assert not c.post("/api/contacts", data={"action": "add", "name": "x", "email": "not-an-email", "role": "Manager"}).get_json()["ok"]
+    assert app.insight.recipients(app.D, g) == ("fc@example.com", "pc@example.com")
+    r = c.get("/download/contacts_template.xlsx")
+    assert r.status_code == 200
+    ok(c.post("/api/contacts", data={"action": "upload", "file": (io.BytesIO(r.data), "t.xlsx")}))
+    assert app.D.one("select * from contacts where email='name@example.com'")
+    ok(c.post("/api/mistakes/email"))
+    e = app.D.q("select * from emails where kind='Repeat mistakes'")
+    assert not e or any(x["recipient"] == "fc@example.com" for x in e)
+    # workload
+    ok(c.post("/api/assign", data={"project": "solar", "group": g, "username": "tester"}))
+    assert app.insight.assignments(app.D)[("solar", g)] == "tester"
+    ok(c.post("/api/assign", data={"action": "even"}))
+    html = c.get("/").get_data(as_text=True)
+    assert 'data-who="tester"' in html and 'id="p-workload"' in html and 'id="p-mistakes"' in html
+    # status export in three formats
+    for ext in ("xlsx", "csv", "json"):
+        r = c.get(f"/download/status.{ext}")
+        assert r.status_code == 200, ext
+    doc = json.loads(c.get("/download/status.json").data)
+    assert doc["lamps"] == len(items) and sum(doc["by_status"].values()) == len(items)
+    ok(c.post("/api/statusnames", data={"approved": "Lamp verified"}))
+    # learning
+    codes = app.insight.sure_codes({"pin_far": (40, 1), "pin_weak": (5, 5)})
+    assert "pin_far" in codes and "pin_weak" not in codes and "photo_missing" in codes
+    send, kept = app.insight.spot_check(range(40), seed=1)
+    assert len(kept) == 2 and len(send) == 38
+    # move a lamp to another field assistant, mark one inactive and back
+    L = items[1]
+    ok(c.post("/api/lampfix", data={"action": "fa", "cap": L["id"], "fa": "Someone Else"}))
+    assert app.item(L["id"])[0]["fa"] == "Someone Else"
+    ok(c.post("/api/lampfix", data={"action": "inactive", "cap": L["id"], "why": "test capture"}))
+    assert app.item(L["id"])[0] is None and any(x["id"] == L["id"] for x in app.W.inactive("solar"))
+    assert json.loads(c.get("/download/status.json").data)["by_status"].get("Inactive") == 1
+    ok(c.post("/api/lampfix", data={"action": "active", "cap": L["id"]}))
+    assert app.item(L["id"])[0]
+
+
 def test_before_going_live_wipe(client):
     c, app = client, client.mod
     assert app.S.uploads(active=False) and app.D.q("select * from emails")

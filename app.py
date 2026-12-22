@@ -8,6 +8,7 @@ Run it with start.bat / start.sh, or:  python app.py
 Everything (uploads, decisions, emails, audit trail) stays in the data folder on this computer.
 """
 import io
+from collections import Counter
 import json
 import os
 import re
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
-from premium import backups, db as dbm, engines, golive, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
+from premium import backups, db as dbm, engines, golive, insight, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
@@ -57,6 +58,8 @@ RESTORED = backups.apply_pending(DATA)   # a backup chosen on the Backups page g
 S = store.Store(DATA)
 D = dbm.DB(S)
 PLACES = Places(DATA)
+insight.init(S)
+team.EXTRA[:] = [("assign", ("project", "grp"), ("at",), (), True), ("contacts", ("email",), ("at",), (), True)]
 engines.find(DATA)                      # also looks at the app's own Tesseract copy in the data folder
 W = Work(S, D, PLACES, DATA, os.environ.get("SOLAR_USER") or "")
 
@@ -66,7 +69,7 @@ CUR = threading.local()                 # who is signed in, for this request
 LAST_WHO = [""]                         # the last person who used the app (shown to teammates)
 COOKIE = "pp_session"
 PUBLIC = ("/login", "/setup", "/health", "/api/quit", "/favicon.ico")
-ADMIN_ONLY = ("/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines",
+ADMIN_ONLY = ("/api/assign", "/api/statusnames", "/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines",
               "/api/team/connect", "/api/team/leave", "/api/backup", "/api/restore", "/api/update/publish", "/api/update/install")
 
 
@@ -242,10 +245,28 @@ def due_date(days=3):
     return mail.M.due_text(request.form.get("due", ""), days)
 
 
+def group_of(project, kind, key):
+    """The farmer group an email is about, from its key (a group, a community or an export)."""
+    try:
+        items, _ = W.items(project)
+    except Exception:          # noqa: BLE001
+        return ""
+    groups = {L["group"] for L in items}
+    if key in groups:
+        return key
+    by = Counter(L["group"] for L in items if key in (L["comm"], L["export"]))
+    return by.most_common(1)[0][0] if by else ""
+
+
 def save_email(project, kind, key, to, cc, subject, plain, rich, attach=(), status="Draft"):
+    if not to:                                  # the contact directory fills To and Cc (field coordinators, then program coordinators)
+        to, cc2 = insight.recipients(D, group_of(project, kind, key))
+        cc = cc or cc2
     name = f"{datetime.now():%Y%m%d_%H%M%S}_{safe_name(kind)}_{safe_name(key)}.eml"
     path = DATA / "exports" / name
     path.write_bytes(mail.build_eml(to, cc, subject, plain, rich, attach))
+    if S.get("open_outlook", True) and mail.open_in_mail(path):   # straight into Outlook as an unsent draft, like the card app
+        status = "In Outlook"
     return D.add_email(user(), project=project, kind=kind, key=key, recipient=to, cc=cc, subject=subject, plain=plain, rich=rich,
                        file=name, attach=json.dumps([Path(a).name for a in attach]), status=status)
 
@@ -269,6 +290,20 @@ def index():
                team_cfg=team.settings(S), team_devices=team.devices(S),
                backup_list=backups.listing(S, DATA) if u.get("role") == "admin" else [], backup_dir=str(backups.folder(S, DATA)),
                backup_auto=S.get("backup_auto") or False, backup_hour=S.get("backup_hour") or 12, restored=RESTORED)
+    learned = D.learned()
+    codes = insight.sure_codes(learned)
+    assign = insight.assignments(D)
+    for L in ctx["qrows"]:
+        L["who"] = assign.get((L["proj"], L["group"]), "")
+        L["sure"] = insight.is_sure(L, codes)
+    its = all_items()
+    wrows, wpeople = insight.workload(its, assign, [x for x in U.all() if x["active"] and x["role"] != "viewer"])
+    from premium.work import title as check_title
+    ctx.update(mistakes=insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3)),
+               learning=insight.learning_rows(learned, check_title), sure_n=sum(1 for L in ctx["qrows"] if L["sure"]),
+               wrows=wrows, wpeople=wpeople, contacts=insight.contacts(D), contact_roles=insight.ROLES,
+               inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
+               status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True))
     return render_template("premium/index.html", app_name=APP_NAME, version=VERSION, icons=icons(), **ctx)
 
 
@@ -309,7 +344,7 @@ def frag_lamp(cid):
                            next_id=q[pos + 1]["id"] if 0 <= pos < len(q) - 1 else "", nb=nb, mon=mon, comm=comm, comm_caps=comm_caps, used=used,
                            prev=prev, near=near, hist=hist, map_lamp=mapsvg.lamp(L, rel), settings=W.settings(p["key"]),
                            stage_label=dbm.STAGE_LABEL, slabel=mon_mod.SLABEL, just=D.justs().get(cid), ocr_ok=ocr.available(),
-                           is_admin=(me() or {}).get("role") == "admin")
+                           is_admin=(me() or {}).get("role") == "admin", fas=sorted({x["fa"] for x in items if x["fa"]}))
 
 
 @app.route("/frag/survey/<int:vid>")
@@ -1196,6 +1231,201 @@ def api_restore():
               go="backups")
 
 
+# ------------------------------------------------------------------ field assistant, inactive lamps
+@app.route("/api/lampfix", methods=["POST"])
+def api_lampfix():
+    f = request.form
+    a, cap = f.get("action", ""), f.get("cap", "")
+    if a == "active":
+        L = next((x for p in D.projects() for x in W.inactive(p["key"]) if x["id"] == cap), None)
+        if not L:
+            return bad("That lamp is not on the inactive list.")
+        D.correct(cap, "inactive", "", user(), lamp=L["num"])
+        changed()
+        return ok(f"Lamp {L['num']} is active again and back in the lists.", go="uploads")
+    L, _, _ = item(cap)
+    if not L:
+        abort(404)
+    if a == "fa":
+        fa = f.get("fa", "").strip()
+        if not fa:
+            return bad("Pick or type the right field assistant.")
+        D.correct(cap, "fa", fa if fa != L["fa_typed"] else "", user(), lamp=L["num"])
+        changed()
+        return ok(f"Lamp {L['num']} now counts for {fa}. The SW Maps file is not changed.")
+    if a == "inactive":
+        why = f.get("why", "").strip()
+        if not why:
+            return bad("Say why the lamp is inactive (for example a test capture).")
+        D.correct(cap, "inactive", why, user(), lamp=L["num"])
+        changed()
+        return ok(f"Lamp {L['num']} is inactive: it leaves the lists and counts. Make it active again under SW Maps uploads.", go="queue")
+    return bad("Unknown action.")
+
+
+# ------------------------------------------------------------------ repeat mistakes, learning, workload, status export
+def all_items():
+    out = []
+    for p in D.projects():
+        items, _ = W.items(p["key"])
+        out += [dict(L, pname=p["name"]) for L in items if L["released"]]
+    return out
+
+
+def mistakes_now():
+    return insight.mistakes(all_items(), confirmed_only=bool(S.get("mistakes_confirmed")), min_repeat=int(S.get("mistakes_min") or 3))
+
+
+@app.route("/api/mistakes", methods=["POST"])
+def api_mistakes():
+    f = request.form
+    S.put("mistakes_confirmed", f.get("confirmed") == "1")
+    try:
+        S.put("mistakes_min", max(2, int(f.get("min") or 3)))
+    except ValueError:
+        return bad("Repeated after must be a number.")
+    return ok("Repeat mistakes worked out again.", go="mistakes")
+
+
+@app.route("/download/mistakes.xlsx")
+def download_mistakes():
+    m = mistakes_now()
+    data = insight.mistakes_xlsx(m, all_items(), m["confirmed_only"])
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"Repeat_mistakes_{date.today():%Y-%m-%d}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@app.route("/api/mistakes/email", methods=["POST"])
+def api_mistakes_email():
+    m = mistakes_now()
+    items = all_items()
+    xl = DATA / "exports" / f"Repeat_mistakes_{datetime.now():%Y%m%d_%H%M%S}.xlsx"
+    xl.write_bytes(insight.mistakes_xlsx(m, items, m["confirmed_only"]))
+    by_group = {}
+    for L in items:
+        by_group.setdefault(L["group"], set()).add(L["fa"])
+    n = 0
+    for g, fas in sorted(by_group.items()):
+        rows = [[p["fa"], p["lamps"], p["status"], "; ".join(p["repeat"]) or "None"] for p in m["people"] if p["fa"] in fas]
+        if not any(r[2] != "On track" for r in rows):
+            continue
+        subject = f"Repeat mistakes by field assistant - {g}"
+        plain, rich = mail.letter(D.projects()[0]["name"] if D.projects() else "Premium Project", f"Dear {g} coordinator,",
+                                  ["These are the mistakes your field assistants keep making on lamp captures.",
+                                   "The attached workbook has each lamp, the weekly trend and what to retrain."], user(),
+                                  summary=[("Farmer group", g), ("Field assistants", len(rows)),
+                                           ("To retrain now", sum(1 for r in rows if r[2] == "Retrain now"))],
+                                  sections=[(None, [], (["Field assistant", "Lamps", "Status", "Repeat mistakes"], rows))],
+                                  asks=["Retrain the field assistants marked Retrain now before their next captures."],
+                                  attachments=["Repeat mistakes (Excel)"])
+        save_email("solar", "Repeat mistakes", g, "", "", subject, plain, rich, [str(xl)])
+        n += 1
+    if not n:
+        return ok("Every field assistant is on track, so no email was drafted.")
+    return ok(f"{n} email draft{'s' if n != 1 else ''} made, one per farmer group, with the workbook attached.", go="emails")
+
+
+@app.route("/api/sure/send", methods=["POST"])
+def api_sure_send():
+    codes = insight.sure_codes(D.learned())
+    sure = [L for L in all_items() if insight.is_sure(L, codes)]
+    if not sure:
+        return bad("No lamps with only sure problems are waiting.")
+    send, kept = insight.spot_check([L["id"] for L in sure])
+    by_id = {L["id"]: L for L in sure}
+    for cid in send:
+        L = by_id[cid]
+        lines = [a["title"] + ": " + a["action"] for a in L["alerts"] if a["code"] in codes and a["dec"] != "cleared"]
+        D.set_stage(cid, "returned", user(), comment="Sure problem, sent for justification", lamp=L["num"],
+                    sb_kind="Justification required", sb_text="\n".join(lines))
+        for line in lines:
+            D.add_sendback(user(), project=L["proj"], export=L["export"], cap=cid, lamp=L["num"], comm=L["comm"], alert="",
+                           tone="amber", what="Justification required", detail=line)
+        D.set_just(cid, user(), project=L["proj"], lamp=L["num"], grp=L["group"], comm=L["comm"], kind="Justification required",
+                   what="\n".join(lines), state="toemail")
+    S.audit(user(), "sent sure problems for justification", f"{len(send)} lamps; {len(kept)} kept back for a spot check")
+    changed()
+    return ok(f"{len(send)} lamps sent for justification together. {len(kept)} kept back in the queue for you to open by hand.", go="just")
+
+
+@app.route("/api/assign", methods=["POST"])
+def api_assign():
+    f = request.form
+    if f.get("action") == "even":
+        reviewers = [u["username"] for u in U.all() if u["active"] and u["role"] in ("reviewer", "admin")]
+        rows, _ = insight.workload(all_items(), insight.assignments(D), U.all())
+        moves = insight.even_out(rows, reviewers)
+        for p, g, un in moves:
+            D.run("insert or replace into assign(project,grp,username,at,by) values(?,?,?,?,?)", p, g, un, insight.now(), user())
+        S.audit(user(), "evened out the review work", f"{len(moves)} groups given out")
+        return ok(f"{len(moves)} farmer group{'s' if len(moves) != 1 else ''} given out, least work first." if moves else "Every group with work already has a reviewer.", go="workload")
+    p, g, un = f.get("project", "solar"), f.get("group", ""), f.get("username", "")
+    if un and not U.get(un):
+        return bad("That reviewer is not on this laptop.")
+    D.run("insert or replace into assign(project,grp,username,at,by) values(?,?,?,?,?)", p, g, un, insight.now(), user())
+    S.audit(user(), "assigned review work", f"{g}: {un or 'nobody'}")
+    return ok(f"{g} now goes to {un}." if un else f"{g} has no reviewer now.", go="workload")
+
+
+@app.route("/api/statusnames", methods=["POST"])
+def api_statusnames():
+    names = {k: request.form.get(k, "").strip() or v for k, v in insight.STATUS_DEFAULT.items()}
+    S.put("status_names", names)
+    S.audit(user(), "changed the status names", json.dumps(names))
+    return ok("Status names saved.", go="reports")
+
+
+@app.route("/download/status.<ext>")
+def download_status(ext):
+    if ext not in ("xlsx", "csv", "json"):
+        abort(404)
+    items, inactive, installed = [], [], {}
+    for p in D.projects():
+        its, _ = W.items(p["key"])
+        items += [dict(L, pname=p["name"]) for L in its if L["released"]]
+        inactive += [dict(L, pname=p["name"]) for L in W.inactive(p["key"])]
+        for lamp, r in D.install_dates(p["key"]).items():
+            installed[(p["key"], str(lamp))] = r["day"]
+    names = dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {}))
+    data, mt = insight.status_file(insight.status_rows(items, inactive, names, installed), ext, names["approved"])
+    S.audit(user(), "made the daily status export", ext)
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"Lamp_status_{date.today():%Y-%m-%d}.{ext}", mimetype=mt)
+
+
+# ------------------------------------------------------------------ contact directory
+@app.route("/api/contacts", methods=["POST"])
+def api_contacts():
+    f = request.form
+    a = f.get("action", "add")
+    try:
+        if a == "add":
+            e = insight.add_contact(D, f.get("name"), f.get("email"), f.get("role"), f.get("groups"), f.get("program"), f.get("phone"))
+            S.audit(user(), "added a contact", e)
+            return ok(f"{e} added to the contact directory.", go="contacts")
+        if a == "remove":
+            D.run("update contacts set active=0, at=? where email=?", insight.now(), f.get("email", ""))
+            S.audit(user(), "removed a contact", f.get("email", ""))
+            return ok("Contact removed.", go="contacts")
+        if a == "upload":
+            up = request.files.get("file")
+            if not up:
+                return bad("Choose the filled-in template first.")
+            n, problems = insight.read_contacts(D, up.read())
+            S.audit(user(), "loaded the contact directory", f"{n} contacts")
+            return ok(f"{n} contacts loaded." + (" " + "; ".join(problems[:3]) if problems else ""), go="contacts", warn=bool(problems))
+    except ValueError as e:
+        return bad(str(e))
+    except Exception as e:     # noqa: BLE001
+        return bad(f"That file could not be read ({e}). Use the template.")
+    return bad("Unknown action.")
+
+
+@app.route("/download/contacts_template.xlsx")
+def download_contacts_template():
+    return send_file(io.BytesIO(insight.template_xlsx()), as_attachment=True, download_name="Contact_directory_template.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 # ------------------------------------------------------------------ setup: settings, templates, projects
 @app.route("/api/settings", methods=["POST"])
 def api_settings():
@@ -1213,6 +1443,8 @@ def api_settings():
         if not months:
             return bad("Round months must be numbers, like 3, 6, 12.")
         cur["round_months"] = months
+    if f.get("outlook_form") == "1":
+        S.put("open_outlook", f.get("open_outlook") == "1")
     if f.get("switches") == "1":
         on = set(f.getlist("on"))
         for name, key, _ in CHECKS:

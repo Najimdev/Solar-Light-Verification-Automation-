@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/static/premium/premium.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/layout.css?v={{ version }}">
 </head>
-<body class="app" data-pf="all">
+<body class="app" data-pf="all" data-me="{{ me.username }}">
 <a class="skiplink" href="#content">Skip to the page</a>
 <aside class="side" id="side" aria-label="Main menu"><script>try { if (localStorage.getItem("pp-side-pin") === "1") { document.currentScript.parentNode.classList.add("pinned"); document.body.classList.add("side-pinned"); } } catch (e) {}</script><div class="side-inner">
   <div class="brandrow"><a class="brand" href="#dash" data-go="dash" title="Solar Light home">
@@ -66,6 +66,7 @@
 {% include "premium/p_arch.html" %}
 {% include "premium/p_admin.html" %}
 {% include "premium/p_team.html" %}
+{% include "premium/p_insight.html" %}
 </main>
 </div>
 <div class="coach" data-coach hidden role="dialog" aria-live="polite" aria-label="Tour of what's new"><span class="coachstep" data-coachstep></span><b class="coachtitle" data-coachtitle></b><p data-coachtext></p>
