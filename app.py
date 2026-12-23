@@ -384,9 +384,9 @@ def icons():
     if not _ICONS:
         from flask import render_template_string
         for n in ["download", "print", "clock", "archive", "camera", "right", "doc", "calendar", "list", "check", "refresh", "upload", "flag",
-                  "left", "gear", "home", "map", "mail", "shield", "search", "external", "x", "alert", "users", "info", "lock"]:
+                  "left", "gear", "home", "map", "mail", "shield", "search", "external", "x", "alert", "users", "info", "lock", "book", "brain", "save"]:
             _ICONS[n] = render_template_string('{% from "premium/_icons.html" import icon %}{{ icon(n, 16) }}', n=n)
-        for n in ["lamp", "layers", "plus", "eye", "play", "seal"]:
+        for n in ["lamp", "layers", "plus", "eye", "play", "seal", "chart", "route", "hash"]:
             _ICONS[n] = render_template_string('{% from "premium/sicons.html" import si %}{{ si(n, 16) }}', n=n)
     return _ICONS
 
