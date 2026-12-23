@@ -105,7 +105,7 @@ function crumbs(pid) {
   if (b === "dash") { ol.innerHTML = h; return; }
   const g = groupOf(b), here = ALIAS[b] || b;
   if (g && g[4]) h += '<li><span class="sect">' + esc(g[4]) + "</span></li>";
-  if (g && g[3].length > 1 && g[1] !== label) h += '<li><a href="#' + g[5] + '" data-go="' + g[5] + '">' + esc(g[1]) + "</a></li>";
+  if (g && g[3].length > 1 && g[1] !== label && !ALIAS[b]) h += '<li><a href="#' + g[5] + '" data-go="' + g[5] + '">' + esc(g[1]) + "</a></li>";
   if (ALIAS[b]) { const t = g && g[3].find(x => x[0] === here); if (t) h += '<li><a href="#' + t[0] + '" data-go="' + t[0] + '">' + esc(t[1]) + "</a></li>"; }
   ol.innerHTML = h + '<li><span aria-current="page" class="here">' + esc(label) + "</span></li>";
 }
