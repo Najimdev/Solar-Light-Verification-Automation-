@@ -127,8 +127,10 @@ def match_community(typed, comms, threshold):
 
 
 # ------------------------------------------------------------------ the run
-def analyse(exports, comms, templates, places=None, settings=None, ocr_cache=None):
+def analyse(exports, comms, templates, places=None, settings=None, ocr_cache=None, progress=None):
+    """progress(done, total, label) is called as the slow photo and number checks go, lamp by lamp."""
     cfg = dict(DEFAULTS, **(settings or {}))
+    tick = progress or (lambda *a: None)
     ex_by = {e.id: e for e in exports}
     caps = build_captures(exports, templates)
     by_comm = {c.key: c for c in comms}
@@ -255,7 +257,8 @@ def analyse(exports, comms, templates, places=None, settings=None, ocr_cache=Non
 
     # ---- photos
     metas, fp_index = {}, []
-    for c in caps:
+    for i, c in enumerate(caps):
+        tick(i, len(caps) * 2, "Checking photos")
         ex = ex_by[c["export"]]
         for slot, p in c["photos"].items():
             if p["present"]:
@@ -265,7 +268,8 @@ def analyse(exports, comms, templates, places=None, settings=None, ocr_cache=Non
     major = {}
     for eid in {c["export"] for c in caps}:
         major[eid] = tamper.export_style_majority([m for (cid, s), m in metas.items() if cid.rsplit("-", 1)[0] == eid])[0]
-    for c in caps:
+    for i, c in enumerate(caps):
+        tick(len(caps) + i, len(caps) * 2, "Reading lamp numbers")
         got = [s for s, p in c["photos"].items() if p["present"]]
         miss = [s for s, p in c["photos"].items() if not p["present"]]
         c["photo_count"], c["photo_need"] = len(got), len(c["photos"])

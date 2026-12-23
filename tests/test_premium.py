@@ -694,3 +694,42 @@ def test_no_pole_check_is_tuned_and_learns(demo):
     t = nopole.learned_threshold(decided)
     assert 0.20 < t <= 0.30
     assert nopole.learned_threshold(decided[:3]) == nopole.MIN_RUN      # too few answers: stays at the default
+
+
+def test_import_is_quick_and_checks_run_in_the_background(client, demo, monkeypatch):
+    """Upload and the page after it come back in seconds even when number reading is slow; a progress line shows,
+    then the results (as in the card app)."""
+    import time
+    from solar import ocr
+    c, app = client, client.mod
+    calls = []
+
+    def slow_read(images, expected=None):
+        calls.append(expected)
+        time.sleep(0.15)                       # a slow laptop: each lamp's number takes a while to read
+        return {"status": "unreadable", "read": "", "conf": 0, "slot": "", "box": None, "crop": None, "tried": []}
+    monkeypatch.setattr(ocr, "available", lambda: True)
+    monkeypatch.setattr(ocr, "read_number", slow_read)
+    for u in app.S.uploads():                 # a fresh upload of the sample (33 lamps, 65 photos)
+        app.S.set_active(u["id"], False, "test")
+    for p in app.D.projects():                # every project's checks are up to date before the new upload
+        app.W.workspace(p["key"])
+    t = time.time()
+    j = ok(c.up(demo / "2b_copy.zip" if (demo / "2b_copy.zip").exists() else demo / "2_installation_SAMPLE.zip"))
+    html = c.get("/").get_data(as_text=True)
+    took = time.time() - t
+    assert took < 3, f"upload and the page took {took:.1f}s"
+    assert "upload check" in j["toast"]
+    job = c.get("/api/job").get_json()
+    assert job["running"] or calls, (job, app.W.jobs.get("solar"))
+    if job["running"]:
+        assert "data-job" in html
+    for _ in range(300):                      # the checks finish in the background
+        if not c.get("/api/job").get_json()["running"]:
+            break
+        time.sleep(0.1)
+    assert not c.get("/api/job").get_json()["running"]
+    assert len(calls) >= 30
+    items, _ = app.W.items("solar")
+    assert len(items) >= 30
+    assert "data-job" not in c.get("/").get_data(as_text=True)

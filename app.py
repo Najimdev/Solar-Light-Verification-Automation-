@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
-from premium import backups, db as dbm, engines, field, golive, insight, updates, mail, mapsvg, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
+from premium import backups, db as dbm, engines, field, golive, insight, updates, mail, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
 from premium import people, preview  # noqa: E402
 from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
 
@@ -100,6 +100,7 @@ def sign_in_guard():
     """Every page and action needs a signed-in user; what a user may change depends on the role."""
     path = request.path
     CUR.u = None
+    W.no_wait(request.method == "GET" and (path == "/" or path.startswith("/frag/")))   # pages never wait for the checks
     if path.startswith("/static/") or path in PUBLIC:
         return None
     wants_json = path.startswith(("/api/", "/frag/"))
@@ -354,7 +355,7 @@ def index():
     ctx["checks_js"] = [[name, key] for name, key, _ in CHECKS]
     ctx["rounds_js"] = [[r["key"], r["short"]] for r in ctx["mon"]["rounds"]]
     u = me() or {}
-    ctx.update(me=u, role=u.get("role", "viewer"), role_short=users_mod.ROLE_SHORT, selfcheck=sc,
+    ctx.update(me=u, role=u.get("role", "viewer"), role_short=users_mod.ROLE_SHORT, selfcheck=sc, job=W.job(),
                lazy_pages=[(k, v[0]) for k, v in LAZY.items()],
                inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
                status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True),
@@ -410,9 +411,20 @@ def frag_lamp(cid):
     hist = [r for r in S.audit_rows(2000) if cid in (r["detail"] or "")][:40]
     return render_template("premium/lamp.html", L=L, p=p, pos=pos + 1, total=len(q), prev_id=q[pos - 1]["id"] if pos > 0 else "",
                            next_id=q[pos + 1]["id"] if 0 <= pos < len(q) - 1 else "", nb=nb, mon=mon, comm=comm, comm_caps=comm_caps, used=used,
-                           prev=prev, near=near, hist=hist, map_lamp=mapsvg.lamp(L, rel), settings=W.settings(p["key"]),
+                           prev=prev, near=near, hist=hist, settings=W.settings(p["key"]), **lamp_map(L, rel),
                            stage_label=dbm.STAGE_LABEL, slabel=mon_mod.SLABEL, just=D.justs().get(cid), ocr_ok=ocr.available(),
                            is_admin=(me() or {}).get("role") == "admin", fas=sorted({x["fa"] for x in items if x["fa"]}))
+
+
+def lamp_map(L, rel):
+    """The other lamps of the same community for the lamp page's map, and the nearest one with its distance."""
+    if L["lat"] is None:
+        return dict(map_others=[], map_near=None)
+    from solar.places import haversine_km
+    others = [dict(id=o["id"], num=o["num"], lat=o["lat"], lon=o["lon"], st=o["st"], m=round(haversine_km(L["lat"], L["lon"], o["lat"], o["lon"]) * 1000))
+              for o in rel if o["comm"] == L["comm"] and o["id"] != L["id"] and o["lat"] is not None]
+    near = min(others, key=lambda o: o["m"]) if others else None
+    return dict(map_others=others, map_near=near)
 
 
 @app.route("/frag/survey/<int:vid>")
@@ -645,6 +657,8 @@ def api_upload():
                 msgs.append(f"{f.filename}: {len(acc)} export(s) accepted" + (f", {len(ex) - len(acc)} not matching the template" if len(acc) != len(ex) else "")
                             + ". They wait at the upload check.")
     changed()
+    if made:
+        W.start_checks(project)          # photo and number checks run now, in the background
     if made and request.form.get("receipt") == "1":
         for uid, fname, acc in made:
             rows = sum(len(e.rows) for e in acc)
@@ -652,6 +666,7 @@ def api_upload():
                                                 rows, sum(len(e.photos) for e in acc), f"{round(max([e.score for e in acc] or [0]) * 100)}%")
             save_email(project, "Receipt", Path(fname).stem, "", "", subject, plain, rich)
     return ok(" ".join(msgs) or "Nothing was added.", go="ucheck" if made else None)
+    # (the page that opens shows a progress line until the checks are done, then shows the results)
 
 
 def read_farmer_list(project, name, data):
@@ -1956,6 +1971,12 @@ def audit_export():
     S.audit(user(), "audit report exported", f"sha256 {packs.sha(data)}")
     return send_file(io.BytesIO(data), as_attachment=True, download_name=f"audit_trail_{date.today():%Y-%m-%d}.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@app.route("/api/job")
+def api_job():
+    """Progress of the photo and number checks that run after an upload (the progress line at the top)."""
+    return jsonify(W.job())
 
 
 @app.route("/health")

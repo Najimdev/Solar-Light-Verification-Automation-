@@ -183,7 +183,10 @@ class Work:
     def __init__(self, store, db, places, data_dir, user):
         self.S, self.D, self.places, self.dir, self.user = store, db, places, Path(data_dir), user
         self.lock = threading.RLock()
+        self.locks = defaultdict(threading.RLock)   # one per project, so one project's checks never hold up another's pages
         self.cache = {}
+        self.jobs = {}                       # project -> background checks in progress
+        self._tl = threading.local()
         self.ocr_cache = KeptCache(store, "ocr")
         self.nopole_cache = KeptCache(store, "nopole")
         self.nopole_scores = KeptCache(store, "nopole_score")   # capture id -> score, for learning from reviewers
@@ -213,8 +216,9 @@ class Work:
         self.invalidate()
 
     def invalidate(self):
-        with self.lock:
-            self.cache.clear()
+        """Run every check again; until they finish, pages keep showing the last result."""
+        for c in self.cache.values():
+            c["sig"] = None
 
     # ---- templates
     def template_dir(self, project):
@@ -254,14 +258,61 @@ class Work:
         return out
 
     # ---- the checks (cached until an upload, a setting or a template changes)
-    def workspace(self, project="solar"):
+    def _sig(self, project):
+        ups = self.uploads(project)
+        st = self.settings(project)
+        tpls = self.templates(project)
+        line = self.nopole_line() if st.get("chk_nopole") else nopole.MIN_RUN
+        sig = (line, tuple((u["id"], u["sha256"], u.get("purpose")) for u in ups), json.dumps(st, sort_keys=True, default=str),
+               self.places.ready, ocr.available(), tuple(f"{t.name}{t.version}{[f.role for f in t.fields]}" for t in tpls))
+        return sig, ups, st, tpls, line
+
+    # ---- background checks: an upload saves at once; photo and number checks run here, and pages show the last
+    # finished result with a progress line until the new one is ready (as the card app does).
+    def no_wait(self, on=True):
+        """While on (for this request), a page never waits for the checks: it gets the last finished result."""
+        self._tl.nowait = on
+
+    def job(self, project=None):
+        jobs = [j for k, j in self.jobs.items() if j.get("running") and (project is None or k == project)]
+        if not jobs:
+            return {"running": False, "done": 0, "total": 0, "label": ""}
+        j = jobs[0]
+        return {"running": True, "done": j["done"], "total": max(j["total"], 1), "label": j["label"], "project": j["project"]}
+
+    def start_checks(self, project):
+        j = self.jobs.get(project)
+        if j and j.get("running"):
+            return
+        j = {"running": True, "done": 0, "total": 1, "label": "Starting the checks", "project": project}
+        self.jobs[project] = j
+
+        def run():
+            try:
+                self.workspace(project, progress=lambda d, t, lab: j.update(done=d, total=t, label=lab))
+            except Exception as e:     # noqa: BLE001  (the page shows the last result; the log has the reason)
+                j["error"] = str(e)
+                import logging
+                logging.getLogger("premium").exception("background checks failed for %s", project)
+            finally:
+                j["running"] = False
+        threading.Thread(target=run, name=f"checks-{project}", daemon=True).start()
+
+    def _blank(self, project, st, tpls):
+        return {"sig": None, "exports": [], "ex_up": {}, "comms": [], "info": None, "problems": [], "templates": tpls, "settings": st,
+                "res": {"captures": [], "alerts": [], "progress": [], "settings": st}, "pending_checks": True}
+
+    def workspace(self, project="solar", progress=None):
+        j = self.jobs.get(project)
+        if getattr(self._tl, "nowait", False) and progress is None and j and j.get("running"):
+            # an upload's checks are running: the page shows the last finished result and the progress line
+            sig, ups, st, tpls, line = self._sig(project)
+            c = self.cache.get(project)
+            return c if c and c["sig"] is not None else (c or self._blank(project, st, tpls))
         with self.lock:
-            ups = self.uploads(project)
-            st = self.settings(project)
-            tpls = self.templates(project)
-            self.pole_line = self.nopole_line() if st.get("chk_nopole") else nopole.MIN_RUN
-            sig = (self.pole_line, tuple((u["id"], u["sha256"], u.get("purpose")) for u in ups), json.dumps(st, sort_keys=True, default=str),
-                   self.places.ready, ocr.available(), tuple(f"{t.name}{t.version}{[f.role for f in t.fields]}" for t in tpls))
+            plock = self.locks[project]
+        with plock:
+            sig, ups, st, tpls, self.pole_line = self._sig(project)
             c = self.cache.get(project)
             if c and c["sig"] == sig:
                 return c
@@ -291,7 +342,7 @@ class Work:
                 if key not in seen:
                     seen.add(key)
                     uniq.append(e)
-            res = analysis.analyse(uniq, comms, tpls, self.places, st, self.ocr_cache) if tpls else \
+            res = analysis.analyse(uniq, comms, tpls, self.places, st, self.ocr_cache, progress) if tpls else \
                 {"captures": [], "alerts": [], "progress": [], "settings": st}
             if tpls and st.get("chk_nopole"):
                 self._nopole(uniq, res)

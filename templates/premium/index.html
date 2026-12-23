@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ app_name }}</title>
 <link rel="icon" href="/static/brand/logo.png">
+<link rel="stylesheet" href="/static/leaflet/leaflet.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/premium.css?v={{ version }}">
@@ -12,7 +13,7 @@
 <aside class="side" id="side" aria-label="Main menu"><script>try { if (localStorage.getItem("pp-side-pin") === "1") { document.currentScript.parentNode.classList.add("pinned"); document.body.classList.add("side-pinned"); } } catch (e) {}</script><div class="side-inner">
   <div class="brandrow"><a class="brand" href="#dash" data-go="dash" title="Solar Light home">
     <span class="logo"><img src="/static/brand/logo.png" alt="ofi"></span>
-    <span class="brandtext lbl"><b>{{ app_name }}</b><small>Farmer projects, checked and monitored</small></span>
+    <span class="brandtext lbl"><b>{{ app_name }}</b><small>Solar Light</small></span>
   </a><button type="button" class="iconbtn sidepin" data-side-pin title="Keep the menu open" aria-label="Keep the menu open" aria-pressed="false">{{ icon('pin', 16) }}</button>
   <button type="button" class="iconbtn sideclose" data-side-close title="Close the menu" aria-label="Close the menu">{{ icon('x', 16) }}</button></div>
   <nav aria-label="Pages">
@@ -21,7 +22,7 @@
   </nav>
   <div class="me">
     <span class="avatar" title="{{ user }}">{{ user[:2]|upper }}</span>
-    <span class="who lbl"><b>{{ user }}</b><small>{{ role_short[role] }} · <a class="verlink" href="/logout">Sign out</a></small><a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }} · What's new</a><a class="verlink tourlink" href="#dash" data-tour>Tour</a></span>
+    <span class="who lbl"><b>{{ user }}</b><small class="meline">{{ role_short[role] }} · <a class="verlink" href="/logout">Sign out</a></small><small class="meline"><a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }}</a> · <a class="verlink tourlink" href="#dash" data-tour>Tour</a></small></span>
     <a class="iconbtn lbl" href="#settings" data-go="settings" title="Settings" aria-label="Settings">{{ icon('gear') }}</a>
   </div>
 </div></aside>
@@ -54,6 +55,7 @@
 </header>
 <main class="main" id="content" tabindex="-1">
 <nav class="grouptabs" data-tabs aria-label="Pages in this section" hidden></nav>
+{% if job.running %}<div class="jobbar" data-job>{{ icon('clock', 16) }} <span class="joblabel">{{ job.label }}: the new upload is saved; the photo and number checks run now. This page shows the results when they are done.</span> <progress max="{{ job.total }}" value="{{ job.done }}"></progress> <span class="jobcount">{{ (job.done / 2)|round(0, 'ceil')|int }} / {{ (job.total / 2)|int }} lamps</span></div>{% endif %}
 {% include "premium/p_dash.html" %}
 {% include "premium/p_review.html" %}
 <section class="pg" id="p-lamp" data-title="Lamp"><div data-lampfrag><div class="emptystate">{{ si('lamp',26) }}<b>Pick a lamp</b><span class="small muted">Open one from the review queue, the map or a lamp profile.</span><a class="button small" href="#queue" data-go="queue">Open the review queue</a></div></div></section>
@@ -83,5 +85,7 @@
 <button type="button" class="totop" data-totop title="Back to the top">{{ icon('top') }}</button>
 <script>window.LAMPS={{ lamps_json|safe }};window.ROUTES={{ route_json|safe }};window.PAGES={{ {'pages': pages, 'icons': icons, 'feats': feats, 'slabel': slabel, 'checks': checks_js, 'user': user, 'rounds': rounds_js, 'counts': counts, 'version': version, 'groups': groups_js}|tojson }};</script>
 <script src="/static/premium/side.js?v={{ version }}"></script>
+<script src="/static/leaflet/leaflet.js?v={{ version }}"></script><script src="/static/premium/basemap.js?v={{ version }}"></script>
+<script>window.PENDING={{ pending_json|safe }};</script>
 <script src="/static/premium/premium.js?v={{ version }}"></script>
 </body></html>

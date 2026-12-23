@@ -31,3 +31,71 @@ jobs:
         env:
           SOLAR_NO_OPEN: "1"
         run: python -m pytest -q tests
+
+  windows:
+    name: Starts on Windows (newest Python, as on a new laptop)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install packages, as start.bat does
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Tests
+        env:
+          SOLAR_NO_OPEN: "1"
+        run: python -m pytest -q tests
+      - name: Start the app and open the log-in page
+        shell: pwsh
+        env:
+          SOLAR_NO_BROWSER: "1"
+          SOLAR_PORT: "5091"
+        run: |
+          $env:SOLAR_DATA = Join-Path $env:RUNNER_TEMP "solar-data"
+          $p = Start-Process python -ArgumentList "app.py" -PassThru -NoNewWindow -RedirectStandardError "$env:RUNNER_TEMP\err.txt"
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Seconds 1
+            try { $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:5091/"; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch {}
+          }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { Get-Content "$env:RUNNER_TEMP\err.txt"; throw "The app did not start on Windows" }
+          "The app started and showed its first page"
+
+  layout:
+    name: Layout check in a real browser (nothing runs over or overlaps)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Install packages and headless Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt playwright
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y -q fonts-urw-base35 >/dev/null
+          # Century Gothic is the app's font on Windows; URW Gothic has nearly the same letter widths, so text that would
+          # run over on the laptops runs over here too
+          mkdir -p ~/.config/fontconfig
+          printf '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><alias binding="same"><family>Century Gothic</family><prefer><family>URW Gothic</family></prefer></alias></fontconfig>' > ~/.config/fontconfig/fonts.conf
+          fc-cache -f >/dev/null; fc-match "Century Gothic"
+      - name: Open every page at 1366x768 and 1920x1080 and look for overflow and overlap
+        env:
+          SOLAR_NO_OPEN: "1"
+        run: python tools/ui_check.py
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: ui_shots/
+          retention-days: 14

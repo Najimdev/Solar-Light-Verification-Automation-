@@ -31,6 +31,20 @@ function idle(btn) {
 }
 window.addEventListener("pageshow", () => { busyN = 0; document.body.classList.remove("busy"); loadBar.classList.remove("on"); $$("button.spin").forEach(b => b.classList.remove("spin")); });
 
+/* ---------- the checks after an upload run in the background: progress line, then the results (card app) */
+(function () {
+  const bar = $("[data-job]"); if (!bar) return;
+  const timer = setInterval(() => {
+    fetch("/api/job").then(r => r.json()).then(j => {
+      const p = $("progress", bar), n = $(".jobcount", bar), lab = $(".joblabel", bar);
+      if (j.running) { p.max = j.total; p.value = j.done; n.textContent = Math.ceil(j.done / 2) + " / " + Math.floor(j.total / 2) + " lamps"; if (j.label) lab.textContent = j.label + ": the new upload is saved; the photo and number checks run now. This page shows the results when they are done."; return; }
+      clearInterval(timer);
+      if (!dirty) { lab.textContent = "Checks finished. Showing the results…"; setTimeout(() => location.reload(), 600); }
+      else lab.textContent = "Checks finished. Save your answers, then refresh to see the results.";
+    }).catch(() => {});
+  }, 1500);
+})();
+
 /* ---------- toasts */
 function toast(t, kind) {
   const box = $("[data-toasts]"); if (!box || !t) return;
@@ -103,6 +117,7 @@ function tabs(pid) {
   const here = ALIAS[b] || b;
   nav.hidden = false;
   nav.innerHTML = '<span class="gtitle">' + ic(g[2]) + "<b>" + esc(g[1]) + "</b></span><ul>" + g[3].map(t => '<li><a href="#' + t[0] + '" data-go="' + t[0] + '" class="' + (t[0] === here ? "on" : "") + '"' + (t[0] === here ? ' aria-current="page"' : "") + ">" + ic(t[2]) + "<span>" + esc(t[1]) + "</span>" + (t[3] ? '<span class="pill">' + t[3] + "</span>" : "") + "</a></li>").join("") + "</ul>";
+  { const ul = $("ul", nav), on = $("a.on", nav); if (ul && on) { const li = on.parentNode; if (li.offsetLeft + li.offsetWidth > ul.scrollLeft + ul.clientWidth || li.offsetLeft < ul.scrollLeft) ul.scrollLeft = li.offsetLeft - 24; } }
 }
 function pjName(pid) {
   const n = $("[data-pjname]"); if (!n) return; const b = base(pid), sect = PG[b] ? PG[b][2] : "";
@@ -120,6 +135,7 @@ function swap(pid) {
   if (sec === "queue") queueMode(b === "final");
   countUp(el);
   if (b === "map") enterMap();
+  if (b === "dash") setTimeout(dashMap, 50);
   if (b === "rounds") applyRounds();
   if (el.dataset.lazy && !el.dataset.loaded) loadPage(el);
   if (b === "lamp") loadLamp(pid.split("/")[1]);
@@ -217,7 +233,7 @@ function loadLamp(id, force) {
   if (!id) { const f = LAMPS.find(L => L.st === "flag") || LAMPS[0]; if (!f) return Promise.resolve(); id = f.id; }
   if (id === lampId && !force) return Promise.resolve();
   lampId = id;
-  return frag("/frag/lamp/" + encodeURIComponent(id), $("[data-lampfrag]"), () => { counts(); spy(); });
+  return frag("/frag/lamp/" + encodeURIComponent(id), $("[data-lampfrag]"), () => { counts(); spy(); lampMini($("[data-lampfrag]")); });
 }
 function stick() { return $("#p-lamp .rvstick") || {}; }
 function counts() {
@@ -435,40 +451,81 @@ function swCount() {
   const np = all.find(x => x.value === "chk_nopole"), box = $("[data-nopole]"); if (np && box) box.hidden = !np.checked;
 }
 
-/* ---------- map */
-const MAP = $(".lampmap.full"), POP = $("[data-pinpop]"), FULL = [0, 0, 1000, 620];
-let vb = FULL.slice(), clusterOn = false, anim = null, dragMoved = false, mapSeen = false, mapRound = "";
-function applyVB() { if (!MAP) return; MAP.setAttribute("viewBox", vb.map(n => n.toFixed(1)).join(" ")); MAP.classList.toggle("clustered", clusterOn && vb[2] >= 760); MAP.style.setProperty("--k", Math.max(.55, Math.min(1, vb[2] / 1000))); }
-function setVB(to, a) {
-  hidePop(); if (anim) cancelAnimationFrame(anim);
-  if (RM() || !a || !window.requestAnimationFrame) { vb = to.slice(); applyVB(); return; }
-  const from = vb.slice(); let t0 = null;
-  const step = ts => { t0 = t0 || ts; const k = Math.min(1, (ts - t0) / 650), e = 1 - Math.pow(1 - k, 3); vb = from.map((f, i) => f + (to[i] - f) * e); applyVB(); if (k < 1) anim = requestAnimationFrame(step); };
-  anim = requestAnimationFrame(step);
+/* ---------- maps: real street and satellite pictures, as in the card app (Leaflet with basemap.js).
+   The lamp map, the dashboard map and the small map on each lamp page all use them. Pins are coloured by the
+   installation check (or by a monitoring round's state) and the view fits the pins. */
+const POP = $("[data-pinpop]"), MAPEL = $("[data-lampmap]");
+const COLS = { flag: "#C8323B", check: "#F28B2D", ok: "#1E8E5A" };
+const MSCOL = { working: "#1E8E5A", dim: "#E3B21B", faulty: "#F28B2D", damaged: "#C8323B", stolen: "#5E1248", removed: "#80868B", none: "#BDC1C6" };
+const PINNED = LAMPS.filter(x => x.lat != null && x.lon != null);
+let LMAP = null, MARK = {}, AREAS = null, GHOSTS = null, mapRound = "", RLINE = null, RDOT = null, SELID = null;
+const LF = () => window.L;
+function lampCol(L) { return mapRound ? MSCOL[(L.m && L.m[mapRound]) || "none"] : (COLS[L.st] || "#80868B"); }
+function shortNum(L) { const s = String(L.num == null ? "" : L.num); return s.replace(/^0+(?=\d)/, "") || "?"; }
+function pinIcon(L, sel) {
+  const pulse = !mapRound && L.st === "flag" ? " pulse" : "";
+  return LF().divIcon({ className: "lpin" + pulse + (sel ? " sel" : ""), iconSize: [30, 40], iconAnchor: [15, 38],
+    html: '<span class="lpinb" style="--c:' + lampCol(L) + '"><b>' + esc(shortNum(L)) + "</b></span>" });
 }
-function fitMap(a) { setVB(FULL, a); }
-function zoomBy(f, cx, cy) { cx = cx == null ? vb[0] + vb[2] / 2 : cx; cy = cy == null ? vb[1] + vb[3] / 2 : cy; const w = Math.max(120, Math.min(1600, vb[2] * f)), h = w * 0.62; setVB([cx - (cx - vb[0]) * w / vb[2], cy - (cy - vb[1]) * h / vb[3], w, h], true); }
-function pinXY(p) { return (p.getAttribute("transform") || "").match(/[-\d.]+/g).map(Number); }
-function fitPins(pins) {
-  if (!pins.length) return; const xy = pins.map(pinXY), xs = xy.map(a => a[0]), ys = xy.map(a => a[1]);
-  const x0 = Math.min(...xs) - 60, x1 = Math.max(...xs) + 60, y0 = Math.min(...ys) - 80, y1 = Math.max(...ys) + 50, w = Math.max(x1 - x0, (y1 - y0) / 0.62, 220);
-  setVB([(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * 0.31, w, w * 0.62], true);
+function newMap(el, first) {
+  const m = LF().map(el, { scrollWheelZoom: false, preferCanvas: false });
+  m.on("click focus", () => m.scrollWheelZoom.enable());
+  el.addEventListener("mouseleave", () => m.scrollWheelZoom.disable());
+  const base = window.SWMapBase.add(m, first || "street");
+  LF().control.layers({ "Street map": base.street, "Satellite": base.sat }).addTo(m);
+  LF().control.scale({ imperial: false }).addTo(m);
+  return m;
 }
-function zoomComm(c) { if (!MAP) return; fitPins($$(".pin", MAP).filter(p => { const L = lampById(p.dataset.i); return L && L.comm === c; })); $$(".commlist li").forEach(li => li.classList.toggle("on", li.dataset.comm === c)); }
+function centreOf(ls) { return [ls.reduce((a, L) => a + L.lat, 0) / ls.length, ls.reduce((a, L) => a + L.lon, 0) / ls.length]; }
+function metres(a, b) { const r = Math.PI / 180, dl = (b[0] - a[0]) * r, dn = (b[1] - a[1]) * r, x = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dn / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(x)); }
+function communities() {
+  const by = {}; PINNED.forEach(L => { (by[L.comm] = by[L.comm] || []).push(L); });
+  return Object.keys(by).map(c => { const ls = by[c], ctr = centreOf(ls); return { comm: c, n: ls.length, centre: ctr, r: Math.max(...ls.map(L => metres(ctr, [L.lat, L.lon]))) }; });
+}
+function lampMap() {
+  if (LMAP || !MAPEL) return LMAP;
+  if (!window.L || !window.SWMapBase) { MAPEL.innerHTML = '<div class="mapnotes" role="status"><div class="mapnote">The map could not start: its program file did not load. Close the app and start it again with start.bat.</div></div>'; return null; }
+  LMAP = newMap(MAPEL, "street");
+  PINNED.forEach(L => {
+    const mk = LF().marker([L.lat, L.lon], { icon: pinIcon(L), title: "Lamp " + L.num + " · " + L.comm, riseOnHover: true }).addTo(LMAP);
+    mk.on("click", () => showPop(L.id)); MARK[L.id] = mk;
+  });
+  AREAS = LF().layerGroup();
+  communities().forEach(c => LF().circle(c.centre, { radius: Math.max(80, c.r + 40), color: "#851C66", weight: 1.5, dashArray: "5 5", fillColor: "#851C66", fillOpacity: .05, interactive: true })
+    .bindTooltip(esc(c.comm) + " · " + c.n + " lamp" + (c.n === 1 ? "" : "s"), { sticky: true }).on("click", () => zoomComm(c.comm)).addTo(AREAS));
+  if (!$("[data-areas]") || $("[data-areas]").checked) AREAS.addTo(LMAP);
+  GHOSTS = LF().layerGroup();
+  const ctr = {}; communities().forEach(c => { ctr[c.comm] = c; });
+  (window.PENDING || []).forEach(P => { const c = ctr[P.comm]; if (!c) return; const k = (P.k || 1) - 1, d = 0.00018;
+    LF().marker([c.centre[0] - d * (1 + Math.floor(k / 4)), c.centre[1] + d * ((k % 4) - 1.5)], { icon: LF().divIcon({ className: "lpin ghost", iconSize: [26, 34], iconAnchor: [13, 32], html: '<span class="lpinb"><b>?</b></span>' }), title: "Not captured yet · " + P.comm, interactive: false }).addTo(GHOSTS); });
+  if ($("[data-ghost]") && $("[data-ghost]").checked) GHOSTS.addTo(LMAP);
+  LMAP.on("click", hidePop); LMAP.on("movestart", hidePop);
+  if (!PINNED.length) window.SWMapBase.note(LMAP, "No lamp has a GPS pin yet. Pins appear here once an upload is sent to the review queue.");
+  return LMAP;
+}
+function visiblePins() { return PINNED.filter(L => MARK[L.id] && LMAP.hasLayer(MARK[L.id])); }
+function fitMap(animate) {
+  if (!lampMap()) return; LMAP.invalidateSize();
+  const pts = (visiblePins().length ? visiblePins() : PINNED).map(L => [L.lat, L.lon]);
+  if (pts.length) LMAP.fitBounds(pts, { padding: [40, 40], maxZoom: 17, animate: !!animate && !RM() }); else LMAP.setView([7.4, 4.8], 7);
+}
+function zoomBy(f) { if (lampMap()) { if (f < 1) LMAP.zoomIn(); else LMAP.zoomOut(); } }
+function zoomTo(ids) { if (!lampMap()) return; const pts = PINNED.filter(L => ids.includes(L.id)).map(L => [L.lat, L.lon]); if (pts.length) LMAP.fitBounds(pts, { padding: [70, 70], maxZoom: 18, animate: !RM() }); }
+function zoomComm(c) { zoomTo(PINNED.filter(L => L.comm === c).map(L => L.id)); hidePop(); $$(".commlist li").forEach(li => li.classList.toggle("on", li.dataset.comm === c)); }
 function setChip(kind, btn) { if (!btn) return; $$("[data-" + kind + "]").forEach(b => { const on = b === btn; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }); mapFilter(); }
 function mapFilter() {
-  if (!MAP) return; const f = ($("[data-mf].on") || { dataset: {} }).dataset.mf || "", g = ($("[data-mg].on") || { dataset: {} }).dataset.mg || ""; let n = 0;
-  $$(".pin", MAP).forEach(p => { const L = lampById(p.dataset.i) || {}; const off = (f && L.st !== f) || (g && L.group !== g) || p.classList.contains("pfhide"); p.classList.toggle("off", !!off); if (!off) n++; });
-  $$(".cluster", MAP).forEach(c => { const L = LAMPS.find(x => x.comm === c.dataset.comm); c.classList.toggle("off", !!g && L && L.group !== g); });
-  const em = $("[data-mapempty]"); if (em) em.hidden = n > 0; hidePop();
+  if (!lampMap()) return; const f = ($("[data-mf].on") || { dataset: {} }).dataset.mf || "", g = ($("[data-mg].on") || { dataset: {} }).dataset.mg || ""; let n = 0;
+  const pf = document.body.dataset.pf || "all";
+  PINNED.forEach(L => { const off = (f && L.st !== f) || (g && L.group !== g) || (pf !== "all" && L.proj !== pf); const mk = MARK[L.id]; if (off) mk.remove(); else { if (!LMAP.hasLayer(mk)) mk.addTo(LMAP); n++; } });
+  const em = $("[data-mapempty]"); if (em) em.hidden = n > 0 || !PINNED.length; hidePop();
 }
+let mapFitted = false;
 function enterMap() {
-  if (!MAP) return;
-  if (!mapSeen) { mapSeen = true; const ld = $("[data-maploading]"); if (ld && !RM()) { ld.hidden = false; MAP.classList.add("waiting"); setTimeout(() => { ld.hidden = true; MAP.classList.remove("waiting"); redrop(); }, 500); } }
-  else redrop();
-  fitMap(false);
+  if (!MAPEL) return; lampMap();
+  /* the page may still be laid out: fit once the map box has its size (as the card app does) */
+  const tryFit = (n) => { if (!LMAP) return; if (MAPEL.clientWidth > 0 && MAPEL.clientHeight > 0) { LMAP.invalidateSize(); if (!mapFitted) { mapFitted = true; fitMap(false); } } else if (n < 40) setTimeout(() => tryFit(n + 1), 50); };
+  tryFit(0);
 }
-function redrop() { if (RM() || !MAP) return; MAP.classList.remove("drop"); void MAP.getBoundingClientRect(); MAP.classList.add("drop"); }
 function photo(L, slot, label) { const u = "/photo/" + encodeURIComponent(L.id) + "/" + encodeURIComponent(slot); return '<figure class="thumb" data-zoomable><img loading="lazy" decoding="async" src="' + u + '?s=1" data-full="' + u + '" alt="' + esc(label || slot) + " photo of lamp " + esc(L.num) + '"><figcaption>' + esc(label || slot) + "</figcaption></figure>"; }
 function noPhoto(label) { return '<figure class="thumb nophoto"><span>' + ic("camera") + "</span><figcaption>" + esc(label) + ": no photo</figcaption></figure>"; }
 function schip(s, h) { return s ? '<span class="stchip s-' + esc(s) + '">' + esc(SL[s] || s) + (h ? " · " + h + " h" : "") + "</span>" : '<span class="stchip s-none">Not visited</span>'; }
@@ -476,9 +533,10 @@ function histRow(L) {
   if (!L.m) return "";
   return '<div class="pophist"><span><small>Installed</small><span class="stchip s-working">Yes</span></span>' + RN.filter(r => r[0] !== "inst").map(r => "<span><small>" + esc(r[1]) + "</small>" + schip(L.m[r[0]], L.m["h" + r[0].slice(1)]) + "</span>").join("") + "</div>";
 }
-function showPop(pin) {
-  const L = lampById(pin.dataset.i); if (!L || !POP) return;
-  $$(".pin.sel", MAP).forEach(p => p.classList.remove("sel")); pin.classList.add("sel");
+function showPop(id) {
+  const L = lampById(id); if (!L || !POP || !LMAP) return;
+  if (SELID && MARK[SELID]) MARK[SELID].setIcon(pinIcon(lampById(SELID)));
+  SELID = L.id; MARK[L.id].setIcon(pinIcon(L, true));
   const st = { flag: ["Critical", "Flagged"], check: ["Check", "To check"], ok: ["Clean", "Verified"] }[L.st] || ["Check", L.st];
   const pics = (L.photos || []).slice(0, 2).map(s => photo(L, s)).join("") || noPhoto("Photos");
   POP.innerHTML = '<div class="pophead"><h3>Lamp ' + esc(L.num) + '</h3><span class="badge ' + st[0] + '">' + st[1] + '</span><button type="button" class="iconbtn small" data-closepop aria-label="Close">' + ic("x") + "</button></div>" +
@@ -486,76 +544,90 @@ function showPop(pin) {
     '<dl class="popfacts"><div><dt>Captured</dt><dd>' + esc(L.date) + ", " + esc(L.time) + "</dd></div><div><dt>By</dt><dd>" + esc(L.fa) + "</dd></div><div><dt>GPS</dt><dd>" + (L.acc != null ? "±" + esc(L.acc) + " m" : "No accuracy") + "</dd></div><div><dt>Risk</dt><dd>" + esc(L.risk) + "</dd></div></dl>" +
     histRow(L) + (L.issue ? '<p class="popissue sev-' + esc(L.issue[0]) + '"><b>' + esc(L.issue[1]) + ".</b> " + esc(L.issue[2] || "") + "</p>" : '<p class="popok">No open issue.</p>') +
     '<div class="row"><a class="button small primary" href="#lamp/' + esc(L.id) + '" data-go="lamp/' + esc(L.id) + '">Open the lamp</a><button type="button" class="small ghost" data-popzoom="' + esc(L.id) + '">Zoom here</button><button type="button" class="small ghost" data-lpopen="' + esc(L.id) + '">Profile</button></div>';
-  POP.hidden = false; placePop(pin);
+  POP.hidden = false; placePop(L);
 }
-function placePop(pin) {
-  const r = pin.getBoundingClientRect(), c = POP.parentNode.getBoundingClientRect(), pw = POP.offsetWidth || 300, ph = POP.offsetHeight || 330;
-  let x = r.left + r.width / 2 - c.left - pw / 2, y = r.top - c.top - ph - 12, below = false;
-  x = Math.max(8, Math.min(c.width - pw - 8, x)); if (y < 8) { y = r.bottom - c.top + 12; below = true; }
-  POP.style.left = x + "px"; POP.style.top = y + "px"; POP.classList.toggle("below", below); POP.style.setProperty("--ax", Math.max(16, Math.min(pw - 16, r.left + r.width / 2 - c.left - x)) + "px");
+function placePop(L) {
+  const p = LMAP.latLngToContainerPoint([L.lat, L.lon]), c = MAPEL.getBoundingClientRect(), box = POP.parentNode.getBoundingClientRect();
+  const ox = c.left - box.left, oy = c.top - box.top, pw = POP.offsetWidth || 280, ph = POP.offsetHeight || 330;
+  let x = ox + p.x - pw / 2, y = oy + p.y - ph - 48, below = false;
+  x = Math.max(8, Math.min(box.width - pw - 8, x)); if (y < 8) { y = oy + p.y + 10; below = true; }
+  POP.style.left = x + "px"; POP.style.top = y + "px"; POP.classList.toggle("below", below); POP.style.setProperty("--ax", Math.max(16, Math.min(pw - 16, ox + p.x - x)) + "px");
 }
-function hidePop() { if (POP && !POP.hidden) { POP.hidden = true; $$(".pin.sel").forEach(p => p.classList.remove("sel")); } }
-function openOnMap(id) { go("map"); setTimeout(() => { if (!MAP) return; const pin = $$(".pin", MAP).find(p => p.dataset.i === String(id)); if (pin) { fitPins([pin]); setTimeout(() => showPop(pin), RM() ? 0 : 700); } else toast("This lamp has no GPS pin.", "warn"); }, RM() ? 50 : 400); }
-if (MAP) {
-  const cl = $("[data-cluster]"); if (cl) cl.addEventListener("change", e => { clusterOn = e.target.checked; applyVB(); toast(clusterOn ? "Pins grouped by community. Click a group to zoom in." : "Showing every pin."); });
-  const ar = $("[data-areas]"); if (ar) ar.addEventListener("change", e => MAP.classList.toggle("noareas", !e.target.checked));
-  const gh = $("[data-ghost]"); if (gh) gh.addEventListener("change", e => { MAP.classList.toggle("showghost", e.target.checked); if (e.target.checked) toast("Faint pins: allocated lamps with no capture yet, placed at their community."); });
+function hidePop() { if (POP && !POP.hidden) { POP.hidden = true; if (SELID && MARK[SELID]) MARK[SELID].setIcon(pinIcon(lampById(SELID))); SELID = null; } }
+function openOnMap(id) {
+  go("map");
+  setTimeout(() => { if (!lampMap()) return; const L = lampById(id); if (!L || L.lat == null) { toast("This lamp has no GPS pin.", "warn"); return; }
+    setChip("mf", $('[data-mf=""]')); setChip("mg", $('[data-mg=""]')); LMAP.setView([L.lat, L.lon], 18, { animate: !RM() }); setTimeout(() => showPop(L.id), RM() ? 0 : 450); }, 120);
+}
+if (MAPEL) {
+  const ar = $("[data-areas]"); if (ar) ar.addEventListener("change", e => { if (!lampMap()) return; if (e.target.checked) AREAS.addTo(LMAP); else AREAS.remove(); });
+  const gh = $("[data-ghost]"); if (gh) gh.addEventListener("change", e => { if (!lampMap()) return; if (e.target.checked) { GHOSTS.addTo(LMAP); toast("Faint pins: allocated lamps with no capture yet, placed at their community."); } else GHOSTS.remove(); });
   const mf = $("[data-mfind]"); if (mf) mf.addEventListener("keydown", e => {
     if (e.key !== "Enter") return; const q = e.target.value.trim(), d = q.replace(/\D/g, "");
     const L = LAMPS.find(x => String(x.num) === q) || LAMPS.find(x => d && String(x.num).replace(/\D/g, "").replace(/^0+/, "") === d.replace(/^0+/, ""));
     if (!L) { toast("No lamp " + q + " on this map.", "warn"); return; }
-    const p = $('.pin[data-i="' + CSS.escape(String(L.id)) + '"]', MAP); if (!p) { toast("Lamp " + L.num + " has no GPS pin.", "warn"); return; }
-    setChip("mf", $('[data-mf=""]')); setChip("mg", $('[data-mg=""]')); fitPins([p]); setTimeout(() => showPop(p), RM() ? 0 : 700);
+    openOnMap(L.id);
   });
-  let drag = null;
-  MAP.addEventListener("pointerdown", e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, vb: vb.slice() }; dragMoved = false; });
-  window.addEventListener("pointermove", e => {
-    if (!drag) return; const w = MAP.clientWidth || 1000, dx = (e.clientX - drag.x) * vb[2] / w, dy = (e.clientY - drag.y) * vb[2] / w;
-    if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) { dragMoved = true; MAP.classList.add("dragging"); hidePop(); }
-    if (dragMoved) { vb = [drag.vb[0] - dx, drag.vb[1] - dy, vb[2], vb[3]]; applyVB(); }
-  });
-  window.addEventListener("pointerup", () => { if (drag) { drag = null; MAP.classList.remove("dragging"); setTimeout(() => { dragMoved = false; }, 0); } });
-  MAP.addEventListener("wheel", e => { e.preventDefault(); const r = MAP.getBoundingClientRect(), w = r.width || 1000, h = r.height || 620; zoomBy(e.deltaY > 0 ? 1.2 : 1 / 1.2, vb[0] + (e.clientX - r.left) / w * vb[2], vb[1] + (e.clientY - r.top) / h * vb[3]); }, { passive: false });
+  if (window.ResizeObserver) new ResizeObserver(() => { if (LMAP) LMAP.invalidateSize(); }).observe(MAPEL);
 }
 const LEG0 = $(".maplegend") ? $(".maplegend").innerHTML : "";
 function setMapRound(r) {
-  if (!MAP) return; mapRound = r;
+  if (!lampMap()) return; mapRound = r;
   $$("[data-mround]").forEach(b => { const on = b.dataset.mround === r; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
-  if (r) MAP.dataset.round = r; else delete MAP.dataset.round;
-  $$(".pin", MAP).forEach(p => { const L = lampById(p.dataset.i); p.dataset.ms = r && L && L.m ? (L.m[r] || "none") : ""; });
+  PINNED.forEach(L => MARK[L.id].setIcon(pinIcon(L, L.id === SELID)));
   const ch = $(".maptools .chips"); if (ch) ch.hidden = !!r;
   if (r) { $$("[data-mf]").forEach(b => b.classList.toggle("on", b.dataset.mf === "")); mapFilter(); }
   const name = (RN.find(x => x[0] === r) || [r, r])[1];
-  const lg = $(".maplegend"); if (lg) lg.innerHTML = r ? "<b>Legend · " + esc(name) + "</b>" + ["working", "dim", "faulty", "damaged", "stolen", "removed", "none"].map(k => '<span><i class="lg pinlg ms-' + k + '"></i>' + (k === "none" ? "Not visited yet" : esc(SL[k] || k)) + "</span>").join("") : LEG0;
+  const lg = $(".maplegend"); if (lg) lg.innerHTML = r ? "<b>Legend · " + esc(name) + "</b>" + ["working", "dim", "faulty", "damaged", "stolen", "removed", "none"].map(k => '<span><i class="lg dot" style="background:' + MSCOL[k] + '"></i>' + (k === "none" ? "Not visited yet" : esc(SL[k] || k)) + "</span>").join("") : LEG0;
   hidePop(); toast(r ? "Pins now show each lamp's state at " + name + "." : "Pins show the installation check again.");
 }
-/* route replay */
+/* route replay: the line grows from lamp to lamp in the order they were captured that day */
 let rTimer = null;
 function replay() {
-  stopReplay(false); if (!MAP) return;
+  stopReplay(false); if (!lampMap()) return;
   const key = val("[data-rsel]"), R = ROUTES[key] || [];
   if (R.length < 2) { toast("No day with two or more pinned lamps to replay.", "warn"); return; }
-  const bar = $("[data-replay]"); bar.hidden = false; clusterOn = false; const cc = $("[data-cluster]"); if (cc) cc.checked = false;
+  const bar = $("[data-replay]"); bar.hidden = false;
   const head = $("[data-rhead]"); if (head) head.textContent = key.replace("|", ", ");
-  const ns = "http://www.w3.org/2000/svg"; let path = $(".rpath", MAP), dot = $(".rdot", MAP);
-  if (!path) { path = document.createElementNS(ns, "path"); path.setAttribute("class", "rpath"); MAP.insertBefore(path, $(".pins", MAP)); dot = document.createElementNS(ns, "circle"); dot.setAttribute("class", "rdot"); dot.setAttribute("r", "8"); MAP.appendChild(dot); }
-  const xs = R.map(r => r.x), ys = R.map(r => r.y), x0 = Math.min(...xs) - 70, x1 = Math.max(...xs) + 70, y0 = Math.min(...ys) - 90, y1 = Math.max(...ys) + 60, w = Math.max(x1 - x0, (y1 - y0) / .62, 220);
-  setVB([(x0 + x1) / 2 - w / 2, (y0 + y1) / 2 - w * .31, w, w * .62], true);
+  LMAP.fitBounds(R.map(r => [r.lat, r.lon]), { padding: [60, 60], maxZoom: 18, animate: !RM() });
+  if (RLINE) RLINE.remove(); if (RDOT) RDOT.remove();
+  RLINE = LF().polyline([], { color: "#851C66", weight: 4, opacity: .85, dashArray: "8 6" }).addTo(LMAP);
+  RDOT = LF().circleMarker([R[0].lat, R[0].lon], { radius: 8, color: "#fff", weight: 3, fillColor: "#851C66", fillOpacity: 1 }).addTo(LMAP);
   let i = 0;
   const stepf = () => {
-    const r = R[i]; path.setAttribute("d", "M" + R.slice(0, i + 1).map(p => p.x + " " + p.y).join(" L")); dot.setAttribute("cx", r.x); dot.setAttribute("cy", r.y - 22);
-    $$(".pin.rcur", MAP).forEach(p => p.classList.remove("rcur")); const pin = $('.pin[data-i="' + CSS.escape(String(r.id)) + '"]', MAP); if (pin) pin.classList.add("rcur");
+    const r = R[i]; RLINE.addLatLng([r.lat, r.lon]); RDOT.setLatLng([r.lat, r.lon]);
     let cap = "Lamp " + r.num + " · " + r.comm + " · " + r.time, warn = false;
     if (r.km != null && r.min != null) { cap += " · " + r.km + " km in " + r.min + " min"; if (r.min > 0 && r.km / (r.min / 60) > 6) { warn = true; cap += " · fast for walking"; } if (r.min === 0 && r.km > 0.05) { warn = true; cap += " · same minute"; } }
     if (r.far && r.far > 500) { warn = true; cap += " · " + Math.round(r.far) + " m from the other " + r.comm + " lamps"; }
     const c = $("[data-rcap]"); c.textContent = cap; c.classList.toggle("warn", warn); $("[data-rprog]").value = Math.round(100 * (i + 1) / R.length);
     i++; if (i >= R.length) { clearInterval(rTimer); rTimer = null; c.textContent += " · end of the day"; }
   };
-  if (RM()) { i = R.length - 1; stepf(); return; } stepf(); rTimer = setInterval(stepf, 900);
+  if (RM()) { R.forEach((r, k) => { i = k; stepf(); }); return; } stepf(); rTimer = setInterval(stepf, 900);
 }
 function stopReplay(hide) {
   if (rTimer) { clearInterval(rTimer); rTimer = null; }
-  if (hide && MAP) { const b = $("[data-replay]"); if (b) b.hidden = true; const p = $(".rpath", MAP), d = $(".rdot", MAP); if (p) p.remove(); if (d) d.remove(); $$(".pin.rcur", MAP).forEach(p => p.classList.remove("rcur")); }
+  if (hide) { const b = $("[data-replay]"); if (b) b.hidden = true; if (RLINE) { RLINE.remove(); RLINE = null; } if (RDOT) { RDOT.remove(); RDOT = null; } }
+}
+/* the dashboard's map, and the small map on a lamp page */
+function dashMap() {
+  const el = $("[data-dashmap]"); if (!el || el.dataset.ready || !window.L || !window.SWMapBase || !el.clientWidth) return; el.dataset.ready = "1";
+  const m = newMap(el, "street"), pts = [];
+  PINNED.filter(L => L.proj === "solar").forEach(L => { pts.push([L.lat, L.lon]); LF().circleMarker([L.lat, L.lon], { radius: 6, color: "#fff", weight: 1.5, fillColor: COLS[L.st] || "#80868B", fillOpacity: .95 })
+    .bindTooltip("Lamp " + esc(L.num) + " · " + esc(L.comm)).on("click", () => openOnMap(L.id)).addTo(m); });
+  if (pts.length) m.fitBounds(pts, { padding: [30, 30], maxZoom: 15 }); else { m.setView([7.4, 4.8], 7); window.SWMapBase.note(m, "No lamp has a GPS pin yet."); }
+}
+function lampMini(scope) {
+  const el = $("[data-lampmini]", scope); if (!el || el.dataset.ready || !window.L || !window.SWMapBase) return; el.dataset.ready = "1";
+  const lat = +el.dataset.lat, lon = +el.dataset.lon, others = JSON.parse(el.dataset.others || "[]");
+  const m = newMap(el, "sat"), core = [[lat, lon]];
+  others.forEach(o => { LF().circleMarker([o.lat, o.lon], { radius: 6, color: "#fff", weight: 1.5, fillColor: COLS[o.st] || "#80868B", fillOpacity: .9 })
+    .bindTooltip("Lamp " + esc(o.num) + (o.m != null ? " · " + o.m + " m away" : "")).on("click", () => go("lamp/" + o.id)).addTo(m); if (o.m == null || o.m < 1500) core.push([o.lat, o.lon]); });
+  const me = LF().marker([lat, lon], { icon: LF().divIcon({ className: "lpin sel", iconSize: [30, 40], iconAnchor: [15, 38], html: '<span class="lpinb" style="--c:#851C66"><b>' + esc(el.dataset.num || "") + "</b></span>" }), zIndexOffset: 1000 }).addTo(m);
+  me.bindTooltip("Lamp " + esc(el.dataset.num) + ": this pin", { direction: "top", offset: [0, -36] });
+  if (el.dataset.near) { const n = JSON.parse(el.dataset.near); LF().polyline([[lat, lon], [n.lat, n.lon]], { color: "#C8323B", weight: 2.5, dashArray: "7 6" }).addTo(m)
+    .bindTooltip(Math.round(n.m) + " m to lamp " + esc(n.num), { permanent: true, direction: "center", className: "maplbl" }); }
+  const fit = () => { if (!el.clientWidth) return; m.invalidateSize(); if (core.length > 1) m.fitBounds(core, { padding: [40, 40], maxZoom: 18 }); else m.setView([lat, lon], 17); };
+  fit(); if (window.ResizeObserver) { let was = el.clientWidth > 0; new ResizeObserver(() => { const now = el.clientWidth > 0; if (now && !was) fit(); was = now; }).observe(el); }
 }
 
 /* ---------- lamp profile */
@@ -807,11 +879,8 @@ document.addEventListener("click", e => {
   if (t.closest("[data-route]")) replay();
   if (t.closest("[data-rstop]")) stopReplay(true);
   const cm = t.closest(".commlist li[data-comm]"); if (cm) zoomComm(cm.dataset.comm);
-  const cl = t.closest(".lampmap.full .cluster"); if (cl) { zoomComm(cl.dataset.comm); return; }
-  const pn = t.closest(".lampmap.full .pin"); if (pn && !dragMoved) { showPop(pn); return; }
-  const lp = t.closest(".lampmap.lamp .pin, .lampmap.mini .pin"); if (lp && lp.dataset.i) { openOnMap(lp.dataset.i); return; }
   if (t.closest("[data-closepop]")) { hidePop(); return; }
-  const pz = t.closest("[data-popzoom]"); if (pz) { const L = lampById(pz.dataset.popzoom); if (L) zoomComm(L.comm); return; }
+  const pz = t.closest("[data-popzoom]"); if (pz) { const L = lampById(pz.dataset.popzoom); if (L && LMAP) { LMAP.setView([L.lat, L.lon], 18, { animate: !RM() }); setTimeout(() => showPop(L.id), 400); } return; }
   if (!t.closest(".pinpop")) hidePop();
 });
 document.addEventListener("keydown", e => {
