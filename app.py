@@ -81,7 +81,7 @@ U = users_mod.Users(S)
 CUR = threading.local()                 # who is signed in, for this request
 LAST_WHO = [""]                         # the last person who used the app (shown to teammates)
 COOKIE = "pp_session"
-PUBLIC = ("/login", "/setup", "/health", "/api/quit", "/favicon.ico", "/app/close/status")
+PUBLIC = ("/login", "/setup", "/health", "/version.js", "/api/quit", "/favicon.ico", "/app/close/status")
 ADMIN_ONLY = ("/api/assign", "/api/statusnames", "/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines",
               "/api/team/connect", "/api/team/leave", "/api/backup", "/api/restore", "/api/update/publish", "/api/update/install")
 
@@ -1986,6 +1986,12 @@ def audit_export():
 def api_job():
     """Progress of the photo and number checks that run after an upload (the progress line at the top)."""
     return jsonify(W.job())
+
+
+@app.route("/version.js")
+def version_js():
+    """Read by the start page (opened from the disk), which waits until the version that is starting answers."""
+    return Response(f"window.PPRUNNING={json.dumps(VERSION)};", mimetype="application/javascript", headers={"Cache-Control": "no-store"})
 
 
 @app.route("/health")

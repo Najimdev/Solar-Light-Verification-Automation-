@@ -214,7 +214,7 @@ def main():
             report += [dict(f, page="close", size=tag) for f in pg.evaluate(FIND)]
             if tag == "1366x768":
                 log_shot(pg, f"{tag} close")
-            pg.route("**/static/brand/logo.png?ping=*", lambda r: r.abort())
+            pg.route("**/version.js*", lambda r: r.abort())
             pg.goto(base + "static/premium/loading.html")
             pg.wait_for_timeout(1200)
             report += [dict(f, page="start page", size=tag) for f in pg.evaluate(FIND)]

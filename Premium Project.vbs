@@ -34,6 +34,9 @@ If Running() And RunningVersion() = ThisVersion() Then
   WScript.Quit 0
 End If
 
+' An older copy still running from before an update: stop it first, so the start page never opens the old version.
+If Running() Then StopOld()
+
 If Not fso.FolderExists(root) Then fso.CreateFolder root
 If Not fso.FolderExists(logs) Then fso.CreateFolder logs
 
@@ -52,7 +55,7 @@ If fso.FileExists(loading) Then
   st.WriteLine "window.PPSTATUS=null;"
   st.Close
   Set st = fso.CreateTextFile(root & "\loading\port.js", True)
-  st.WriteLine "window.PPPORT=" & port & ";"
+  st.WriteLine "window.PPPORT=" & port & ";window.PPVERSION=" & q & ThisVersion() & q & ";"
   st.Close
   If Err.Number = 0 Then
     sh.Run q & root & "\loading\loading.html" & q
@@ -104,6 +107,22 @@ Function RunningVersion()
   End If
   Err.Clear
 End Function
+
+Sub StopOld()
+  ' asks the running copy to stop (copies from 1.2 on have /api/quit), then waits up to 15 seconds
+  Dim http, n
+  On Error Resume Next
+  Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
+  http.SetTimeouts 1500, 1500, 1500, 3000
+  http.Open "POST", "http://127.0.0.1:" & port & "/api/quit", False
+  http.Send ""
+  Err.Clear
+  For n = 1 To 30
+    WScript.Sleep 500
+    If Not Running() Then Exit For
+  Next
+  Err.Clear
+End Sub
 
 Function ThisVersion()
   ThisVersion = Trim(Replace(Replace(ReadText(here & "\VERSION"), vbCr, ""), vbLf, ""))
