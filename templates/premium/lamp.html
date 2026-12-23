@@ -1,5 +1,5 @@
 {% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}
-{% set SECS = [('num','hash','Lamp number'),('comm','users','Community'),('pin','pin','Pin'),('photo','camera','Photos'),('tamper','shield','Tamper check'),('alloc','lamp','Allocation')] %}
+{% set SECS = [('num','hash','Lamp number'),('comm','users','Community'),('pin','pin','Pin'),('photo','camera','Photos'),('cond','check','Condition')] %}
 {% macro secal(sec) %}{{ L.alerts|selectattr('sec','equalto',sec)|list }}{% endmacro %}
 {% macro flag(a) -%}
 <div class="flag sev-{{ a.sev }}{{ ' decided is-' ~ a.dec if a.dec }}" data-flag data-alert="{{ a.id }}"><span class="sevdot"></span><span class="msg"><b class="subj">{{ a.title }}.</b> {{ a.text }}{% if a.action %} Coordinator must: {{ a.action|lower if a.action[0] != a.action[0]|lower else a.action }}{% endif %}{% if a.sev == 'High' %} <span class="surechip">High confidence</span>{% endif %}</span>
@@ -11,8 +11,12 @@
 {% macro tile(sec, ic, title) -%}
 {% set al = L.alerts|selectattr('sec','equalto',sec)|list %}{% set op = al|rejectattr('dec')|list %}{% set hi = al|rejectattr('dec','equalto','cleared')|selectattr('sev','equalto','High')|list %}
 {% set v = 'Fail' if hi else ('Partial' if al|rejectattr('dec','equalto','cleared')|list else 'Pass') %}
-<a href="#sec-{{ sec }}" class="sumtile v-{{ v }}{{ ' hasopen' if op }}" data-tile="{{ sec }}"><span class="sumt">{{ si(ic,16) if ic in ('lamp','camera','hash') else icon(ic,16) }} {{ title }}</span>
-<span class="vchip v-{{ v }}">{{ {'Pass':'OK','Fail':'Problem','Partial':'Partly OK'}[v] }}</span><b class="tilecount{{ '' if op else ' none' }}">{{ (op|length ~ ' open') if op else ('Decided' if al else '') }}</b><small>{{ caller() }}</small></a>
+{# 1.9: one plain answer per check: what was checked, the answer in two words, what was found, and what is left to decide #}
+<a href="#sec-{{ sec }}" class="sumtile ctile v-{{ v }}{{ ' hasopen' if op }}" data-tile="{{ sec }}">
+<span class="ctop"><i class="cic">{% if v == 'Pass' %}{{ icon('check',14) }}{% else %}{{ icon('alert',14) }}{% endif %}</i><span class="cname">{{ title }}</span></span>
+<b class="cverdict">{{ {'Pass':'Looks right','Fail':'Problem','Partial':'Have a look'}[v] }}</b>
+<small class="cline">{{ caller() }}</small>
+<span class="tilecount{{ '' if op else ' none' }}">{{ (op|length ~ ' to decide') if op else ('Decided' if al else 'Nothing to decide') }}</span></a>
 {%- endmacro %}
 {% set nopen = L.alerts|rejectattr('dec')|list|length %}{% set ndec = L.alerts|selectattr('dec')|list|length %}
 <div class="rvstick" data-cap="{{ L.id }}" data-num="{{ L.num }}" data-stage="{{ L.stage }}" data-prev="{{ prev_id }}" data-next="{{ next_id }}">
@@ -30,12 +34,11 @@
 </div>
 <div class="rvtop">
 <nav class="rvsum">
-  {% call tile('num','hash','Lamp number') %}{% if L.ocr.status == 'match' %}Read {{ L.ocr.read }} on the pole, {{ L.ocr.conf }}% sure{% elif L.ocr.status == 'mismatch' %}Pole reads {{ L.ocr.read }}, {{ L.num }} typed{% elif L.ocr.status == 'unreadable' %}Not readable in the photos{% elif not ocr_ok %}Not read: Tesseract not installed{% else %}Number not read yet{% endif %}{% endcall %}
+  {% call tile('num','hash','Lamp number') %}{% if L.ocr.status == 'match' %}Read {{ L.ocr.read }} on the pole, {{ L.ocr.conf }}% sure{% elif L.ocr.status == 'mismatch' %}Pole reads {{ L.ocr.read }}, {{ L.num }} typed{% elif L.ocr.status == 'unreadable' %}Not readable in the photos{% elif not ocr_ok %}Not read: Tesseract not installed{% else %}Number not read yet{% endif %}{% if used > 1 %} · on {{ used }} lamps{% endif %}{% endcall %}
   {% call tile('comm','users','Community') %}{{ L.comm }}{% if comm %}, as allocated to {{ comm.group }}{% else %}: not in the allocation{% endif %}{% endcall %}
   {% call tile('pin','pin','Pin') %}{% if L.far_m %}{{ L.far_m }} m from the other {{ L.comm }} lamps{% elif L.lat is none %}No pin{% else %}Among the {{ L.comm }} lamps{% endif %}{% endcall %}
   {% call tile('photo','camera','Photos') %}{{ L.photos.values()|selectattr('present')|list|length }} of {{ L.photos|length }} photos present{% endcall %}
-  {% call tile('tamper','shield','Tamper check') %}{% set vs = L.photo_report.values()|map(attribute='verdict')|list %}{{ 'Something to ask about' if 'suspect' in vs or 'check' in vs else 'No sign of tampering found' }}{% endcall %}
-  {% call tile('alloc','lamp','Allocation') %}In range {{ settings.lamp_min }} to {{ settings.lamp_max }}, used {{ used }} time{{ 's' if used != 1 }}{% endcall %}
+  {% call tile('cond','check','Condition') %}{% if L.condition %}{{ L.condition }}{% else %}Not given in SW Maps{% endif %}{% if L.note %} · farmer: "{{ L.note|truncate(60) }}"{% endif %}{% endcall %}
 </nav>
 <div class="rvdec"><div class="rvdechead"><span class="lbl">Your decision</span><button type="button" class="ghost small" data-nextopen>Next open</button></div>
 <a class="issuecount{{ ' alldone' if not nopen }}" href="#flagged-l"><span>Issues decided</span><b data-decided>{{ ndec }} / {{ L.alerts|length }}</b><small>Decide each flag, then submit</small></a></div>
@@ -119,7 +122,7 @@
   <div class="headactions">{% if nb %}<button type="button" class="ghost small newfeat" data-feat="F2" data-sbs>{{ si('compare',14) }} Compare with lamp {{ nb.num }} <span class="newtag">New</span></button>{% endif %}</div></div>
   <div class="picstrip two">
     {% for slot, ph in L.photos.items() %}{% set rep = L.photo_report.get(slot) %}<div class="pic lamppic"><div class="picthumb" data-zoomable title="Click to zoom">{% if ph.present %}<img src="/photo/{{ L.id }}/{{ slot|urlencode }}" alt="{{ slot }} photo of lamp {{ L.num }}" loading="lazy">{% else %}<div class="nophoto">{{ si('camera',26) }}<span>Missing</span></div>{% endif %}</div>
-    <b>{{ slot }}</b> {% if rep %}<span class="badge {{ 'Clean' if rep.verdict == 'consistent' else 'Critical' if rep.verdict == 'suspect' else 'Check' }}">{{ {'consistent':'no sign of tampering','suspect':'worth asking about','check':'worth a look'}.get(rep.verdict, rep.verdict) }}</span>{% elif not ph.present %}<span class="badge Critical">missing</span>{% endif %}</div>{% endfor %}
+    <b>{{ slot }}</b> {% if rep and settings.chk_tamper %}<span class="badge {{ 'Clean' if rep.verdict == 'consistent' else 'Critical' if rep.verdict == 'suspect' else 'Check' }}">{{ {'consistent':'no sign of tampering','suspect':'worth asking about','check':'worth a look'}.get(rep.verdict, rep.verdict) }}</span>{% elif not ph.present %}<span class="badge Critical">missing</span>{% endif %}</div>{% endfor %}
   </div>
   {% if nb %}<div class="sbsbox" data-sbsbox hidden><p class="small"><b>Side by side:</b> lamp {{ L.num }} and lamp {{ nb.num }} (the nearest {{ L.comm }} lamp). A reused photo shows by eye; the same-photo check also compares every photo's fingerprint.</p>
   <div class="picstrip two">{% for slot, ph in L.photos.items() %}{% if loop.first %}<div class="pic lamppic"><div class="picthumb" data-zoomable>{% if ph.present %}<img src="/photo/{{ L.id }}/{{ slot|urlencode }}" alt="Lamp {{ L.num }} {{ slot }}">{% endif %}</div><b>Lamp {{ L.num }} · {{ slot }}</b></div>{% endif %}{% endfor %}
@@ -127,8 +130,18 @@
   {% set al = L.alerts|selectattr('sec','equalto','photo')|list %}{% if al %}<div class="secissues"><div class="flaggrid">{% for a in al %}{{ flag(a) }}{% endfor %}</div></div>{% endif %}
 </section>
 
-<section class="card rvsec" id="sec-tamper"><button type="button" class="foldbtn" data-foldbtn></button>
-  <div class="sechead"><h2><span class="secnum">5</span> Tamper check</h2><span class="muted small">Does each photo's file agree with itself and with the export?</span></div>
+<section class="card rvsec" id="sec-cond"><button type="button" class="foldbtn" data-foldbtn></button>
+  <div class="sechead"><h2><span class="secnum">5</span> Condition and farmer feedback</h2><span class="muted small">What the field assistant recorded about the lamp at installation</span></div>
+  <div class="condgrid">
+    <div class="kv"><small>Condition at installation</small><b>{{ L.condition or 'Not given in SW Maps' }}</b></div>
+    <div class="kv"><small>Farmer feedback</small><b>{% if L.note %}"{{ L.note }}"{% else %}<span class="muted">None recorded</span>{% endif %}</b></div>
+    {% if mon and mon.hist.get(L.n|string) and mon.hist[L.n|string].last %}{% set lv = mon.hist[L.n|string].last %}<div class="kv"><small>Latest monitoring visit</small><b>{{ slabel.get(lv.state, 'State not given') }}</b> <a class="small" href="#survey/{{ lv.id }}" data-go="survey/{{ lv.id }}">Open the survey</a></div>{% endif %}
+  </div>
+  {% set al = L.alerts|selectattr('sec','equalto','cond')|list %}{% if al %}<div class="secissues"><div class="flaggrid">{% for a in al %}{{ flag(a) }}{% endfor %}</div></div>{% endif %}
+</section>
+
+{% if settings.chk_tamper %}<section class="card rvsec" id="sec-tamper"><button type="button" class="foldbtn" data-foldbtn></button>
+  <div class="sechead"><h2><span class="secnum">6</span> Tamper check</h2><span class="muted small">Does each photo's file agree with itself and with the export?</span></div>
   <div class="tline newfeat" data-feat="F3"><span class="newtag">New</span>
     <ol class="tsteps">{% for slot, rep in L.photo_report.items() %}{% set f = rep.facts %}
     {% if f.taken %}<li class="ok"><b>{{ (f.taken|string)[11:19] or f.taken }}</b><span>{{ slot }} taken (camera clock)</span></li>{% endif %}
@@ -140,14 +153,12 @@
   {% for slot, rep in L.photo_report.items() %}{% set f = rep.facts %}<table class="tbl compact small"><tr><th colspan="2">{{ slot }} · {{ rep.file }}</th></tr><tr><td class="muted">Camera</td><td>{{ f.make }} {{ f.model }}</td></tr><tr><td class="muted">Taken</td><td>{{ f.taken or '—' }}</td></tr><tr><td class="muted">Software</td><td>{{ f.software or '—' }}</td></tr><tr><td class="muted">Size</td><td>{{ f.width }} × {{ f.height }}, {{ ((f.bytes or 0)/1024)|round|int }} KB</td></tr><tr><td class="muted">SHA-256</td><td><code class="sha">{{ (f.sha256 or '')[:16] }}</code></td></tr></table>{% endfor %}</details>
 </section>
 
+{% endif %}
+
 <section class="card rvsec folded" id="sec-fix"><button type="button" class="foldbtn" data-foldbtn></button>
-  <div class="sechead"><h2><span class="secnum">{{ icon('gear',14) }}</span> Wrong field assistant or not a real lamp?</h2><span class="muted small">These change the app's lists only, never the SW Maps file</span></div>
+  <div class="sechead"><h2><span class="secnum">{{ icon('gear',14) }}</span> Not a real lamp?</h2><span class="muted small">These change the app's lists only, never the SW Maps file</span></div>
   <div class="cols">
-  <form class="subsec" data-apiform="/api/lampfix"><input type="hidden" name="action" value="fa"><input type="hidden" name="cap" value="{{ L.id }}">
-    <h3>Reassign the field assistant</h3><p class="small muted">SW Maps says <b>{{ L.fa_typed or 'nobody' }}</b>{% if L.fa != L.fa_typed %}; counted for <b>{{ L.fa }}</b>{% endif %}. Use it when a phone was shared or the wrong name was picked.</p>
-    <div class="formrow"><label>Right field assistant<input name="fa" list="fa-list-{{ L.id }}" value="{{ L.fa }}" required></label><datalist id="fa-list-{{ L.id }}">{% for x in fas %}<option value="{{ x }}">{% endfor %}</datalist></div>
-    <div class="btnrow"><button type="submit" class="small ghost">Save</button></div></form>
-  <form class="subsec" data-apiform="/api/lampfix"><input type="hidden" name="action" value="inactive"><input type="hidden" name="cap" value="{{ L.id }}">
+<form class="subsec" data-apiform="/api/lampfix"><input type="hidden" name="action" value="inactive"><input type="hidden" name="cap" value="{{ L.id }}">
     <h3>Mark inactive</h3><p class="small muted">For a test capture or a lamp taken back: it leaves every list and count, and waits under SW Maps uploads, Inactive lamps.</p>
     <div class="formrow"><label>Why<input name="why" placeholder="for example test capture" required></label></div>
     <div class="btnrow"><button type="submit" class="small danger">Mark inactive</button></div></form>

@@ -153,7 +153,7 @@ def analyse(exports, comms, templates, places=None, settings=None, ocr_cache=Non
         c["group"] = (comm.group if comm else c["group_typed"].title())
         if not c["community_typed"].strip():
             add("High", "community_blank", c, "No community was typed for this lamp.", "Say which community this lamp is in.")
-        elif not comm:
+        elif not comm and comms:            # with no allocation list loaded there is nothing to compare with
             add("High", "community_unknown", c, f"The community \"{c['community_typed']}\" is not an allocated community (closest spelling match {score:.0%}).",
                 "Say where the lamp is, or correct the community name; if the community should be added, tell M&E.", typed=c["community_typed"])
         elif how == "similar spelling":
@@ -185,6 +185,19 @@ def analyse(exports, comms, templates, places=None, settings=None, ocr_cache=Non
                 add("High" if far > 25 else "Medium", "lamp_twice", c,
                     f"Lamp {c['lamp_typed']} was captured {len(cs)} times{where} (at {', '.join(format(o['time'], '%d %b %H:%M') for o in cs if o['time'])}).",
                     "Say which record is right and delete or correct the other; if two poles carry the same number, say so.", c["comm_obj"], key=str(n))
+
+    # ---- lamp condition at installation (the template's condition field, e.g. "Good - Lights up at night")
+    for c in caps:
+        cond = str(c.get("condition") or "").strip()
+        low = cond.lower()
+        if not cond:
+            continue
+        if low.startswith("bad") or "not working" in low:
+            add("High", "lamp_condition_bad", c, f"Condition at installation: \"{cond}\".",
+                "Say whether the lamp was repaired or replaced; if not, log a repair.", c["comm_obj"], typed=cond)
+        elif low.startswith("poor") or "one day" in low or low.startswith("dim"):
+            add("Medium", "lamp_condition_poor", c, f"Condition at installation: \"{cond}\".",
+                "Ask whether the lamp needs a repair visit.", c["comm_obj"], typed=cond)
 
     # ---- pins
     cluster = defaultdict(list)

@@ -48,7 +48,13 @@ def test_engine_on_sample_files(demo, tmp_path):
     W.invalidate()
     items, _ = W.items("solar")
     codes = {a["code"] for L in items for a in L["alerts"]}
-    assert {"lamp_twice", "pin_far", "photo_same_file", "photo_missing", "pin_weak"} <= codes
+    assert {"lamp_twice", "pin_far", "photo_same_file", "photo_missing"} <= codes
+    assert not codes & {"pin_weak", "capture_too_quick", "travel_impossible", "place_not_near"}   # extra checks are off by default (1.9)
+    W.save_settings("solar", {"chk_gps": True})
+    W.invalidate()
+    assert "pin_weak" in {a["code"] for L in W.items("solar")[0] for a in L["alerts"]}             # and come back when switched on
+    W.save_settings("solar", {"chk_gps": False})
+    W.invalidate()
     assert "photo_different_style" not in codes                              # sample photos are all alike in format
     dest = W.template_dir("solar") / "m.swmt"
     dest.write_bytes((demo / "3_monitoring_template_SAMPLE.swmt").read_bytes())

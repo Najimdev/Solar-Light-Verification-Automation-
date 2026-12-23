@@ -8,7 +8,7 @@ from solar import ocr
 from . import db as dbm
 from . import mapsvg
 from . import monitor as mon_mod
-from .work import CHECKS, fmt_day
+from .work import CHECKS, EXTRA_CHECKS, fmt_day
 
 FEATS = [dict(id="F1", name="Zoomable number cut-out", what="See the exact part of the photo the reader used, zoom in, and read it again.", go="lamp"),
          dict(id="F2", name="Side-by-side photos", what="Put this lamp's photos next to the nearest lamp's, to spot a reused photo by eye.", go="lamp"),
@@ -294,7 +294,7 @@ def build(W, user):
                issues=issues, funnel=funnel, prio=prio, days=days, pending=pending, exports=exports, aside=aside, sealed=sealed, to_seal=to_seal,
                audit=audit, audit_ok=ok_chain, audit_bad=bad, feats=FEATS, mon=mon, states=mon_mod.STATES, slabel=mon_mod.SLABEL, uses_all=mon_mod.USES,
                reports=reports, held=held, sendback=sb, sb_by_export=dict(sb_by_export), emails=emails, J=J, jgroups=jgroups, jemails=jemails,
-               map_full=map_full, map_mini=map_mini, routes=routes, route_keys=route_keys, tpages=tpages, dbfiles=dbfiles, settings=st, checks=CHECKS,
+               map_full=map_full, map_mini=map_mini, routes=routes, route_keys=route_keys, tpages=tpages, dbfiles=dbfiles, settings=st, checks=CHECKS, extra_checks=EXTRA_CHECKS,
                ocr_ok=ocr.available(), places_ok=W.places.ready, alloc_info=w["info"], problems=w["problems"], counts=counts, bell=bell,
                navgroups=nav(counts), groups_js=nav_js(counts), today=date.today(), stage_label=dbm.STAGE_LABEL, appfields=mon_mod.APPFIELDS,
                nopole=[L for L in cap if any(a["code"] == "photo_no_pole" and a["dec"] != "cleared" for a in L["alerts"])][:8])

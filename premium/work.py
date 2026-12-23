@@ -34,6 +34,7 @@ TITLE = {
     "photo_same_as_other_slot": "Both photos the same", "photo_blurred": "Blurred photo", "photo_dark": "Dark photo",
     "photo_editing_software": "Photo edited", "photo_modified_after_taken": "Photo changed after it was taken",
     "photo_no_pole": "No pole in the photo", "lamp_number_used_twice": "Same lamp number twice",
+    "lamp_condition_bad": "Lamp not working at installation", "lamp_condition_poor": "Lamp in poor condition at installation",
 }
 SECTION = {"lamp": "num", "community": "comm", "group": "comm", "pin": "pin", "travel": "pin", "capture": "pin", "place": "comm",
            "photo": "photo", "export": "tamper"}
@@ -41,16 +42,20 @@ TAMPER = ("photo_editing_software", "photo_modified_after_taken", "photo_exif_vs
           "photo_different_style", "photo_photo_after_point", "photo_photo_before_point", "photo_no_time_in_name",
           "photo_unreadable_file", "photo_files_saved_apart")
 CHECKS = [  # name on the Settings page, setting key, alert codes it raises
+    # core checks (1.9): the lamp itself, where it is, its photos and its condition
     ("Lamp number reader", "chk_ocr", ("lamp_number_mismatch", "lamp_number_unreadable")),
+    ("Lamp condition at installation", "chk_condition", ("lamp_condition_bad", "lamp_condition_poor")),
     ("Pin far from community", "chk_far", ("pin_far",)),
     ("Same pin twice", "chk_same_pin", ("pin_same_spot",)),
-    ("Weak GPS", "chk_gps", ("pin_weak", "pin_few_satellites", "pin_no_fix")),
-    ("Too quick / impossible travel", "chk_travel", ("capture_too_quick", "travel_impossible")),
     ("Same photo on two lamps", "chk_same_photo", ("photo_same_file", "photo_same_picture", "photo_same_as_other_slot")),
+    # extra checks from the card app: off unless switched on in Settings
+    ("Weak GPS", "chk_gps", ("pin_weak", "pin_few_satellites", "pin_no_fix")),
+    ("Too quick / impossible travel between an enumerator's lamps", "chk_travel", ("capture_too_quick", "travel_impossible")),
     ("Photo tamper check", "chk_tamper", TAMPER + ("photo_blurred", "photo_dark")),
     ("Place list check", "chk_places", ("place_not_near",)),
     ("No pole in the photo (R17)", "chk_nopole", ("photo_no_pole",)),
 ]
+EXTRA_CHECKS = ("chk_gps", "chk_travel", "chk_tamper", "chk_places", "chk_nopole")   # off by default since 1.9
 ACTION_NOPOLE = "Retake the Full picture so the pole and lamp are in it."
 
 
@@ -141,8 +146,10 @@ def title(code):
 def section(code):
     if code in TAMPER or code.startswith("export_"):
         return "tamper"
+    if code.startswith("lamp_condition"):
+        return "cond"
     if code == "lamp_range":
-        return "alloc"
+        return "num"
     for k, v in SECTION.items():
         if code.startswith(k):
             return v
@@ -191,6 +198,23 @@ class Work:
         self.nopole_cache = KeptCache(store, "nopole")
         self.nopole_scores = KeptCache(store, "nopole_score")   # capture id -> score, for learning from reviewers
         self.inactive_cache = {}
+        self._core_checks_once()
+
+    def _core_checks_once(self):
+        """1.9: checks focus on the lamp, where it is, its photos and its condition. The extra card-app checks are
+        switched off once on laptops that already had them on; anyone can switch them back on in Settings."""
+        try:
+            if self.S.get("checks_v19"):
+                return
+            keys = ["settings"] + [f"settings:{p['key']}" for p in self.D.projects() if p["key"] != "solar"]
+            for k in keys:
+                cur = self.S.get(k, {})
+                if cur:
+                    cur.update({x: False for x in EXTRA_CHECKS})
+                    self.S.put(k, cur)
+            self.S.put("checks_v19", True)
+        except Exception:                      # noqa: BLE001  (a fresh laptop has nothing to change)
+            pass
 
     # ---- settings (per project; Solar Light's keep the names the first version used)
     def settings(self, project="solar"):
@@ -200,7 +224,7 @@ class Work:
         else:
             base.update(self.S.get(f"settings:{project}", {}))
         for _, key, _ in CHECKS:
-            base.setdefault(key, key not in ("chk_places",))
+            base.setdefault(key, key not in EXTRA_CHECKS)
         base.setdefault("round_months", [3, 6, 12])
         base.setdefault("window_days", 21)
         base.setdefault("ocr_conf", 70)

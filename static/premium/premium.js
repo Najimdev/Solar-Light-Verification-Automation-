@@ -244,7 +244,7 @@ function counts() {
   const ic_ = $(".issuecount", page); if (ic_) ic_.classList.toggle("alldone", d === total);
   const fo = $("[data-fopen]", page); if (fo) fo.textContent = total - d;
   $$('[data-stagebtn][data-gonext]', page).forEach(b => { if (b.dataset.stagebtn === "returned") return; b.classList.toggle("ready", d === total); b.setAttribute("aria-disabled", d === total ? "false" : "true"); });
-  $$(".sumtile.hasopen", page).forEach(tl => { const s = $("#sec-" + tl.dataset.tile, page); const open = s ? $$(".flag:not(.decided)", s).length : 0; const c = $(".tilecount", tl); if (c) c.textContent = open ? open + " open" : "Decided"; tl.classList.toggle("decided", !open); });
+  $$(".sumtile.hasopen", page).forEach(tl => { const s = $("#sec-" + tl.dataset.tile, page); const open = s ? $$(".flag:not(.decided)", s).length : 0; const c = $(".tilecount", tl); if (c) c.textContent = open ? open + " to decide" : "Decided"; tl.classList.toggle("decided", !open); });
 }
 function decide(btn) {
   const k = btn.dataset.fact, alert = btn.dataset.alert, cap = btn.closest("[data-wholefile]") ? "" : (stick().dataset ? stick().dataset.cap : "");

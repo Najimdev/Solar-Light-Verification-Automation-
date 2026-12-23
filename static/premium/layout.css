@@ -236,3 +236,28 @@ td.acts{white-space:normal}
 @media (min-width:701px){.pg{padding-left:0;padding-right:0}.grouptabs{margin-left:0;margin-right:0}}
 /* 1.9: numbered stops of the enumerator's route on the lamp page map */
 .rstep b{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#F28B2D;color:#fff;font-size:10.5px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.swhead{margin:14px 0 6px;font-size:13px;text-transform:none;letter-spacing:0;color:var(--ink)}
+/* 1.9 lamp page: one plain tile per core check (lamp number, community, pin, photos, condition) */
+.rvstick .rvtop{grid-template-columns:minmax(0,1fr) 340px}
+.rvstick .rvtop .rvsum,.rvstick .rvsum{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:1500px){.rvstick .rvtop{grid-template-columns:1fr}}
+@media (max-width:1100px){.rvstick .rvtop .rvsum,.rvstick .rvsum{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:700px){.rvstick .rvtop .rvsum,.rvstick .rvsum{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rvstick .rvsum a.ctile{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:4px!important;padding:12px 14px!important;
+  border:1px solid var(--line)!important;border-left:4px solid var(--good)!important;box-shadow:var(--shadow)!important;background:#fff!important;min-width:0}
+.rvstick .rvsum a.ctile.v-Partial{border-left-color:var(--orange)!important}
+.rvstick .rvsum a.ctile.v-Fail{border-left-color:var(--bad)!important}
+.rvstick .rvsum a.ctile.on{box-shadow:0 0 0 2px var(--plum) inset,var(--shadow)!important}
+.ctile::before,.ctile::after{display:none!important}
+.ctile .ctop{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);min-width:0}
+.ctile .cname{min-width:0;white-space:normal;line-height:1.2}
+.ctile .cic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--good-l,#E6F4EC);color:var(--good)}
+.ctile.v-Partial .cic{background:var(--warn-l,#FFF1E3);color:#B35A00}
+.ctile.v-Fail .cic{background:var(--bad-l,#FDECEC);color:var(--bad)}
+.ctile .cverdict{font-size:17px;line-height:1.2;color:var(--good)}
+.ctile.v-Partial .cverdict{color:#B35A00}.ctile.v-Fail .cverdict{color:var(--bad)}
+.rvstick .ctile small.cline{display:block!important;-webkit-line-clamp:unset;font-size:12.5px;line-height:1.35;color:var(--muted);overflow:visible}
+.rvstick.stuck .ctile small.cline{display:none!important}
+.ctile .tilecount{margin-top:auto;font-size:12px;font-weight:700;color:var(--plum);animation:none!important}
+.ctile .tilecount.none{color:var(--muted);font-weight:600}
+.condgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:4px 0 10px}
