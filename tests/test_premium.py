@@ -767,6 +767,8 @@ def test_sign_out_and_close_the_app(client):
         app.CLOSING.update(on=False, done=False, steps=[])
         app.app.config["TESTING"] = False
     assert (Path(app.__file__).parent / "static" / "premium" / "loading.html").exists()     # the card app's start page
+    r = c.get("/version.js")                                                    # the start page waits for this version
+    assert r.status_code == 200 and app.VERSION in r.get_data(as_text=True) and "no-store" in r.headers["Cache-Control"]
 
 
 def test_home_counts_lamps_still_at_the_upload_check(demo, tmp_path):

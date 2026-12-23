@@ -34,16 +34,17 @@
   <div class="bar"><i></i></div>
   <div class="step" id="step">Starting the app on this laptop</div>
   <div class="slow" id="slow">It is taking longer than usual. The first start on a laptop installs what the app needs and can take a few minutes; a black window then shows the progress. If nothing happens, open <b>Premium Project (troubleshoot)</b> from the Start menu.</div>
-  <small id="clock"></small>
+  <small id="clock"></small><small id="ver"></small>
 </div>
 <script>
 (function () {
-  var port = 5057, started = Date.now(), done = false, status = null;
+  var port = 5057, started = Date.now(), done = false, status = null, waitOld = "";
   var steps = [[0, "Starting the app on this laptop"], [8, "Loading the lamps and the team's work"], [25, "Almost ready"]];
   function tick() {
     var s = (Date.now() - started) / 1000, label = steps[0][1];
     steps.forEach(function (x) { if (s >= x[0]) label = x[1]; });
     if (status && status.text) label = status.text;      // what start.bat is doing (installing on a first start)
+    if (waitOld) label = waitOld;
     document.getElementById("step").textContent = label + "…";
     document.getElementById("clock").textContent = Math.round(s) + " s";
     if (s > (status && status.state === "setup" ? 600 : 120)) document.getElementById("slow").style.display = "block";
@@ -55,19 +56,26 @@
     el.onerror = function () { el.remove(); };
     document.head.appendChild(el);
   }
-  // an image from the app: it loads as soon as the app answers (works from a page opened from the disk)
+  // the app's version.js loads as soon as the app answers (works from a page opened from the disk). It opens the
+  // app only when the version that answers is the one being started, so an older copy still closing never shows.
   function probe() {
     if (done) return;
-    var img = new Image();
-    img.onload = function () {
-      if (done) return; done = true;
+    window.PPRUNNING = null;
+    var el = document.createElement("script");
+    el.src = "http://127.0.0.1:" + port + "/version.js?t=" + Date.now();
+    el.onload = function () {
+      el.remove(); if (done) return;
+      var v = window.PPRUNNING, want = window.PPVERSION;
+      if (want && v && v !== want) { waitOld = "Closing the older version (" + v + ") so version " + want + " can open"; setTimeout(probe, 700); return; }
+      done = true;
+      document.getElementById("ver").textContent = v ? "Version " + v : "";
       document.getElementById("step").textContent = "Ready. Opening the app…";
       setTimeout(function () { location.replace("http://127.0.0.1:" + port + "/"); }, 300);
     };
-    img.onerror = function () { setTimeout(probe, 700); };
-    img.src = "http://127.0.0.1:" + port + "/static/brand/logo.png?ping=" + Date.now();
+    el.onerror = function () { el.remove(); setTimeout(probe, 700); };
+    document.head.appendChild(el);
   }
-  readFile("port.js", function () { if (window.PPPORT) port = window.PPPORT; probe(); });
+  readFile("port.js", function () { if (window.PPPORT) port = window.PPPORT; if (window.PPVERSION) document.getElementById("ver").textContent = "Starting version " + window.PPVERSION; probe(); });
   setTimeout(function () { if (!done) probe(); }, 1500);     // no port.js: the usual port
   tick(); setInterval(tick, 1000);
   setInterval(function () { readFile("status.js", function () { status = window.PPSTATUS || null; }); }, 1000);
