@@ -48,7 +48,13 @@ def test_engine_on_sample_files(demo, tmp_path):
     W.invalidate()
     items, _ = W.items("solar")
     codes = {a["code"] for L in items for a in L["alerts"]}
-    assert {"lamp_twice", "pin_far", "photo_same_file", "photo_missing", "pin_weak"} <= codes
+    assert {"lamp_twice", "pin_far", "photo_same_file", "photo_missing"} <= codes
+    assert not codes & {"pin_weak", "capture_too_quick", "travel_impossible", "place_not_near"}   # extra checks are off by default (1.9)
+    W.save_settings("solar", {"chk_gps": True})
+    W.invalidate()
+    assert "pin_weak" in {a["code"] for L in W.items("solar")[0] for a in L["alerts"]}             # and come back when switched on
+    W.save_settings("solar", {"chk_gps": False})
+    W.invalidate()
     assert "photo_different_style" not in codes                              # sample photos are all alike in format
     dest = W.template_dir("solar") / "m.swmt"
     dest.write_bytes((demo / "3_monitoring_template_SAMPLE.swmt").read_bytes())
@@ -733,3 +739,56 @@ def test_import_is_quick_and_checks_run_in_the_background(client, demo, monkeypa
     items, _ = app.W.items("solar")
     assert len(items) >= 30
     assert "data-job" not in c.get("/").get_data(as_text=True)
+
+
+def test_sign_out_and_close_the_app(client):
+    """1.9: as in the card app, Sign out leads to a page with Only sign out, Save and close the app, and Cancel;
+    closing waits for the checks, saves, says when it has stopped (the test keeps the program running)."""
+    c, app = client, client.mod
+    c.post("/login", data={"username": "tester", "password": "new-admin-pass"})
+    page = c.get("/").get_data(as_text=True)
+    assert 'href="/close"' in page and "Close app" in page
+    r = c.get("/close")
+    body = r.get_data(as_text=True)
+    assert r.status_code == 200 and "Save and close the app" in body and "Only sign out" in body
+    app.app.config["TESTING"] = True
+    try:
+        r = c.post("/app/close")
+        assert r.status_code == 200 and "has stopped" in r.get_data(as_text=True)
+        import time
+        for _ in range(50):
+            s = c.get("/app/close/status").get_json()
+            if s["done"]:
+                break
+            time.sleep(0.1)
+        assert s["done"] and "Everything saved on this laptop" in s["steps"]
+        assert any(a["action"] == "app closed" for a in app.S.audit_rows(20))
+    finally:
+        app.CLOSING.update(on=False, done=False, steps=[])
+        app.app.config["TESTING"] = False
+    assert (Path(app.__file__).parent / "static" / "premium" / "loading.html").exists()     # the card app's start page
+
+
+def test_home_counts_lamps_still_at_the_upload_check(demo, tmp_path):
+    """1.9: lamps at the upload check show on Home, the map and the lamp page's map, with the enumerator's route."""
+    from solar import store
+    from solar.places import Places
+    from premium import db as dbm, view
+    from premium.work import Work
+    (tmp_path / "exports").mkdir()
+    S = store.Store(tmp_path)
+    D = dbm.DB(S)
+    W = Work(S, D, Places(tmp_path), tmp_path, "Tester")
+    for name, kind, purpose in (("1_allocation_SAMPLE.xlsx", "allocation", "allocation"), ("2_installation_SAMPLE.zip", "swmaps", "installation")):
+        uid, _ = S.add_upload(name, (demo / name).read_bytes(), kind, "T")
+        if kind == "allocation":
+            S.set_active(uid, True, "T")
+        D.set_upx(uid, project="solar", purpose=purpose, released=1 if kind == "allocation" else 0)
+    W.invalidate()
+    items, _ = W.items("solar")
+    assert items and not any(L["released"] for L in items)
+    ctx = view.build(W, "Test Reviewer")
+    assert ctx["kp"]["held"] == len(items) and ctx["kp"]["lamps"] > 0 and ctx["kp"]["torev"] == 0
+    lamps = json.loads(ctx["lamps_json"])
+    assert len(lamps) == len(items) and all(x["held"] for x in lamps)
+    assert ctx["route_keys"]                                                 # the enumerators' journeys are back

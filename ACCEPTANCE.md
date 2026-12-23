@@ -222,6 +222,18 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 - [ ] Lamp map popup and the lamp timeline open faster: they show small saved copies of photos; clicking one still zooms to the full photo
 - [ ] Before going live, Wipe also removes the saved small photo copies
 
+## His nine changes after testing 1.8 (1.9)
+
+- [ ] 1. The Premium Project desktop icon opens a "Starting Premium Project..." page at once (the card app's), which opens the app by itself when it is ready
+- [ ] 2. Sign out (bottom of the side menu, or the door icon) opens a page with Save and close the app, Only sign out, and Cancel. Save and close shows its steps, then says the app has stopped
+- [ ] 3. Home shows four cards in the order of the work: captured in SW Maps, at the upload check, to review, final approved. A card with nothing in it says "None" in words; empty cards (justifications, risk mix) don't fill the page with zeros
+- [ ] 4. A lamp page shows five tiles, one per core check: lamp number, community, pin, photos, condition. Each says "Looks right", "Have a look" or "Problem", what was found, and how many flags are left to decide
+- [ ] 5. Lamps still at the upload check show on Home and on the lamp map; the route replay works for them; each lamp page's map shows the lamps around it and the enumerator's route that day (orange line, numbered stops)
+- [ ] 6. No step reassigns a lamp to a field assistant (they are not assigned to lamps)
+- [ ] 7. Checks on by default: lamp number reader, lamp condition at installation, pin far from the community, same pin twice, same photo on two lamps (plus community and lamp number checks that are always on). Off unless switched on in Settings: weak GPS, travel between lamps, tamper, place list, no pole. A lamp whose condition is "Bad" or "Poor" is flagged
+- [ ] 8. The side menu has sections (Installation report, First-year monitoring, Field team, Reports and proof, Setup); each entry is one task with at most four tabs
+- [ ] 9. Breadcrumbs read Solar Light > section > task > page; a lamp or survey page has a Back button that returns to the page it was opened from (the queue, the map, a profile, Home)
+
 ## Fixes from the 1.7 test (1.8)
 
 - [ ] Upload a SW Maps zip (for example 5 lamps, 10 photos) and press Import: it is saved in a second or two, the page opens with an orange progress line ("Checking photos ... 2 / 5 lamps"), and the results show by themselves when the checks finish

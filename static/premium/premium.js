@@ -93,6 +93,8 @@ document.addEventListener("input", e => {
 /* ---------- page switching */
 function base(pid) { return String(pid || "").split("/")[0]; }
 function crumbs(pid) {
+  /* Solar Light > section > task > page, from the side menu itself, so the breadcrumbs always match it (1.9).
+     A detail page (a lamp, a survey) also shows the list it opens from. */
   const b = base(pid), ol = $("[data-crumbs]"); if (!ol || !PG[b]) return;
   let [, label, sect] = PG[b];
   if (sect === "Projects") {
@@ -101,9 +103,10 @@ function crumbs(pid) {
   }
   let h = b === "dash" ? '<li><span aria-current="page" class="here">' + ic("home") + " Solar Light</span></li>" : '<li><a href="#dash" data-go="dash">' + ic("home") + "<span>Solar Light</span></a></li>";
   if (b === "dash") { ol.innerHTML = h; return; }
-  if (sect) h += '<li><span class="sect">' + esc(sect) + "</span></li>";
-  if (b === "lamp") h += '<li><a href="#queue" data-go="queue">Review queue</a></li>';
-  if (b === "survey") h += '<li><a href="#rounds" data-go="rounds">Monitoring rounds</a></li>';
+  const g = groupOf(b), here = ALIAS[b] || b;
+  if (g && g[4]) h += '<li><span class="sect">' + esc(g[4]) + "</span></li>";
+  if (g && g[3].length > 1 && g[1] !== label && !ALIAS[b]) h += '<li><a href="#' + g[5] + '" data-go="' + g[5] + '">' + esc(g[1]) + "</a></li>";
+  if (ALIAS[b]) { const t = g && g[3].find(x => x[0] === here); if (t) h += '<li><a href="#' + t[0] + '" data-go="' + t[0] + '">' + esc(t[1]) + "</a></li>"; }
   ol.innerHTML = h + '<li><span aria-current="page" class="here">' + esc(label) + "</span></li>";
 }
 const GROUPS = P.groups || [], ALIAS = { lamp: "queue", survey: "rounds" };
@@ -119,6 +122,14 @@ function tabs(pid) {
   nav.innerHTML = '<span class="gtitle">' + ic(g[2]) + "<b>" + esc(g[1]) + "</b></span><ul>" + g[3].map(t => '<li><a href="#' + t[0] + '" data-go="' + t[0] + '" class="' + (t[0] === here ? "on" : "") + '"' + (t[0] === here ? ' aria-current="page"' : "") + ">" + ic(t[2]) + "<span>" + esc(t[1]) + "</span>" + (t[3] ? '<span class="pill">' + t[3] + "</span>" : "") + "</a></li>").join("") + "</ul>";
   { const ul = $("ul", nav), on = $("a.on", nav); if (ul && on) { const li = on.parentNode; if (li.offsetLeft + li.offsetWidth > ul.scrollLeft + ul.clientWidth || li.offsetLeft < ul.scrollLeft) ul.scrollLeft = li.offsetLeft - 24; } }
 }
+/* Back on a detail page (a lamp, a survey) returns to the page it was opened from: the queue, the map, a profile, Home */
+let BACK = "";
+function setBack(scope) {
+  $$("[data-back]", scope || document).forEach(a => {
+    const d = ALIAS[cur]; const to = BACK && PG[base(BACK)] && base(BACK) !== cur ? BACK : d; if (!to) return;
+    a.setAttribute("href", "#" + to); a.dataset.go = to; const l = $("[data-backlabel]", a); if (l) l.textContent = PG[base(to)][1];
+  });
+}
 function pjName(pid) {
   const n = $("[data-pjname]"); if (!n) return; const b = base(pid), sect = PG[b] ? PG[b][2] : "";
   n.textContent = /^p-/.test(b) ? PG[b][1] : sect === "Projects" ? "All projects" : "Solar Light";
@@ -129,7 +140,8 @@ function swap(pid) {
   if (!el) return;
   $$(".pg").forEach(p => p.classList.remove("on")); void el.offsetWidth; el.classList.add("on");
   $$(".side nav a").forEach(a => { const on = a.dataset.group === PG[b][0] && b !== "whatsnew"; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  cur = b; crumbs(pid); tabs(pid); pjName(pid);
+  if (!ALIAS[b]) BACK = pid;              // the list a detail page goes back to
+  cur = b; crumbs(pid); tabs(pid); pjName(pid); setBack();
   if (window.onSwap) window.onSwap(b);
   document.title = PG[b][1] + " · Premium Project";
   if (sec === "queue") queueMode(b === "final");
@@ -233,7 +245,7 @@ function loadLamp(id, force) {
   if (!id) { const f = LAMPS.find(L => L.st === "flag") || LAMPS[0]; if (!f) return Promise.resolve(); id = f.id; }
   if (id === lampId && !force) return Promise.resolve();
   lampId = id;
-  return frag("/frag/lamp/" + encodeURIComponent(id), $("[data-lampfrag]"), () => { counts(); spy(); lampMini($("[data-lampfrag]")); });
+  return frag("/frag/lamp/" + encodeURIComponent(id), $("[data-lampfrag]"), () => { counts(); spy(); lampMini($("[data-lampfrag]")); setBack($("[data-lampfrag]")); });
 }
 function stick() { return $("#p-lamp .rvstick") || {}; }
 function counts() {
@@ -244,7 +256,7 @@ function counts() {
   const ic_ = $(".issuecount", page); if (ic_) ic_.classList.toggle("alldone", d === total);
   const fo = $("[data-fopen]", page); if (fo) fo.textContent = total - d;
   $$('[data-stagebtn][data-gonext]', page).forEach(b => { if (b.dataset.stagebtn === "returned") return; b.classList.toggle("ready", d === total); b.setAttribute("aria-disabled", d === total ? "false" : "true"); });
-  $$(".sumtile.hasopen", page).forEach(tl => { const s = $("#sec-" + tl.dataset.tile, page); const open = s ? $$(".flag:not(.decided)", s).length : 0; const c = $(".tilecount", tl); if (c) c.textContent = open ? open + " open" : "Decided"; tl.classList.toggle("decided", !open); });
+  $$(".sumtile.hasopen", page).forEach(tl => { const s = $("#sec-" + tl.dataset.tile, page); const open = s ? $$(".flag:not(.decided)", s).length : 0; const c = $(".tilecount", tl); if (c) c.textContent = open ? open + " to decide" : "Decided"; tl.classList.toggle("decided", !open); });
 }
 function decide(btn) {
   const k = btn.dataset.fact, alert = btn.dataset.alert, cap = btn.closest("[data-wholefile]") ? "" : (stick().dataset ? stick().dataset.cap : "");
@@ -307,6 +319,7 @@ function loadSurvey(vid, force) {
   if (vid === surveyId && !force) return Promise.resolve();
   surveyId = vid;
   return frag("/frag/survey/" + encodeURIComponent(vid), $("[data-surveyfrag]"), box => {
+    setBack(box);
     const h = $("[data-hours]", box), o = $("[data-hoursout]", box);
     if (h) { h.addEventListener("input", () => { if (o) o.textContent = h.value + " h"; }); h.addEventListener("change", () => answer(box, "hours", h.value, null)); }
   });
@@ -540,7 +553,7 @@ function showPop(id) {
   const st = { flag: ["Critical", "Flagged"], check: ["Check", "To check"], ok: ["Clean", "Verified"] }[L.st] || ["Check", L.st];
   const pics = (L.photos || []).slice(0, 2).map(s => photo(L, s)).join("") || noPhoto("Photos");
   POP.innerHTML = '<div class="pophead"><h3>Lamp ' + esc(L.num) + '</h3><span class="badge ' + st[0] + '">' + st[1] + '</span><button type="button" class="iconbtn small" data-closepop aria-label="Close">' + ic("x") + "</button></div>" +
-    '<div class="small muted">' + esc(L.comm) + " · " + esc(L.group) + '</div><div class="poppics">' + pics + "</div>" +
+    '<div class="small muted">' + esc(L.comm) + " · " + esc(L.group) + (L.held ? ' · <b>At the upload check</b>' : "") + '</div><div class="poppics">' + pics + "</div>" +
     '<dl class="popfacts"><div><dt>Captured</dt><dd>' + esc(L.date) + ", " + esc(L.time) + "</dd></div><div><dt>By</dt><dd>" + esc(L.fa) + "</dd></div><div><dt>GPS</dt><dd>" + (L.acc != null ? "±" + esc(L.acc) + " m" : "No accuracy") + "</dd></div><div><dt>Risk</dt><dd>" + esc(L.risk) + "</dd></div></dl>" +
     histRow(L) + (L.issue ? '<p class="popissue sev-' + esc(L.issue[0]) + '"><b>' + esc(L.issue[1]) + ".</b> " + esc(L.issue[2] || "") + "</p>" : '<p class="popok">No open issue.</p>') +
     '<div class="row"><a class="button small primary" href="#lamp/' + esc(L.id) + '" data-go="lamp/' + esc(L.id) + '">Open the lamp</a><button type="button" class="small ghost" data-popzoom="' + esc(L.id) + '">Zoom here</button><button type="button" class="small ghost" data-lpopen="' + esc(L.id) + '">Profile</button></div>';
@@ -624,6 +637,12 @@ function lampMini(scope) {
     .bindTooltip("Lamp " + esc(o.num) + (o.m != null ? " · " + o.m + " m away" : "")).on("click", () => go("lamp/" + o.id)).addTo(m); if (o.m == null || o.m < 1500) core.push([o.lat, o.lon]); });
   const me = LF().marker([lat, lon], { icon: LF().divIcon({ className: "lpin sel", iconSize: [30, 40], iconAnchor: [15, 38], html: '<span class="lpinb" style="--c:#851C66"><b>' + esc(el.dataset.num || "") + "</b></span>" }), zIndexOffset: 1000 }).addTo(m);
   me.bindTooltip("Lamp " + esc(el.dataset.num) + ": this pin", { direction: "top", offset: [0, -36] });
+  const route = JSON.parse(el.dataset.route || "[]");
+  if (route.length > 1) {      /* the enumerator's journey that day, in capture order, as on the lamp map's route replay */
+    LF().polyline(route.map(r => [r.lat, r.lon]), { color: "#F28B2D", weight: 3, opacity: .85 }).addTo(m);
+    route.forEach((r, i) => { if (r.id === el.dataset.id) return; LF().marker([r.lat, r.lon], { icon: LF().divIcon({ className: "rstep", iconSize: [20, 20], iconAnchor: [10, 10], html: "<b>" + (i + 1) + "</b>" }) })
+      .bindTooltip("Stop " + (i + 1) + ": lamp " + esc(r.num) + " at " + esc(r.time || "")).on("click", () => go("lamp/" + r.id)).addTo(m); core.push([r.lat, r.lon]); });
+  }
   if (el.dataset.near) { const n = JSON.parse(el.dataset.near); LF().polyline([[lat, lon], [n.lat, n.lon]], { color: "#C8323B", weight: 2.5, dashArray: "7 6" }).addTo(m)
     .bindTooltip(Math.round(n.m) + " m to lamp " + esc(n.num), { permanent: true, direction: "center", className: "maplbl" }); }
   const fit = () => { if (!el.clientWidth) return; m.invalidateSize(); if (core.length > 1) m.fitBounds(core, { padding: [40, 40], maxZoom: 18 }); else m.setView([lat, lon], 17); };

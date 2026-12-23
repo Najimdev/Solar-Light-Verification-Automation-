@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Closing · {{ app_name }} · ofi</title>
+<link rel="icon" href="/static/brand/logo.png">
+<link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
+<link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
+<style>
+.authcard{max-width:540px;text-align:center}.authcard .authlogo{margin:0 auto 6px}
+.cl-now{display:flex;gap:10px;align-items:center;justify-content:center;color:var(--plum,#851C66);font-weight:700;margin:14px 0}
+.cl-spin{width:16px;height:16px;border:3px solid #E6DAE4;border-top-color:#851C66;border-radius:50%;animation:clspin .8s linear infinite;flex:none}
+@keyframes clspin{to{transform:rotate(360deg)}}
+.cl-bar{position:relative;height:8px;border-radius:6px;background:#F1E6EE;overflow:hidden;margin:6px 0 10px}
+.cl-bar i{position:absolute;top:0;bottom:0;left:0;border-radius:6px;background:linear-gradient(90deg,#851C66,#F28B2D);width:38%;animation:clslide 1.3s ease-in-out infinite}
+@keyframes clslide{0%{left:-38%}100%{left:100%}}
+@media (prefers-reduced-motion:reduce){.cl-bar i{animation:none;width:100%;opacity:.5}.cl-spin{animation:none}}
+.cl-steps{list-style:none;padding:0;margin:8px 0;line-height:1.9;color:#5b4d5e;font-size:13.5px}
+.cl-final{display:none;margin-top:16px;padding:14px 16px;border-radius:12px;background:#E9F6EF;color:#14633F;font-weight:700;text-align:left}
+.cl-final span{display:block;font-weight:400;color:#2A1B2D;margin-top:4px}
+button.link{background:none;border:0;padding:0;color:var(--plum,#851C66);text-decoration:underline;cursor:pointer;font:inherit}
+</style>
+</head>
+{# The card app's closing page: what is running finishes first, then the program stops and says so. #}
+<body class="public">
+<div class="authwrap"><div class="authcard">
+<img class="authlogo" src="/static/brand/logo.png" alt="ofi">
+<h1 id="cl-title">Closing {{ app_name }}</h1>
+<p class="muted" id="cl-lead">Please keep this tab open. Nothing is lost: what is running finishes first, everything is saved, then the app stops.</p>
+<div class="cl-now" id="cl-now"><i class="cl-spin"></i><span id="cl-nowtext">Starting to close</span></div>
+<div class="cl-bar" id="cl-bar"><i></i></div>
+<ul class="cl-steps" id="cl-steps"></ul>
+<p class="small muted" id="cl-skip"><button class="link" type="button" id="cl-skipbtn">Close now instead of waiting</button> (what was already checked is kept)</p>
+<div class="cl-final" id="cl-final">{{ app_name }} has stopped.<span>Everything is saved. Close this tab, then open <b>Premium Project</b> again from the desktop icon when you need it.</span></div>
+</div></div>
+<script>
+(function () {
+  var stopped = false, misses = 0;
+  function show(s) {
+    document.getElementById("cl-nowtext").textContent = s.now || "Closing";
+    document.getElementById("cl-steps").innerHTML = (s.steps || []).map(function (t) { return "<li>&#10003; " + t.replace(/[<>&]/g, "") + "</li>"; }).join("");
+    if (s.done) finish();
+  }
+  function finish() {
+    if (stopped) return; stopped = true;
+    ["cl-now", "cl-bar", "cl-skip", "cl-lead"].forEach(function (id) { document.getElementById(id).style.display = "none"; });
+    document.getElementById("cl-title").textContent = "Closed";
+    document.getElementById("cl-final").style.display = "block";
+  }
+  function poll() {
+    if (stopped) return;
+    fetch("/app/close/status", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (s) { misses = 0; show(s); setTimeout(poll, 800); })
+      .catch(function () { if (++misses >= 2) finish(); else setTimeout(poll, 800); });   // the app has gone: it stopped
+  }
+  document.getElementById("cl-skipbtn").addEventListener("click", function () { fetch("/app/close/now", { method: "POST" }); this.disabled = true; });
+  poll();
+})();
+</script>
+</body></html>

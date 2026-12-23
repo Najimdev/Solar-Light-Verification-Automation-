@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Sign out or close · {{ app_name }} · ofi</title>
+<link rel="icon" href="/static/brand/logo.png">
+<link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
+<link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
+<style>
+.authcard{max-width:520px}.authcard h1{margin:0 0 4px}.closelist{margin:10px 0 18px 18px;padding:0;line-height:1.9;font-size:13.5px}
+.closebtns{display:flex;flex-direction:column;gap:10px}.closebtns form{margin:0}.closebtns button,.closebtns a.button{width:100%;justify-content:center}
+.closewarn{background:var(--warn-l,#FFF4E8);color:#8A4B10;border-radius:10px;padding:9px 12px;font-size:13px;margin:0 0 12px}
+</style>
+</head>
+{# As in the card app: Sign out only, or save everything and close the app, or cancel. #}
+<body class="public">
+<div class="authwrap"><div class="authcard">
+<img class="authlogo" src="/static/brand/logo.png" alt="ofi">
+<h1>Sign out or close the app</h1>
+<p class="muted">Signed in as <b>{{ user }}</b>.</p>
+{% if busy %}<div class="closewarn" role="status">Photo and number checks are still running. Closing waits for them to finish; the next page has "Close now" to skip the wait.</div>{% endif %}
+<ul class="closelist">
+  <li>Checks that are running finish first</li>
+  {% if team %}<li>Your work is sent to the team folder</li>{% endif %}
+  <li>Everything is saved on this laptop</li>
+  <li>The program stops. Start it again from the Premium Project icon</li>
+</ul>
+<div class="closebtns">
+  <form method="post" action="/app/close"><button class="primary wide" type="submit">Save and close the app</button></form>
+  <a class="button" href="/logout">Only sign out</a>
+  <a class="button ghost" href="/">Cancel</a>
+</div>
+<p class="muted small">Only signing out keeps the app running for the next person on this laptop.</p>
+</div></div>
+</body></html>

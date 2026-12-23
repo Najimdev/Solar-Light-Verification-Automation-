@@ -26,7 +26,7 @@
 <p class="muted authsub">Setting up the first laptop. This first account is the admin: it adds the other users and can wipe the test run before going live.</p>
 {% if msg %}<div class="authmsg" role="alert">{{ msg }}</div>{% endif %}
 <form method="post" action="/setup">
-<label>Your name<input name="display_name" value="{{ (form or {}).get('display_name', '') }}" required autofocus placeholder="e.g. Najimdeen Yoonus"></label>
+<label>Your name<input name="display_name" value="{{ (form or {}).get('display_name', '') }}" required autofocus placeholder="e.g. Aisha Bello"></label>
 <label>Username<input name="username" value="{{ (form or {}).get('username', '') }}" required autocomplete="username" autocapitalize="none" placeholder="e.g. najim"></label>
 <label>Password (8+ characters)<input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
 <label>Type it again<input type="password" name="password2" required minlength="8" autocomplete="new-password"></label>
