@@ -276,3 +276,11 @@ td.acts{white-space:normal}
 .fk.due .fkstep{background:var(--orange);color:#fff}
 .fk .kbar{display:block;height:6px;border-radius:6px;background:#F1E6EE;overflow:hidden;margin-top:4px}
 .fk .kbar i{display:block;height:100%;background:linear-gradient(90deg,var(--plum),var(--orange));border-radius:6px}
+/* 1.9: the side menu's section names stay readable on laptop screens too (the card app hid them under 820 px) */
+@media (max-height:820px){
+  .side nav .navhead{height:auto;min-height:20px;padding:8px 12px 2px;margin:4px 0 0;border-top:1px solid rgba(255,255,255,.1)}
+  .side nav .navhead .lbl{display:inline;font-size:10px}
+}
+.side .me .who .meline{white-space:nowrap}
+.rvstick .rvsum a.ctile.v-None{border-left-color:#B9AEB7!important}
+.ctile.v-None .cic{background:#F1ECF0;color:var(--muted)}.ctile.v-None .cverdict{color:var(--muted)}

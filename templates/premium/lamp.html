@@ -8,13 +8,13 @@
 {% macro fitem(a) -%}
 <div class="fitem{{ ' decided is-' ~ a.dec if a.dec }}"><button type="button" class="fjump" data-jump="{{ a.sec }}"><span class="dot sev-{{ a.sev }}"></span><span class="ftext">{{ a.text }}</span><span class="st">{{ {'confirmed':'Confirmed','cleared':'Cleared'}.get(a.dec, 'Open') }}</span></button><span class="facts"><button type="button" class="chip confirm" data-fact="confirmed" data-alert="{{ a.id }}" data-code="{{ a.code }}">Confirm</button><button type="button" class="chip dismiss" data-fact="cleared" data-alert="{{ a.id }}" data-code="{{ a.code }}">Clear</button><button type="button" class="chip undo" data-fact="undo" data-alert="{{ a.id }}" data-code="{{ a.code }}">Undo</button></span></div>
 {%- endmacro %}
-{% macro tile(sec, ic, title) -%}
+{% macro tile(sec, ic, title, unread=False) -%}
 {% set al = L.alerts|selectattr('sec','equalto',sec)|list %}{% set op = al|rejectattr('dec')|list %}{% set hi = al|rejectattr('dec','equalto','cleared')|selectattr('sev','equalto','High')|list %}
-{% set v = 'Fail' if hi else ('Partial' if al|rejectattr('dec','equalto','cleared')|list else 'Pass') %}
+{% set v = 'Fail' if hi else ('Partial' if al|rejectattr('dec','equalto','cleared')|list else ('None' if unread else 'Pass')) %}
 {# 1.9: one plain answer per check: what was checked, the answer in two words, what was found, and what is left to decide #}
 <a href="#sec-{{ sec }}" class="sumtile ctile v-{{ v }}{{ ' hasopen' if op }}" data-tile="{{ sec }}">
-<span class="ctop"><i class="cic">{% if v == 'Pass' %}{{ icon('check',14) }}{% else %}{{ icon('alert',14) }}{% endif %}</i><span class="cname">{{ title }}</span></span>
-<b class="cverdict">{{ {'Pass':'Looks right','Fail':'Problem','Partial':'Have a look'}[v] }}</b>
+<span class="ctop"><i class="cic">{% if v == 'Pass' %}{{ icon('check',14) }}{% elif v == 'None' %}{{ icon('clock',14) }}{% else %}{{ icon('alert',14) }}{% endif %}</i><span class="cname">{{ title }}</span></span>
+<b class="cverdict">{{ {'Pass':'Looks right','Fail':'Problem','Partial':'Have a look','None':'Not checked'}[v] }}</b>
 <small class="cline">{{ caller() }}</small>
 <span class="tilecount{{ '' if op else ' none' }}">{{ (op|length ~ ' to decide') if op else ('Decided' if al else 'Nothing to decide') }}</span></a>
 {%- endmacro %}
@@ -34,14 +34,14 @@
 </div>
 <div class="rvtop">
 <nav class="rvsum">
-  {% call tile('num','hash','Lamp number') %}{% if L.ocr.status == 'match' %}Read {{ L.ocr.read }} on the pole, {{ L.ocr.conf }}% sure{% elif L.ocr.status == 'mismatch' %}Pole reads {{ L.ocr.read }}, {{ L.num }} typed{% elif L.ocr.status == 'unreadable' %}Not readable in the photos{% elif not ocr_ok %}Not read: Tesseract not installed{% else %}Number not read yet{% endif %}{% if used > 1 %} · on {{ used }} lamps{% endif %}{% endcall %}
+  {% call tile('num','hash','Lamp number', unread=L.ocr.status not in ('match','mismatch')) %}{% if L.ocr.status == 'match' %}Read {{ L.ocr.read }} on the pole, {{ L.ocr.conf }}% sure{% elif L.ocr.status == 'mismatch' %}Pole reads {{ L.ocr.read }}, {{ L.num }} typed{% elif L.ocr.status == 'unreadable' %}Not readable in the photos{% elif not ocr_ok %}Not read: Tesseract not installed{% else %}Number not read yet{% endif %}{% if used > 1 %} · on {{ used }} lamps{% endif %}{% endcall %}
   {% call tile('comm','users','Community') %}{{ L.comm }}{% if comm %}, as allocated to {{ comm.group }}{% else %}: not in the allocation{% endif %}{% endcall %}
   {% call tile('pin','pin','Pin') %}{% if L.far_m %}{{ L.far_m }} m from the other {{ L.comm }} lamps{% elif L.lat is none %}No pin{% else %}Among the {{ L.comm }} lamps{% endif %}{% endcall %}
   {% call tile('photo','camera','Photos') %}{{ L.photos.values()|selectattr('present')|list|length }} of {{ L.photos|length }} photos present{% endcall %}
   {% call tile('cond','check','Condition') %}{% if L.condition %}{{ L.condition }}{% else %}Not given in SW Maps{% endif %}{% if L.note %} · farmer: "{{ L.note|truncate(60) }}"{% endif %}{% endcall %}
 </nav>
 <div class="rvdec"><div class="rvdechead"><span class="lbl">Your decision</span><button type="button" class="ghost small" data-nextopen>Next open</button></div>
-<a class="issuecount{{ ' alldone' if not nopen }}" href="#flagged-l"><span>Issues decided</span><b data-decided>{{ ndec }} / {{ L.alerts|length }}</b><small>Decide each flag, then submit</small></a></div>
+<a class="issuecount{{ ' alldone' if not nopen }}" href="#flagged-l"><span>{{ 'Flags decided' if L.alerts else 'No flags on this lamp' }}</span><b data-decided>{{ ndec }} / {{ L.alerts|length }}</b><small>{{ 'Decide each flag, then submit' if L.alerts else 'Look over the photos, then submit or send back' }}</small></a></div>
 </div>
 </div>
 <div class="rvgrid">
