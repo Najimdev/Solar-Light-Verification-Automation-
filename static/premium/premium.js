@@ -540,7 +540,7 @@ function showPop(id) {
   const st = { flag: ["Critical", "Flagged"], check: ["Check", "To check"], ok: ["Clean", "Verified"] }[L.st] || ["Check", L.st];
   const pics = (L.photos || []).slice(0, 2).map(s => photo(L, s)).join("") || noPhoto("Photos");
   POP.innerHTML = '<div class="pophead"><h3>Lamp ' + esc(L.num) + '</h3><span class="badge ' + st[0] + '">' + st[1] + '</span><button type="button" class="iconbtn small" data-closepop aria-label="Close">' + ic("x") + "</button></div>" +
-    '<div class="small muted">' + esc(L.comm) + " · " + esc(L.group) + '</div><div class="poppics">' + pics + "</div>" +
+    '<div class="small muted">' + esc(L.comm) + " · " + esc(L.group) + (L.held ? ' · <b>At the upload check</b>' : "") + '</div><div class="poppics">' + pics + "</div>" +
     '<dl class="popfacts"><div><dt>Captured</dt><dd>' + esc(L.date) + ", " + esc(L.time) + "</dd></div><div><dt>By</dt><dd>" + esc(L.fa) + "</dd></div><div><dt>GPS</dt><dd>" + (L.acc != null ? "±" + esc(L.acc) + " m" : "No accuracy") + "</dd></div><div><dt>Risk</dt><dd>" + esc(L.risk) + "</dd></div></dl>" +
     histRow(L) + (L.issue ? '<p class="popissue sev-' + esc(L.issue[0]) + '"><b>' + esc(L.issue[1]) + ".</b> " + esc(L.issue[2] || "") + "</p>" : '<p class="popok">No open issue.</p>') +
     '<div class="row"><a class="button small primary" href="#lamp/' + esc(L.id) + '" data-go="lamp/' + esc(L.id) + '">Open the lamp</a><button type="button" class="small ghost" data-popzoom="' + esc(L.id) + '">Zoom here</button><button type="button" class="small ghost" data-lpopen="' + esc(L.id) + '">Profile</button></div>';
@@ -624,6 +624,12 @@ function lampMini(scope) {
     .bindTooltip("Lamp " + esc(o.num) + (o.m != null ? " · " + o.m + " m away" : "")).on("click", () => go("lamp/" + o.id)).addTo(m); if (o.m == null || o.m < 1500) core.push([o.lat, o.lon]); });
   const me = LF().marker([lat, lon], { icon: LF().divIcon({ className: "lpin sel", iconSize: [30, 40], iconAnchor: [15, 38], html: '<span class="lpinb" style="--c:#851C66"><b>' + esc(el.dataset.num || "") + "</b></span>" }), zIndexOffset: 1000 }).addTo(m);
   me.bindTooltip("Lamp " + esc(el.dataset.num) + ": this pin", { direction: "top", offset: [0, -36] });
+  const route = JSON.parse(el.dataset.route || "[]");
+  if (route.length > 1) {      /* the enumerator's journey that day, in capture order, as on the lamp map's route replay */
+    LF().polyline(route.map(r => [r.lat, r.lon]), { color: "#F28B2D", weight: 3, opacity: .85 }).addTo(m);
+    route.forEach((r, i) => { if (r.id === el.dataset.id) return; LF().marker([r.lat, r.lon], { icon: LF().divIcon({ className: "rstep", iconSize: [20, 20], iconAnchor: [10, 10], html: "<b>" + (i + 1) + "</b>" }) })
+      .bindTooltip("Stop " + (i + 1) + ": lamp " + esc(r.num) + " at " + esc(r.time || "")).on("click", () => go("lamp/" + r.id)).addTo(m); core.push([r.lat, r.lon]); });
+  }
   if (el.dataset.near) { const n = JSON.parse(el.dataset.near); LF().polyline([[lat, lon], [n.lat, n.lon]], { color: "#C8323B", weight: 2.5, dashArray: "7 6" }).addTo(m)
     .bindTooltip(Math.round(n.m) + " m to lamp " + esc(n.num), { permanent: true, direction: "center", className: "maplbl" }); }
   const fit = () => { if (!el.clientWidth) return; m.invalidateSize(); if (core.length > 1) m.fitBounds(core, { padding: [40, 40], maxZoom: 18 }); else m.setView([lat, lon], 17); };

@@ -81,7 +81,7 @@ U = users_mod.Users(S)
 CUR = threading.local()                 # who is signed in, for this request
 LAST_WHO = [""]                         # the last person who used the app (shown to teammates)
 COOKIE = "pp_session"
-PUBLIC = ("/login", "/setup", "/health", "/api/quit", "/favicon.ico")
+PUBLIC = ("/login", "/setup", "/health", "/api/quit", "/favicon.ico", "/app/close/status")
 ADMIN_ONLY = ("/api/assign", "/api/statusnames", "/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines",
               "/api/team/connect", "/api/team/leave", "/api/backup", "/api/restore", "/api/update/publish", "/api/update/install")
 
@@ -411,20 +411,29 @@ def frag_lamp(cid):
     hist = [r for r in S.audit_rows(2000) if cid in (r["detail"] or "")][:40]
     return render_template("premium/lamp.html", L=L, p=p, pos=pos + 1, total=len(q), prev_id=q[pos - 1]["id"] if pos > 0 else "",
                            next_id=q[pos + 1]["id"] if 0 <= pos < len(q) - 1 else "", nb=nb, mon=mon, comm=comm, comm_caps=comm_caps, used=used,
-                           prev=prev, near=near, hist=hist, settings=W.settings(p["key"]), **lamp_map(L, rel),
+                           prev=prev, near=near, hist=hist, settings=W.settings(p["key"]), **lamp_map(L, items),
                            stage_label=dbm.STAGE_LABEL, slabel=mon_mod.SLABEL, just=D.justs().get(cid), ocr_ok=ocr.available(),
                            is_admin=(me() or {}).get("role") == "admin", fas=sorted({x["fa"] for x in items if x["fa"]}))
 
 
-def lamp_map(L, rel):
-    """The other lamps of the same community for the lamp page's map, and the nearest one with its distance."""
+def lamp_map(L, items):
+    """For the lamp page's map: the other captured lamps around this one (the same community, or within 3 km;
+    also those still at the upload check), the nearest with its distance, and the enumerator's route that day."""
     if L["lat"] is None:
-        return dict(map_others=[], map_near=None)
+        return dict(map_others=[], map_near=None, map_route=[])
     from solar.places import haversine_km
-    others = [dict(id=o["id"], num=o["num"], lat=o["lat"], lon=o["lon"], st=o["st"], m=round(haversine_km(L["lat"], L["lon"], o["lat"], o["lon"]) * 1000))
-              for o in rel if o["comm"] == L["comm"] and o["id"] != L["id"] and o["lat"] is not None]
-    near = min(others, key=lambda o: o["m"]) if others else None
-    return dict(map_others=others, map_near=near)
+    others = []
+    for o in items:
+        if o["id"] == L["id"] or o["lat"] is None:
+            continue
+        m = round(haversine_km(L["lat"], L["lon"], o["lat"], o["lon"]) * 1000)
+        if o["comm"] == L["comm"] or m <= 3000:
+            others.append(dict(id=o["id"], num=o["num"], lat=o["lat"], lon=o["lon"], st=o["st"], m=m))
+    others = sorted(others, key=lambda o: o["m"])[:150]
+    near = others[0] if others else None
+    route = sorted([o for o in items if o["fa"] == L["fa"] and o["day"] == L["day"] and o["lat"] is not None and o["dt"]], key=lambda o: o["dt"])
+    route = [dict(id=o["id"], num=o["num"], lat=o["lat"], lon=o["lon"], time=o["time"]) for o in route] if len(route) > 1 else []
+    return dict(map_others=others, map_near=near, map_route=route)
 
 
 @app.route("/frag/survey/<int:vid>")
@@ -1982,6 +1991,62 @@ def api_job():
 @app.route("/health")
 def health():
     return jsonify(ok=True, app=APP_NAME, version=VERSION)
+
+
+CLOSING = {"on": False, "steps": [], "now": "", "done": False, "skip": False}
+
+
+@app.route("/close")
+def close_page():
+    """As in the card app: the Sign out / Close app page. Only sign out keeps the app running for the next person;
+    closing saves everything first, then stops the program."""
+    busy = [p for p, j in W.jobs.items() if j.get("running")]
+    return render_template("premium/close.html", app_name=APP_NAME, version=VERSION, busy=busy,
+                           team=bool(team.settings(S)["folder"]), user=user())
+
+
+def _close_run(who):
+    st = CLOSING
+    try:
+        st["now"] = "Finishing the photo and number checks"
+        for _ in range(240):                       # up to 2 minutes, unless "Close now"
+            if st["skip"] or not any(j.get("running") for j in W.jobs.values()):
+                break
+            threading.Event().wait(0.5)
+        st["steps"].append("Checks finished" if not any(j.get("running") for j in W.jobs.values()) else "Checks stopped (Close now)")
+        if team.settings(S)["folder"] and not st["skip"]:
+            st["now"] = "Sending your work to the team folder"
+            try:
+                good, msg = team.sync(S, D, W, DATA, who, VERSION)
+                st["steps"].append("Work sent to the team folder" if good else "Team folder: " + str(msg))
+            except Exception as e:                 # noqa: BLE001
+                st["steps"].append("Team folder not reached: " + str(e))
+        st["now"] = "Saving everything on this laptop"
+        S.audit(who, "app closed", "from the browser")
+        st["steps"].append("Everything saved on this laptop")
+    finally:
+        st["now"], st["done"] = "Stopped", True
+        if not app.config.get("TESTING"):
+            threading.Timer(1.5, lambda: os._exit(0)).start()
+
+
+@app.route("/app/close", methods=["POST"])
+def app_close():
+    if not CLOSING["on"]:
+        CLOSING.update(on=True, steps=[], now="Starting to close", done=False, skip=False)
+        threading.Thread(target=_close_run, args=(user(),), daemon=True).start()
+    return render_template("premium/closing.html", app_name=APP_NAME, version=VERSION)
+
+
+@app.route("/app/close/status")
+def app_close_status():
+    return jsonify(now=CLOSING["now"], steps=CLOSING["steps"], done=CLOSING["done"])
+
+
+@app.route("/app/close/now", methods=["POST"])
+def app_close_now():
+    CLOSING["skip"] = True
+    return ("", 204)
 
 
 @app.route("/api/quit", methods=["POST"])

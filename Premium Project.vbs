@@ -37,6 +37,31 @@ End If
 If Not fso.FolderExists(root) Then fso.CreateFolder root
 If Not fso.FolderExists(logs) Then fso.CreateFolder logs
 
+' As in the card app: the browser opens at once on a "Starting Premium Project..." page from this laptop's disk,
+' which opens the app by itself as soon as it answers, so nobody clicks again thinking nothing happened.
+' The app then doesn't open a tab of its own. start.bat writes status.js next to it while it installs.
+Dim loading, st
+loading = here & "\static\premium\loading.html"
+On Error Resume Next
+If Not fso.FolderExists(root & "\loading") Then fso.CreateFolder root & "\loading"
+If Not fso.FolderExists(root & "\loading\brand") Then fso.CreateFolder root & "\loading\brand"
+If fso.FileExists(loading) Then
+  fso.CopyFile loading, root & "\loading\loading.html", True
+  fso.CopyFile here & "\static\brand\logo.png", root & "\loading\brand\logo.png", True
+  Set st = fso.CreateTextFile(root & "\loading\status.js", True)
+  st.WriteLine "window.PPSTATUS=null;"
+  st.Close
+  Set st = fso.CreateTextFile(root & "\loading\port.js", True)
+  st.WriteLine "window.PPPORT=" & port & ";"
+  st.Close
+  If Err.Number = 0 Then
+    sh.Run q & root & "\loading\loading.html" & q
+    If Err.Number = 0 Then sh.Environment("Process")("SOLAR_NO_BROWSER") = "1"
+  End If
+End If
+Err.Clear
+On Error GoTo 0
+
 If Ready() Then
   ' everything is installed: start without a window (the app opens the browser itself)
   sh.Run "cmd /c " & q & q & here & "\start.bat" & q & " --quiet > " & q & logs & "\start.log" & q & " 2>&1" & q, 0, False

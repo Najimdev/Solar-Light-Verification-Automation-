@@ -234,3 +234,5 @@ td.acts{white-space:normal}
 @media (min-width:701px){.grouptabs{margin:var(--s3) var(--s3) 0}}
 /* the main area already has the card app's side gutter, so pages add no second one: content lines up with the top bar */
 @media (min-width:701px){.pg{padding-left:0;padding-right:0}.grouptabs{margin-left:0;margin-right:0}}
+/* 1.9: numbered stops of the enumerator's route on the lamp page map */
+.rstep b{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#F28B2D;color:#fff;font-size:10.5px;font-weight:700;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}

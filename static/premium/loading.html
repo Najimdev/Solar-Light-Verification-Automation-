@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starting Premium Project…</title>
+<!-- The card app's start page. The desktop icon opens it straight from this laptop's disk, before the app is
+     running, so something shows at once. It checks every second whether the app answers, then opens it.
+     Everything is inside this file; start.bat writes status.js next to it while it installs. -->
+<style>
+  :root{--plum:#851C66;--orange:#F28B2D;--ink:#2A1724;--muted:#7A6474;--line:#EADFE8}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F6F2F6;
+       font-family:"Century Gothic",CenturyGothic,AppleGothic,"Segoe UI",Arial,sans-serif;color:var(--ink)}
+  .box{width:min(520px,92vw);background:#fff;border:1px solid var(--line);border-radius:18px;padding:36px 34px 30px;
+       box-shadow:0 18px 50px rgba(60,20,50,.12);text-align:center}
+  img{height:64px}
+  h1{font-size:22px;margin:18px 0 6px}
+  p{margin:6px 0;color:var(--muted);font-size:14px;line-height:1.5}
+  .bar{position:relative;height:6px;border-radius:6px;background:#F1E6EE;overflow:hidden;margin:22px 0 14px}
+  .bar i{position:absolute;top:0;bottom:0;width:38%;border-radius:6px;background:linear-gradient(90deg,var(--plum),var(--orange));
+         animation:slide 1.3s ease-in-out infinite}
+  @keyframes slide{0%{left:-38%}100%{left:100%}}
+  @media (prefers-reduced-motion:reduce){.bar i{animation:none;left:0;width:100%;opacity:.5}}
+  .step{font-size:13px;color:var(--ink);min-height:20px}
+  .slow{display:none;margin-top:14px;padding:10px 12px;border-radius:10px;background:#FFF4E8;color:#8A4B10;font-size:13px;text-align:left}
+  small{display:block;margin-top:16px;color:#A08C9A;font-size:12px}
+</style>
+</head>
+<body>
+<div class="box">
+  <img src="brand/logo.png" alt="ofi">
+  <h1>Starting Premium Project…</h1>
+  <p>Keep this tab open: the app opens here by itself in a moment. There is no need to click the icon again.</p>
+  <div class="bar"><i></i></div>
+  <div class="step" id="step">Starting the app on this laptop</div>
+  <div class="slow" id="slow">It is taking longer than usual. The first start on a laptop installs what the app needs and can take a few minutes; a black window then shows the progress. If nothing happens, open <b>Premium Project (troubleshoot)</b> from the Start menu.</div>
+  <small id="clock"></small>
+</div>
+<script>
+(function () {
+  var port = 5057, started = Date.now(), done = false, status = null;
+  var steps = [[0, "Starting the app on this laptop"], [8, "Loading the lamps and the team's work"], [25, "Almost ready"]];
+  function tick() {
+    var s = (Date.now() - started) / 1000, label = steps[0][1];
+    steps.forEach(function (x) { if (s >= x[0]) label = x[1]; });
+    if (status && status.text) label = status.text;      // what start.bat is doing (installing on a first start)
+    document.getElementById("step").textContent = label + "…";
+    document.getElementById("clock").textContent = Math.round(s) + " s";
+    if (s > (status && status.state === "setup" ? 600 : 120)) document.getElementById("slow").style.display = "block";
+  }
+  function readFile(name, done) {
+    var el = document.createElement("script");
+    el.src = name + "?t=" + Date.now();
+    el.onload = function () { el.remove(); done(); };
+    el.onerror = function () { el.remove(); };
+    document.head.appendChild(el);
+  }
+  // an image from the app: it loads as soon as the app answers (works from a page opened from the disk)
+  function probe() {
+    if (done) return;
+    var img = new Image();
+    img.onload = function () {
+      if (done) return; done = true;
+      document.getElementById("step").textContent = "Ready. Opening the app…";
+      setTimeout(function () { location.replace("http://127.0.0.1:" + port + "/"); }, 300);
+    };
+    img.onerror = function () { setTimeout(probe, 700); };
+    img.src = "http://127.0.0.1:" + port + "/static/brand/logo.png?ping=" + Date.now();
+  }
+  readFile("port.js", function () { if (window.PPPORT) port = window.PPPORT; probe(); });
+  setTimeout(function () { if (!done) probe(); }, 1500);     // no port.js: the usual port
+  tick(); setInterval(tick, 1000);
+  setInterval(function () { readFile("status.js", function () { status = window.PPSTATUS || null; }); }, 1000);
+})();
+</script>
+</body>
+</html>

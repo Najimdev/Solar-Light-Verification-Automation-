@@ -93,7 +93,7 @@ def build(W, user):
         items, exp_alerts = W.items(p["key"])
         w = W.workspace(p["key"])
         rel = [L for L in items if L["released"]]
-        for L in rel:
+        for L in items:
             L["pname"] = p["name"]
             L["pitem"] = p["item"]
         pdata[p["key"]] = {"p": p, "items": items, "rel": rel, "exp_alerts": exp_alerts, "w": w}
@@ -213,8 +213,8 @@ def build(W, user):
     # upload check
     held = W.held("solar", items, S["exp_alerts"], w)
     # maps
-    map_full, routes = mapsvg.full(cap, pending)
-    map_mini = mapsvg.mini(cap)
+    map_full, routes = mapsvg.full(items, pending)       # the map and the routes show every captured lamp
+    map_mini = mapsvg.mini(items)
     route_keys = sorted(routes, key=lambda k: -len(routes[k]))
     # projects page numbers
     plist = []
@@ -263,13 +263,14 @@ def build(W, user):
         bell.append(("archive", "archive", f"<b>{len(to_seal)} approved lamps</b> ready to seal"))
     lj = []
     for p in projects:
-        for L in pdata[p["key"]]["rel"]:
+        for L in pdata[p["key"]]["items"]:      # every captured lamp, also those still at the upload check
             lj.append({k: L.get(k) for k in ("id", "num", "comm", "group", "fa", "st", "time", "date", "acc", "risk", "issue", "stage", "farmer",
                                              "lat", "lon", "proj", "dt", "inst_day", "inst_assumed", "household", "far_m")})
             lj[-1]["m"] = L.get("m")
             lj[-1]["visits"] = L.get("visits")
             lj[-1]["photos"] = [s for s, ph_ in L["photos"].items() if ph_["present"]]
             lj[-1]["pname"] = p["name"]
+            lj[-1]["held"] = not L["released"]
     for p in projects:
         if p["key"] != "solar":                 # Solar Light's own page is the dashboard
             PAGES["p-" + p["key"]] = ["p-" + p["key"], p["name"], "Projects"]

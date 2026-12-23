@@ -19,9 +19,11 @@ if not exist "%VPY%" (
 fc /b requirements.txt "%VENV%\installed.txt" >nul 2>nul
 if errorlevel 1 (
   echo Installing packages, this can take a few minutes...
+  if exist "%ROOT%\loading" >"%ROOT%\loading\status.js" echo window.PPSTATUS={state:"setup",text:"Installing what the app needs. The first start on a laptop takes a few minutes"};
   "%VPY%" -m pip install --upgrade pip
   "%VPY%" -m pip install -r requirements.txt || goto :pipfail
   copy /y requirements.txt "%VENV%\installed.txt" >nul
+  if exist "%ROOT%\loading" >"%ROOT%\loading\status.js" echo window.PPSTATUS=null;
 )
 if /i not "%~1"=="--quiet" if exist "Premium Project.vbs" start "" wscript //nologo //B "Premium Project.vbs" /shortcuts
 rem The desktop icon runs this with --quiet in a hidden window, so there is nothing to press at the end
