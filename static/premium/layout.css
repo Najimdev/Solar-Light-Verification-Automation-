@@ -232,3 +232,5 @@ td.acts{white-space:normal}
 .pg{max-width:none}
 .grouptabs{max-width:none}
 @media (min-width:701px){.grouptabs{margin:var(--s3) var(--s3) 0}}
+/* the main area already has the card app's side gutter, so pages add no second one: content lines up with the top bar */
+@media (min-width:701px){.pg{padding-left:0;padding-right:0}.grouptabs{margin-left:0;margin-right:0}}
