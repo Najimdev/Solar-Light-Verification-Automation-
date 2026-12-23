@@ -208,6 +208,18 @@ def main():
             pg.screenshot(path=str(OUT / f"{tag}_side_open.png"))
             if tag == "1366x768":
                 log_shot(pg, f"{tag} side menu open")
+            # the Sign out / Close app page, and the start page the desktop icon opens (kept from opening the app)
+            pg.goto(base + "close")
+            pg.wait_for_load_state("networkidle")
+            report += [dict(f, page="close", size=tag) for f in pg.evaluate(FIND)]
+            if tag == "1366x768":
+                log_shot(pg, f"{tag} close")
+            pg.route("**/static/brand/logo.png?ping=*", lambda r: r.abort())
+            pg.goto(base + "static/premium/loading.html")
+            pg.wait_for_timeout(1200)
+            report += [dict(f, page="start page", size=tag) for f in pg.evaluate(FIND)]
+            if tag == "1366x768":
+                log_shot(pg, f"{tag} startpage")
             report += [dict(kind="script error", el=e, more="", page="any", size=tag) for e in errors]
             ctx.close()
         b.close()

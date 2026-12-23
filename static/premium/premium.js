@@ -93,6 +93,8 @@ document.addEventListener("input", e => {
 /* ---------- page switching */
 function base(pid) { return String(pid || "").split("/")[0]; }
 function crumbs(pid) {
+  /* Solar Light > section > task > page, from the side menu itself, so the breadcrumbs always match it (1.9).
+     A detail page (a lamp, a survey) also shows the list it opens from. */
   const b = base(pid), ol = $("[data-crumbs]"); if (!ol || !PG[b]) return;
   let [, label, sect] = PG[b];
   if (sect === "Projects") {
@@ -101,9 +103,10 @@ function crumbs(pid) {
   }
   let h = b === "dash" ? '<li><span aria-current="page" class="here">' + ic("home") + " Solar Light</span></li>" : '<li><a href="#dash" data-go="dash">' + ic("home") + "<span>Solar Light</span></a></li>";
   if (b === "dash") { ol.innerHTML = h; return; }
-  if (sect) h += '<li><span class="sect">' + esc(sect) + "</span></li>";
-  if (b === "lamp") h += '<li><a href="#queue" data-go="queue">Review queue</a></li>';
-  if (b === "survey") h += '<li><a href="#rounds" data-go="rounds">Monitoring rounds</a></li>';
+  const g = groupOf(b), here = ALIAS[b] || b;
+  if (g && g[4]) h += '<li><span class="sect">' + esc(g[4]) + "</span></li>";
+  if (g && g[3].length > 1 && g[1] !== label) h += '<li><a href="#' + g[5] + '" data-go="' + g[5] + '">' + esc(g[1]) + "</a></li>";
+  if (ALIAS[b]) { const t = g && g[3].find(x => x[0] === here); if (t) h += '<li><a href="#' + t[0] + '" data-go="' + t[0] + '">' + esc(t[1]) + "</a></li>"; }
   ol.innerHTML = h + '<li><span aria-current="page" class="here">' + esc(label) + "</span></li>";
 }
 const GROUPS = P.groups || [], ALIAS = { lamp: "queue", survey: "rounds" };
@@ -119,6 +122,14 @@ function tabs(pid) {
   nav.innerHTML = '<span class="gtitle">' + ic(g[2]) + "<b>" + esc(g[1]) + "</b></span><ul>" + g[3].map(t => '<li><a href="#' + t[0] + '" data-go="' + t[0] + '" class="' + (t[0] === here ? "on" : "") + '"' + (t[0] === here ? ' aria-current="page"' : "") + ">" + ic(t[2]) + "<span>" + esc(t[1]) + "</span>" + (t[3] ? '<span class="pill">' + t[3] + "</span>" : "") + "</a></li>").join("") + "</ul>";
   { const ul = $("ul", nav), on = $("a.on", nav); if (ul && on) { const li = on.parentNode; if (li.offsetLeft + li.offsetWidth > ul.scrollLeft + ul.clientWidth || li.offsetLeft < ul.scrollLeft) ul.scrollLeft = li.offsetLeft - 24; } }
 }
+/* Back on a detail page (a lamp, a survey) returns to the page it was opened from: the queue, the map, a profile, Home */
+let BACK = "";
+function setBack(scope) {
+  $$("[data-back]", scope || document).forEach(a => {
+    const d = ALIAS[cur]; const to = BACK && PG[base(BACK)] && base(BACK) !== cur ? BACK : d; if (!to) return;
+    a.setAttribute("href", "#" + to); a.dataset.go = to; const l = $("[data-backlabel]", a); if (l) l.textContent = PG[base(to)][1];
+  });
+}
 function pjName(pid) {
   const n = $("[data-pjname]"); if (!n) return; const b = base(pid), sect = PG[b] ? PG[b][2] : "";
   n.textContent = /^p-/.test(b) ? PG[b][1] : sect === "Projects" ? "All projects" : "Solar Light";
@@ -129,7 +140,8 @@ function swap(pid) {
   if (!el) return;
   $$(".pg").forEach(p => p.classList.remove("on")); void el.offsetWidth; el.classList.add("on");
   $$(".side nav a").forEach(a => { const on = a.dataset.group === PG[b][0] && b !== "whatsnew"; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  cur = b; crumbs(pid); tabs(pid); pjName(pid);
+  if (!ALIAS[b]) BACK = pid;              // the list a detail page goes back to
+  cur = b; crumbs(pid); tabs(pid); pjName(pid); setBack();
   if (window.onSwap) window.onSwap(b);
   document.title = PG[b][1] + " · Premium Project";
   if (sec === "queue") queueMode(b === "final");
@@ -233,7 +245,7 @@ function loadLamp(id, force) {
   if (!id) { const f = LAMPS.find(L => L.st === "flag") || LAMPS[0]; if (!f) return Promise.resolve(); id = f.id; }
   if (id === lampId && !force) return Promise.resolve();
   lampId = id;
-  return frag("/frag/lamp/" + encodeURIComponent(id), $("[data-lampfrag]"), () => { counts(); spy(); lampMini($("[data-lampfrag]")); });
+  return frag("/frag/lamp/" + encodeURIComponent(id), $("[data-lampfrag]"), () => { counts(); spy(); lampMini($("[data-lampfrag]")); setBack($("[data-lampfrag]")); });
 }
 function stick() { return $("#p-lamp .rvstick") || {}; }
 function counts() {
@@ -307,6 +319,7 @@ function loadSurvey(vid, force) {
   if (vid === surveyId && !force) return Promise.resolve();
   surveyId = vid;
   return frag("/frag/survey/" + encodeURIComponent(vid), $("[data-surveyfrag]"), box => {
+    setBack(box);
     const h = $("[data-hours]", box), o = $("[data-hoursout]", box);
     if (h) { h.addEventListener("input", () => { if (o) o.textContent = h.value + " h"; }); h.addEventListener("change", () => answer(box, "hours", h.value, null)); }
   });

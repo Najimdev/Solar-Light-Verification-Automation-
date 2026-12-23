@@ -39,31 +39,52 @@ PAGES = {"dash": ["dash", "Dashboard", None], "queue": ["review", "Review queue"
          "arch": ["arch", "How the app works", "Setup"], "whatsnew": ["dash", "What's new", None]}
 
 
-# The side menu, as in the prepaid card app: one icon per group in a slim rail that opens when the mouse is over
-# it; the group's pages show as tabs at the top of each page. Groups follow the work.
+# The side menu, as in the prepaid card app: a slim rail of icons that opens when the mouse is over it, in sections
+# that follow the work (installation report, first-year monitoring, field team, reports and proof, setup). Each
+# entry is one task; its tabs are only the steps of that task (never more than four), so what opens what is clear.
 GROUPS = [
-    dict(key="home", go="dash", label="Home", icon="home", section="Solar Light", tabs=[]),
-    dict(key="install", go="queue", label="Installation", icon="list", section="Installation report",
-         tabs=[("alloc", "Allocation", "lamp", None), ("uploads", "Upload exports", "upload", None), ("ucheck", "Upload check", "flag", "held"),
-               ("sendback", "Send back", "left", None), ("queue", "Review", "list", "review"), ("just", "Justifications", "refresh", None),
-               ("final", "Final approval", "check", None), ("workload", "Workload", "users", None), ("teams", "Trainers", "users", None)]),
-    dict(key="lamps", go="map", label="Lamps", icon="map", tabs=[("map", "Lamp map", "map", None), ("lprof", "Lamp profiles", "lamp", None)]),
-    dict(key="monitor", go="rounds", label="Monitoring", icon="refresh", section="First-year monitoring",
-         tabs=[("project", "Overview", "chart", None), ("rounds", "Rounds and surveys", "refresh", None), ("follow", "Follow-up visits", "calendar", "follow"),
-               ("missues", "Repairs", "flag", "missues"), ("feedback", "Farmer feedback", "doc", None)]),
-    dict(key="proof", go="reports", label="Proof and reports", icon="shield", section="Proof and reports",
-         tabs=[("reports", "Reports", "doc", None), ("vpack", "Proof packs", "download", None), ("packs", "Group packs", "mail", None),
-               ("emails", "Emails", "mail", "emails"), ("mistakes", "Repeat mistakes", "alert", None), ("scorecard", "Scorecards", "chart", None), ("learning", "Learning", "chart", None),
-               ("contacts", "Contacts", "users", None), ("archive", "Proof archive", "archive", None), ("audit", "Audit trail", "shield", None)]),
+    dict(key="home", go="dash", label="Home", icon="home", tabs=[]),
+    dict(key="alloc", go="alloc", label="Allocation", icon="lamp", section="Installation report", tabs=[("alloc", "Lamp allocation", "lamp", None)]),
+    dict(key="uploads", go="uploads", label="SW Maps uploads", icon="upload",
+         tabs=[("uploads", "Upload exports", "upload", None), ("ucheck", "Upload check", "flag", "held"), ("sendback", "Send back for correction", "left", None)]),
+    dict(key="review", go="queue", label="Review", icon="list",
+         tabs=[("queue", "Review queue", "list", "review"), ("just", "Justifications", "refresh", None), ("final", "Final approval", "check", None)]),
+    dict(key="lamps", go="map", label="Lamp map", icon="map", tabs=[("map", "Lamp map", "map", None), ("lprof", "Lamp profiles", "lamp", None)]),
+    dict(key="monitor", go="project", label="Monitoring", icon="chart", section="First-year monitoring",
+         tabs=[("project", "Overview", "chart", None), ("rounds", "Rounds and surveys", "refresh", None)]),
+    dict(key="follow", go="follow", label="Follow-up visits", icon="calendar", tabs=[("follow", "Follow-up visits", "calendar", "follow")]),
+    dict(key="repairs", go="missues", label="Repairs", icon="flag", tabs=[("missues", "Repairs", "flag", "missues")]),
+    dict(key="feedback", go="feedback", label="Farmer feedback", icon="doc", tabs=[("feedback", "Farmer feedback", "doc", None)]),
+    dict(key="workload", go="workload", label="Reviewer workload", icon="users", section="Field team", tabs=[("workload", "Reviewer workload", "users", None)]),
+    dict(key="trainers", go="teams", label="Trainers and groups", icon="route", tabs=[("teams", "Trainers and groups", "route", None)]),
+    dict(key="quality", go="scorecard", label="Enumerator quality", icon="alert",
+         tabs=[("scorecard", "Scorecards", "chart", None), ("mistakes", "Repeat mistakes", "alert", None)]),
+    dict(key="contacts", go="contacts", label="Contacts", icon="book", tabs=[("contacts", "Contact directory", "book", None)]),
+    dict(key="reports", go="reports", label="Reports", icon="doc", section="Reports and proof", tabs=[("reports", "Reports", "doc", None)]),
+    dict(key="packs", go="vpack", label="Proof packs", icon="download",
+         tabs=[("vpack", "Community proof packs", "download", None), ("packs", "Group packs", "mail", None)]),
+    dict(key="emails", go="emails", label="Emails", icon="mail", tabs=[("emails", "Emails", "mail", "emails")]),
+    dict(key="archive", go="archive", label="Proof archive", icon="archive", tabs=[("archive", "Proof archive", "archive", None), ("audit", "Audit trail", "shield", None)]),
     dict(key="projects", go="projects", label="Projects", icon="layers", section="Setup",
          tabs=[("projects", "All projects", "layers", None), ("addproj", "Add project", "plus", None), ("template", "Templates and fields", "upload", None)]),
+    dict(key="users", go="users", label="Users", icon="users", tabs=[("users", "Users", "users", None)]),
     dict(key="settings", go="settings", label="Settings", icon="gear",
-         tabs=[("settings", "Settings", "gear", None), ("users", "Users", "users", None), ("team", "Team sharing", "layers", None),
-               ("engines", "Engines", "hash", "engines"), ("backups", "Backups", "archive", None), ("golive", "Before going live", "alert", None),
-               ("trouble", "Troubleshooting", "info", None)]),
-    dict(key="help", go="whatsnew", label="Help", icon="info", tabs=[("whatsnew", "What's new", "info", None), ("arch", "How the app works", "doc", None)]),
+         tabs=[("settings", "Settings", "gear", None), ("learning", "Learning", "brain", None), ("engines", "Engines", "hash", "engines"), ("team", "Team sharing", "layers", None)]),
+    dict(key="backups", go="backups", label="Backups", icon="save", tabs=[("backups", "Backups", "save", None), ("golive", "Before going live", "alert", None)]),
+    dict(key="help", go="whatsnew", label="Help", icon="info",
+         tabs=[("whatsnew", "What's new", "info", None), ("arch", "How the app works", "doc", None), ("trouble", "Troubleshooting", "info", None)]),
 ]
-SI = {"lamp", "layers", "plus", "eye", "play", "seal", "hash"}     # icons drawn by sicons.html, the rest by _icons.html
+# the section each page belongs to, for the breadcrumbs: Solar Light > section > task > page
+_sect = None
+for _g in GROUPS:
+    _sect = _g.get("section") or _sect if _g["key"] != "home" else None
+    _g["sect"] = _sect
+    for _t in _g["tabs"]:
+        if _t[0] in PAGES and _g["key"] != "projects":      # project pages keep "Projects", the project switch reads it
+            PAGES[_t[0]][2] = _sect
+for _detail, _of in (("lamp", "queue"), ("survey", "rounds")):
+    PAGES[_detail][2] = PAGES[_of][2]
+SI = {"lamp", "layers", "plus", "eye", "play", "seal", "hash", "chart", "route", "camera"}     # icons drawn by sicons.html, the rest by _icons.html
 
 
 def nav(counts, projects=None):
@@ -76,7 +97,7 @@ def nav(counts, projects=None):
 
 def nav_js(counts):
     """The same menu for the page script: [key, label, icon, [[page, label, icon, count]]]."""
-    return [[g["key"], g["label"], g["icon"], [[t["go"], t["label"], t["icon"], t["n"]] for t in g["tabs"]]] for g in nav(counts)]
+    return [[g["key"], g["label"], g["icon"], [[t["go"], t["label"], t["icon"], t["n"]] for t in g["tabs"]], g.get("sect") or "", g["go"]] for g in nav(counts)]
 
 
 def greet(user):
@@ -104,10 +125,13 @@ def build(W, user):
     pending = W.pending("solar", rel, comms_alloc)
     mon = W.monitoring("solar", items, comms_alloc)
     cap = rel
-    alloc_total = sum(c.lamps for c in comms_alloc) or len(cap)
+    alloc_total = sum(c.lamps for c in comms_alloc)
     kp = dict(alloc=alloc_total, cap=len(cap), flag=sum(L["st"] == "flag" for L in cap), check=sum(L["st"] == "check" for L in cap),
               ok=sum(L["st"] == "ok" for L in cap))
-    kp["lamps"] = len({(L["proj"], L["n"]) for L in cap if L["n"] is not None})   # a lamp captured twice counts once
+    kp["lamps"] = len({(L["proj"], L["n"]) for L in items if L["n"] is not None})   # every captured lamp, once, also at the upload check
+    kp["all"] = len(items)
+    kp["held"] = sum(1 for L in items if not L["released"])
+    kp["torev"] = sum(L["stage"] == "none" for L in cap)
     kp["cov"] = round(100 * kp["lamps"] / kp["alloc"]) if kp["alloc"] else 0
     kp["rv"] = sum(L["stage"] != "none" for L in cap)
     kp["ap"] = sum(L["stage"] == "approved" for L in cap)
@@ -120,10 +144,10 @@ def build(W, user):
     flagged = sorted([L for L in cap if L["st"] == "flag"], key=lambda L: -L["risk"])
     # communities and groups
     alloc_by = {c.name: c for c in comms_alloc}
-    comm_names = sorted({L["comm"] for L in cap} | set(alloc_by))
+    comm_names = sorted({L["comm"] for L in items} | set(alloc_by))
     comms = []
     for cn in comm_names:
-        ls = [L for L in cap if L["comm"] == cn]
+        ls = [L for L in items if L["comm"] == cn]
         a = alloc_by.get(cn)
         times = sorted(L["dt"] for L in ls if L["dt"])
         tif = ""
@@ -145,11 +169,11 @@ def build(W, user):
     ic = Counter(L["issue"][1] for L in cap if L["issue"])
     sevof = {L["issue"][1]: L["issue"][0] for L in cap if L["issue"]}
     issues = [(k, n, sevof[k]) for k, n in ic.most_common(8)]
-    funnel = [("Allocated", kp["alloc"], "alloc"), ("Captured in SW Maps", kp["lamps"], "queue"), ("Reviewed", kp["rv"], "queue"),
-              ("Validated", kp["sub"] + kp["ap"], "final"), ("Final approved", kp["ap"], "archive")]
+    funnel = [("Allocated", kp["alloc"] or kp["lamps"], "alloc"), ("Captured in SW Maps", kp["lamps"], "uploads"), ("Sent to review", len(cap), "queue"),
+              ("Reviewed", kp["rv"], "queue"), ("Final approved", kp["ap"], "final")]
     prio = flagged[:6]
-    dc = Counter(L["day"] for L in cap if L["day"])
-    fc = Counter(L["day"] for L in cap if L["day"] and L["st"] == "flag")
+    dc = Counter(L["day"] for L in items if L["day"])
+    fc = Counter(L["day"] for L in items if L["day"] and L["st"] == "flag")
     days = [(fmt_day(date.fromisoformat(d)), n, fc.get(d, 0)) for d, n in sorted(dc.items())][-14:]
     # exports
     exports, aside = [], []

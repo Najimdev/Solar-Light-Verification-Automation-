@@ -22,7 +22,7 @@
 <div class="rvstick" data-cap="{{ L.id }}" data-num="{{ L.num }}" data-stage="{{ L.stage }}" data-prev="{{ prev_id }}" data-next="{{ next_id }}">
 <div class="rvhead">
   <div class="navarrows">
-    <a class="iconbtn" href="#queue" data-go="queue" title="Back to the list" aria-label="Back to the list">{{ icon('list') }}</a>
+    <a class="button small ghost backbtn" href="#queue" data-go="queue" data-back title="Back to the page you came from">{{ icon('left',14) }} <span data-backlabel>Review queue</span></a>
     <a class="iconbtn{{ ' off' if not prev_id }}" href="#lamp/{{ prev_id }}" data-go="{{ 'lamp/' ~ prev_id if prev_id else '' }}" title="Previous lamp (K)" aria-label="Previous lamp">{{ icon('left') }}</a>
     <span class="navpos"><b data-navpos>{{ pos if pos > 0 else '–' }}</b> of {{ total }}</span>
     <a class="iconbtn{{ ' off' if not next_id }}" href="#lamp/{{ next_id }}" data-go="{{ 'lamp/' ~ next_id if next_id else '' }}" title="Next lamp (J)" aria-label="Next lamp">{{ icon('right') }}</a>
