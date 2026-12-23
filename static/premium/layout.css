@@ -228,3 +228,7 @@ td.acts{white-space:normal}
 /* long notes (they can hold file names) may break anywhere; short columns keep whole words */
 .tbl td.wraptxt{overflow-wrap:anywhere;min-width:220px}
 .tbl td.wraptxt>div,.tbl td.wraptxt>div.muted{white-space:normal}
+/* 1.8: pages use the full width of the window beside the side menu, as in the card app (was capped at 1280px) */
+.pg{max-width:none}
+.grouptabs{max-width:none}
+@media (min-width:701px){.grouptabs{margin:var(--s3) var(--s3) 0}}
