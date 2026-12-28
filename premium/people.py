@@ -49,13 +49,13 @@ def scorecard(items, mistakes, contacts, weeks=6, today=None):
     phones = {c["name"].strip().lower(): c.get("phone") for c in contacts or [] if c.get("active", 1) and c.get("phone")}
     out = []
     for fa, ls in sorted(by_fa.items()):
-        wk = [[0, 0] for _ in starts]
+        wk = [[] for _ in starts]
         for L in ls:
             i = _week_of(L.get("day"), starts)
             if i is not None:
-                wk[i][0] += 1
-                wk[i][1] += 1 if L.get("stage") == "returned" else 0
-        back = sum(1 for L in ls if L.get("stage") == "returned")
+                wk[i].append(L)
+        wk = [(once(x), once(L for L in x if L.get("stage") == "returned")) for x in wk]     # a lamp captured twice counts once
+        back, n = once(L for L in ls if L.get("stage") == "returned"), once(ls)
         m = mp.get(fa) or {}
         top = sorted((m.get("per") or {}).items(), key=lambda kv: (-kv[1], kv[0]))[:3]
         weekly = [dict(start=s.strftime("%d %b"), captured=a, back=b, share=_share(b, a)) for s, (a, b) in zip(starts, wk)]
@@ -65,15 +65,15 @@ def scorecard(items, mistakes, contacts, weeks=6, today=None):
         if last:
             lines.append(f"Week of {last['start']}: {last['captured']} lamp{'s' if last['captured'] != 1 else ''} captured, "
                          f"{last['back']} sent back ({last['share']}%).")
-        lines.append(f"All together: {len(ls)} lamps, {back} sent back ({_share(back, len(ls))}%).")
+        lines.append(f"All together: {n} lamps, {back} sent back ({_share(back, n)}%).")
         if top:
-            lines.append("Most common mistakes: " + ", ".join(f"{k} ({n})" for k, n in top) + ".")
+            lines.append("Most common mistakes: " + ", ".join(f"{k} ({x})" for k, x in top) + ".")
         if m.get("retrain"):
             lines.append("Tip: " + m["retrain"][0])
         lines.append("Thank you for your work.")
         text = "\n".join(lines)
         ph = phone_digits(phones.get(fa.strip().lower()))
-        out.append(dict(fa=fa, lamps=len(ls), back=back, share=_share(back, len(ls)), weekly=weekly, top=top,
+        out.append(dict(fa=fa, lamps=n, back=back, share=_share(back, n), weekly=weekly, top=top,
                         status=m.get("status") or "On track", trend=m.get("trend") or "", text=text, phone=ph,
                         wa=f"https://wa.me/{ph}?text={quote(text)}" if ph else "",
                         sms=f"sms:+{ph}?body={quote(text)}" if ph else ""))

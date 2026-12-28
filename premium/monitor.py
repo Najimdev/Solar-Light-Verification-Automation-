@@ -67,12 +67,16 @@ def app_field_of(label, data_type="TEXT"):
 
 
 # A word counts only when it stands on its own and nothing just before it turns it round: "not broken" is not broken,
-# "not working" is not working, "no theft" is not a theft.
-_NEG = re.compile(r"(?:\b(?:no|not|never|without|cannot)|n't)\s+(?:\w+\s+)?(?:\w+\s+(?:or|and|nor)\s+)?$")
-STATE_WORDS = [("stolen", r"\b(?:stolen|theft|thieves|thief)\b"), ("removed", r"\b(?:removed|taken down)\b"),
-               ("damaged", r"\b(?:damag\w*|broken|broke)\b"), ("dim", r"\b(?:dim|dimmer|dimming|weak)\b"),
-               ("faulty", r"\b(?:poor|bad|fault\w*|on and off|one day on|off|stopped|spoil\w*)\b")]
-WORKING = r"\b(?:good|fine|ok|okay|work|works|working|lights? up)\b"
+# "no sign of theft" is not a theft. Only small joining words may stand between: "not working, stolen" is still stolen.
+_BETWEEN = r"(?:been|being|be|is|was|are|were|has|have|having|a|an|any|the|very|so|too|really|quite|sign|signs|of|to|longer|even|yet|see|seen|all|that|in|dey)"
+_NEG = re.compile(r"(?:\b(?:no|not|never|without|cannot|cant|dont|doesnt|didnt|isnt|wasnt|wont|hardly|barely|nothing|nobody|no one|"
+                  r"refus\w+ to|fail\w* to|stopped)|n['\u2019`]t)\s+(?:" + _BETWEEN + r"\s+){0,4}(?:\w+\s+(?:or|nor)\s+)?(?:" + _BETWEEN + r"\s+)?$")
+STATE_WORDS = [("stolen", r"\b(?:stolen|stole|theft|thieves|thief)\b"), ("removed", r"\b(?:removed|taken (?:down|away))\b"),
+               ("damaged", r"\b(?:damag\w*|broken?|crack\w*|smashed|vandali\w*|burnt)\b"), ("dim", r"\b(?:dim\w*|weak\w*)\b"),
+               ("faulty", r"\b(?:poor|bad|fault\w*|on and off|one day on|stopped|spoil\w*|needs? (?:repair\w*|fixing)|no light|not lighting|dead|blink\w*|sometimes|"
+                          r"off(?! (?:in the |by |every )?(?:morning|day|dawn)))\b")]
+WORKING = r"\b(?:good|fine|ok|okay|well|works|working|lights? up)\b"
+WORKS_NOT = WORKING[:-3] + r"|worked|work|bright|light|charg\w*|com(?:e|ing) on|shine|on)\b"          # "work" alone says nothing; "does not work" does
 
 
 def said(pattern, text):
@@ -88,28 +92,45 @@ def said(pattern, text):
 
 def state_of(text):
     t = (text or "").lower()
+    now = re.search(r"\bnow\b(.+)$", t)                     # "it was not working, now it is good": the last state counts
+    if now and state_of(now.group(1)):
+        return state_of(now.group(1))
     for k, words in STATE_WORDS[:4]:
         if said(words, t)[0]:
             return k
-    works, denied = said(WORKING, t)
-    if said(STATE_WORDS[4][1], t)[0] or denied:
+    if re.search(STATE_WORDS[4][1], re.sub(r"\b(?:no|not|never) (?:\w+ )?(?=poor|bad|fault|spoil)[a-z]+", "", t)) or said(WORKS_NOT, t)[1]:
         return "faulty"
-    return "working" if works else ""
+    return "working" if said(WORKING, t)[0] else ""
+
+
+GONE = r"\b(?:gone|missing|stolen|stole|removed|taken (?:down|away))\b"
+LAMP_GONE = re.compile(r"\b(?:lamp|light|pole|it|all|everything)\s+(?:(?:is|was|has|have|been|now|got)\s+)*" + GONE)
 
 
 def still_of(text):
+    """Is the lamp still in its place: "yes", "moved" or "gone". A part that is missing ("yes, but the battery is stolen") is not the lamp."""
     t = (text or "").lower().strip()
     if not t:
         return ""
-    gone, still_here = said(r"\b(?:gone|missing|stolen)\b", re.sub(r"^no\b", "", t))
-    moved, not_moved = said(r"\bmoved\b", t)
+    moved, not_moved = said(r"\b(?:moved|relocated)\b", t)
+    if re.match(r"y(?:es|eah|ep|ea)?\b", t):
+        if moved:
+            return "moved"
+        lost = LAMP_GONE.search(t)
+        return "gone" if (lost and said(GONE, t)[0]) or re.match(r"y\w*\W+(?:but\s+)?" + GONE + r"\W*$", t) else "yes"
+    rest = re.sub(r"^no(?=\s*[,.;:-]|\s+(?:it|they|the|he|she|was|has|lamp|light|someone|gone|missing|stolen|removed|moved)\b)", "", t)
+    gone, still_here = said(GONE, rest)
+    here, not_here = said(r"\b(?:there|in place|intact|present|available|standing)\b", rest)
+    moved, not_moved = said(r"\b(?:moved|relocated)\b", rest)
     if gone:
         return "gone"
     if moved:
         return "moved"
-    if still_here or not_moved or re.match(r"y(es)?\b|still\b", t):
+    if not_here:
+        return "gone"
+    if still_here or not_moved or here or re.match(r"still\b", t):
         return "yes"
-    if re.match(r"(no|not|n)\b", t):
+    if re.match(r"(?:no|not|none|nope|n)\b", t):
         return "gone"
     return t
 
@@ -125,12 +146,16 @@ def uses_of(text):
 
 
 def hours_of(text):
-    """Hours of light a night. A clock time ("6pm to 6am"), a minus or more than 24 is not a number of hours: left blank."""
+    """Hours of light a night. A clock time ("6pm to 6am", "19:00"), a minus or more than 24 is not a number of hours: left blank."""
     t = str(text or "").strip().lower()
-    m = re.search(r"\d+(?:\.\d+)?", t)
-    if not m or t.startswith("-") or re.search(r"\d\s*[ap]\.?m\b", t) or float(m.group(0)) > 24:
+    if t.startswith("-"):
         return None
-    return float(m.group(0))
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b", t)
+    if not m:
+        if re.search(r"\d\s*[ap]\.?m\b|\d:\d\d|\d\s*o.?clock", t):
+            return None
+        m = re.search(r"(\d+(?:\.\d+)?)", t)
+    return float(m.group(1)) if m and float(m.group(1)) <= 24 else None
 
 
 # Columns SW Maps adds to every export by itself; they are never survey questions.
@@ -183,7 +208,7 @@ def read_visits(name, data, templates, fieldmap):
             state = state_of(g("state")) or state_of(g("damage"))
             still = still_of(g("still"))
             if not state and still == "gone":
-                state = "stolen"
+                state = "removed" if said(STATE_WORDS[1][1], g("still").lower())[0] else "stolen"
             out.append({"lamp": str(num), "at": when.isoformat(timespec="minutes") if when else "", "fa": g("captured_by").strip(),
                         "lat": analysis._f(r.get("Latitude")), "lon": analysis._f(r.get("Longitude")),
                         "acc": analysis._f(r.get("Horizontal Accuracy")), "still": still, "state": state,

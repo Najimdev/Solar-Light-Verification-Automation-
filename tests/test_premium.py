@@ -361,7 +361,7 @@ def test_card_features_on_the_sample(client):
         r = c.get(f"/download/status.{ext}")
         assert r.status_code == 200, ext
     doc = json.loads(c.get("/download/status.json").data)
-    assert doc["lamps"] == len(items) and sum(doc["by_status"].values()) == len(items)
+    assert doc["lamps"] == len({L["n"] for L in items}) == sum(doc["by_status"].values())      # one row a lamp, not a record
     ok(c.post("/api/statusnames", data={"approved": "Lamp verified"}))
     # learning
     codes = app.insight.sure_codes({"pin_far": (40, 1), "pin_weak": (5, 5)})

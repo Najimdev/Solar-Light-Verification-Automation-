@@ -8,6 +8,8 @@ does not load street or satellite tiles.
 import math
 from html import escape
 
+from .work import once
+
 W, H = 1000, 620
 COL = {"flag": "#C8323B", "check": "#F28B2D", "ok": "#1E8E5A", "pending": "#9AA0A6"}
 
@@ -96,7 +98,7 @@ def full(items, pending):
     for comm, (cx, cy) in centre.items():
         ls = [L for L in pinned if L["comm"] == comm]
         n = {k: sum(L["st"] == k for L in ls) for k in ("flag", "check", "ok")}
-        tot = len(ls)
+        tot = len(ls)                        # the ring shows every record; the number is lamps, each once
         circ, off, segs = 2 * math.pi * 24, 0, ""
         for k in ("flag", "check", "ok"):
             if n[k]:
@@ -104,9 +106,9 @@ def full(items, pending):
                 segs += (f'<circle r="24" fill="none" stroke="{COL[k]}" stroke-width="7" stroke-dasharray="{ln:.1f} {circ - ln:.1f}" '
                          f'stroke-dashoffset="{-off:.1f}" transform="rotate(-90)"/>')
                 off += ln
-        o.append(f'<g class="cluster" data-comm="{escape(comm)}" tabindex="0" role="button" aria-label="{escape(comm)}: {tot} lamps, {n["flag"]} flagged. Zoom in" '
+        o.append(f'<g class="cluster" data-comm="{escape(comm)}" tabindex="0" role="button" aria-label="{escape(comm)}: {once(ls)} lamps, {n["flag"]} flagged. Zoom in" '
                  f'transform="translate({cx:.0f},{cy:.0f})"><g class="cb"><circle r="27" fill="#fff"/>{segs}<text y="1" text-anchor="middle" '
-                 f'dominant-baseline="middle">{tot}</text><text class="cn" y="44" text-anchor="middle">{escape(comm)}</text></g></g>')
+                 f'dominant-baseline="middle">{once(ls)}</text><text class="cn" y="44" text-anchor="middle">{escape(comm)}</text></g></g>')
     o.append("</g></svg>")
     routes = {}
     for L in sorted(pinned, key=lambda L: L["dt"]):

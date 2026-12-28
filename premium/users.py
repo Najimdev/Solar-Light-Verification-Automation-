@@ -100,7 +100,7 @@ class Users:
 
     def count(self, active_admins=False):
         if active_admins:
-            return self._q("select count(*) n from users where role='admin' and active=1")[0]["n"]
+            return self._q("select count(*) n from users where lower(trim(role))='admin' and active=1")[0]["n"]
         return self._q("select count(*) n from users")[0]["n"]
 
     def add(self, username, display_name, role, password, must_change=1):
@@ -163,6 +163,7 @@ class Users:
         if idle > timedelta(minutes=1):
             self._x("update sessions set seen=? where token=?", (now(), token))
         u.pop("password_hash", None)
+        u["role"] = str(u["role"] or "").strip().lower()       # "Admin " is admin; blank or unknown stays no access
         return u
 
     def logout(self, token):

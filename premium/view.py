@@ -10,7 +10,7 @@ from solar import ocr
 from . import db as dbm
 from . import mapsvg
 from . import monitor as mon_mod
-from .work import CHECKS, EXTRA_CHECKS, fmt_day, lamps, once
+from .work import CHECKS, EXTRA_CHECKS, at_home, fmt_day, lamps, once
 
 FEATS = [dict(id="F1", name="Zoomable number cut-out", what="See the exact part of the photo the reader used, zoom in, and read it again.", go="lamp"),
          dict(id="F2", name="Side-by-side photos", what="Put this lamp's photos next to the nearest lamp's, to spot a reused photo by eye.", go="lamp"),
@@ -136,7 +136,8 @@ def build(W, user):
     kp["held"] = sum(1 for L in items if not L["released"])
     kp["torev"] = sum(L["stage"] == "none" for L in cap)
     by_comm = defaultdict(list)
-    for L in items:
+    homed = at_home(items)                   # a number typed in two communities counts in one
+    for L in homed:
         by_comm[L["comm"]].append(L)
     kp["covered"] = sum(min(c.lamps, lamps(by_comm[c.name])) for c in comms_alloc)       # allocated lamps that are captured
     kp["extra"] = max(0, kp["lamps"] - kp["covered"]) if comms_alloc else 0               # captured, but not in the allocation
@@ -163,17 +164,19 @@ def build(W, user):
             m = int((datetime.fromisoformat(times[-1]) - datetime.fromisoformat(times[0])).total_seconds() // 60)
             tif = f"{m // 60} h {m % 60:02d} min"
         comms.append(dict(comm=cn, group=(a.group if a else "") or (ls[0]["group"] if ls else ""), fa=", ".join(sorted({L["fa"] for L in ls})) or "—",
-                          alloc=(a.lamps if a else 0) if comms_alloc else lamps(ls), cap=lamps(ls), n=len(ls), out=bool(comms_alloc and not a), flag=sum(L["st"] == "flag" for L in ls),
-                          check=sum(L["st"] == "check" for L in ls), ok=sum(L["st"] == "ok" for L in ls),
+                          alloc=(a.lamps if a else 0) if comms_alloc else lamps(ls), cap=lamps(by_comm[cn]), n=len(ls), out=bool(comms_alloc and not a),
+                          bar={k: sum(L["st"] == k for L in ls) for k in ("ok", "check", "flag")}, flag=sum(L["st"] == "flag" for L in ls if L["released"]),
+                          check=sum(L["st"] == "check" for L in ls if L["released"]), ok=sum(L["st"] == "ok" for L in ls if L["released"]),
                           first=times[0][11:16] if times else "", last=times[-1][11:16] if times else "",
                           date=fmt_day(datetime.fromisoformat(times[0]).date()) if times else "", tif=tif, state=(a.state_name if a else "") or "",
                           lga=a.lga if a else "", pend=[P for P in pending if P["comm"] == cn]))
     groups = []
-    for g in sorted({c["group"] for c in comms if c["group"]}):
-        ls = [L for L in items if L["group"] == g]
+    for g in sorted({c["group"] for c in comms if c["group"]} | {L["group"] for L in items}):
+        ls = [L for L in homed if L["group"] == g]
+        sent = [L for L in cap if L["group"] == g]             # flags are counted once a file is sent to review, as on the cards
         al = sum(c["alloc"] for c in comms if c["group"] == g)
         groups.append(dict(group=g, alloc=al, cap=lamps(ls), n=len(ls), ap=once(L for L in ls if L["stage"] == "approved"), rv=once(L for L in ls if L["stage"] != "none"),
-                           flag=sum(L["st"] == "flag" for L in ls), check=sum(L["st"] == "check" for L in ls), ok=sum(L["st"] == "ok" for L in ls)))
+                           flag=sum(L["st"] == "flag" for L in sent), check=sum(L["st"] == "check" for L in sent), ok=sum(L["st"] == "ok" for L in sent)))
     ic = Counter(L["issue"][1] for L in cap if L["issue"])
     sevof = {L["issue"][1]: L["issue"][0] for L in cap if L["issue"]}
     issues = [(k, n, sevof[k]) for k, n in ic.most_common(8)]

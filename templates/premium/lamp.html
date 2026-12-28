@@ -95,7 +95,7 @@
   <div class="scoregrid">
     <div class="bigscore small {{ 'ok' if comm else 'bad' }}"><span>Community</span><b>{{ 'Found' if comm else 'Not found' }}</b><ul class="srcs"><li><i>Allocation</i> {{ comm.name if comm else '—' }}</li><li class="muted">{{ L.match or '' }}</li></ul></div>
     <div class="bigscore small {{ 'ok' if comm and comm.group|lower == L.group|lower else 'warn' }}"><span>Farmer group</span><b>{{ 'Matches' if comm and comm.group|lower == L.group|lower else 'Check' }}</b><ul class="srcs"><li><i>Allocation</i> gives {{ L.comm }} to {{ comm.group if comm else '—' }}</li></ul></div>
-    <div class="bigscore small ok"><span>Allocated lamps</span><b>{{ comm_caps|length }} of {{ comm.lamps if comm else '?' }}</b><ul class="srcs"><li><i>{{ L.comm }}</i> {{ [((comm.lamps if comm else 0) - comm_caps|length), 0]|max }} still to capture</li></ul></div>
+    <div class="bigscore small ok"><span>Allocated lamps</span><b>{{ comm_caps|lamps }} of {{ comm.lamps if comm else '?' }}</b><ul class="srcs"><li><i>{{ L.comm }}</i> {{ [((comm.lamps if comm else 0) - comm_caps|lamps), 0]|max }} still to capture</li></ul></div>
   </div>
   {% set al = L.alerts|selectattr('sec','in',['comm','alloc'])|list %}{% if al %}<div class="secissues"><div class="flaggrid">{% for a in al %}{{ flag(a) }}{% endfor %}</div></div>{% endif %}
 </section>

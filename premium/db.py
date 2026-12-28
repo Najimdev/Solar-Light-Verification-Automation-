@@ -81,6 +81,14 @@ def impossible_install(d):
     return bool(d) and not (FIRST_DAY <= d <= today())
 
 
+def visit_key(v):
+    """What makes two rows the same visit: the lamp, the time and who went. With no time, the round and every answer."""
+    if v["at"]:
+        return v["lamp"], v["at"], v["fa"]
+    uses = v["uses"] if isinstance(v["uses"], str) else json.dumps(v["uses"] or [])
+    return tuple(str(v[k]) for k in ("round", "lamp", "fa", "still", "state", "hours", "battery", "damage", "feedback")) + (uses or "[]",)
+
+
 class DB:
     def __init__(self, store):
         self.s = store
@@ -169,7 +177,8 @@ class DB:
 
     # ---- install dates
     def install_dates(self, project="solar"):
-        return {r["lamp"]: r for r in self.q("select * from install where project=?", project)}
+        """Dates installed by lamp. One that can't be right (saved before the app refused them) counts as not set."""
+        return {r["lamp"]: r for r in self.q("select * from install where project=?", project) if not impossible_install(parse_day(r["day"]))}
 
     def set_install(self, project, lamp, day, by, how="typed"):
         if day:
@@ -182,16 +191,21 @@ class DB:
     # ---- monitoring
     def visits(self, project="solar"):
         """Visits from the files still in the checks (not set aside). The same visit in two files counts once: the copy
-        a reviewer accepted or changed is kept, else the first."""
+        a reviewer accepted or changed is kept, else the first, in the round of the newest file (a file sent again under
+        another round corrects the round)."""
         rows = self.q("select v.* from visits v left join uploads u on u.id=v.upload where v.project=? and coalesce(u.active,1)=1 "
                       "order by v.at, v.id", project)
         kept = {}
         for v in rows:
-            k = (v["round"], v["lamp"], v["at"], v["fa"]) if v["at"] else v["id"]
+            k = visit_key(v)
+            newest = max(v, kept.get(k, v), key=lambda x: x.get("_from", x["id"]))
+            rnd, at = newest["round"], newest.get("_from", newest["id"])
             if k not in kept or ((v["accepted"] or v["edited"]) and not (kept[k]["accepted"] or kept[k]["edited"])):
                 kept[k] = v
+            kept[k]["round"], kept[k]["_from"] = rnd, at
         out = list(kept.values())
         for v in out:
+            v.pop("_from", None)
             v["uses"] = json.loads(v["uses"] or "[]")
             v["pr"] = json.loads(v["pr"] or "{}")
         return out
@@ -219,7 +233,16 @@ class DB:
         self.run(f"update visits set {sets}, edited=? where id=?", *kw.values(), datetime.now().isoformat(timespec="seconds"), vid)
 
     def missues(self, project="solar"):
-        return self.q("select * from missues where project=? order by id", project)
+        """Repairs, without those whose survey file was set aside (unless another file holds the same visit)."""
+        live = {visit_key(v) for v in self.visits(project)}
+        seen = {v["id"]: visit_key(v) for v in self.q("select * from visits where project=?", project)}
+        return [i for i in self.q("select * from missues where project=? order by id", project)
+                if i["visit"] not in seen or seen[i["visit"]] in live]
+
+    def repair_known(self, project, vid):
+        """Has this visit already opened a repair, open or closed, from this or an earlier copy of its file?"""
+        k = visit_key(self.one("select * from visits where id=?", vid))
+        return any(visit_key(v) == k for v in self.q("select v.* from visits v join missues i on i.visit=v.id where v.project=?", project))
 
     def add_missue(self, project, lamp, rnd, state, problem, owner, by, visit=None, stage="Open"):
         i = self.run("insert into missues(project,lamp,round,state,problem,stage,owner,opened,updated,visit) values(?,?,?,?,?,?,?,?,?,?)",

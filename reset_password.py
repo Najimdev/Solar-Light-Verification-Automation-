@@ -47,6 +47,10 @@ def main():
         print(e, "Nothing was changed.")
         return 1
     U.update(name, active=1)
+    if not U.count(active_admins=True):              # there must always be one admin, or nobody can get in
+        U.update(name, role="admin")
+        S.audit("reset_password.py", "made admin, because no admin was left", name)
+        print(f"No admin was left, so {name} is now an admin.")
     S.audit("reset_password.py", "password reset on this laptop", name)
     print(f"Done. {name} can sign in with the new password.")
     return 0

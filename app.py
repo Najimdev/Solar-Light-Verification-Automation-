@@ -1272,11 +1272,11 @@ def api_vpack():
     data, fname, manifest = packs.proof_pack(DATA, pname, comm, who, ls, choices, photo_of, visits_of, lga=lga, group=ls[0]["group"], fa=ls[0]["fa"])
     D.run("insert into packs(project,comm,who,file,sha,at,by) values(?,?,?,?,?,?,?)", proj, comm, who, fname, packs.sha(data),
           datetime.now().isoformat(timespec="seconds"), user())
-    D.audit(user(), "community proof pack made", f"{fname} for {who}: {len(ls)} lamps, sha256 {packs.sha(data)}")
+    D.audit(user(), "community proof pack made", f"{fname} for {who}: {once(ls)} lamps, sha256 {packs.sha(data)}")
     if f.get("email"):
         last = {v["lamp"]: v for v in visits}
         rows = [[L["num"], L.get("farmer") or "", mon_mod.SLABEL.get((last.get(str(L["n"])) or {}).get("state"), "Installed")] for L in ls[:5]]
-        subject, plain, rich = mail.proofpack(pname, user(), who, comm, lga, ls[0]["group"], rows, len(ls), ls[0]["fa"],
+        subject, plain, rich = mail.proofpack(pname, user(), who, comm, lga, ls[0]["group"], rows, once(ls), ls[0]["fa"],
                                               f"{fname}: checklist (PDF), map, offline map file (KML), latest photos")
         eid = save_email(proj, "Proof pack", comm, "", "", subject, plain, rich, [str(DATA / "exports" / fname)])
         return ok(f"{comm} pack made and an email drafted.", go="emails", email=eid)

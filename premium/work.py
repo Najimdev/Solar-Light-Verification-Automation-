@@ -488,7 +488,7 @@ class Work:
 
     def pending(self, project, items, comms):
         out = []
-        got = Counter(comm for comm, _ in {(L["comm"], L["n"]) for L in items if L["n"] is not None})   # each lamp once
+        got = Counter(comm for comm, _ in {(L["comm"], L["n"]) for L in at_home(items) if L["n"] is not None})   # each lamp once
         for c in comms:
             for k in range(max(0, c.lamps - got.get(c.name, 0))):
                 out.append({"id": f"p-{c.key}-{k}", "num": "", "comm": c.name, "group": c.group or "Unassigned", "st": "pending",
@@ -547,7 +547,9 @@ class Work:
         rounds = self.rounds(project, inst_day)
         rkeys = [r["key"] for r in rounds if r["key"] != "inst"]
         visits = self.D.visits(project)
-        unknown = [v for v in visits if v["lamp"] not in by_num]      # a visit to a lamp with no installation record
+        held = {str(L["n"]) for L in items if not L["released"]}
+        waiting = [v for v in visits if v["lamp"] not in by_num and v["lamp"] in held]     # its installation is still at the upload check
+        unknown = [v for v in visits if v["lamp"] not in by_num and v["lamp"] not in held]    # no installation record at all
         hist = {k: {"visits": {}} for k in by_num}
         for v in visits:
             h = hist.get(v["lamp"])
@@ -639,7 +641,7 @@ class Work:
         return {"rounds": rounds, "rkeys": rkeys, "cur": cur, "prev": prev, "counts": counts, "cc": cc, "pc": pc, "comm": comm,
                 "uses": uses.most_common(), "hrs": hrs, "prsum": prsum, "fus": fus, "fround": fr, "issues": iss, "board": board,
                 "stages": dbm.BOARD, "hist": hist, "inst": sorted(inst, key=lambda L: (L["comm"], L["n"] or 0)), "by_num": by_num,
-                "visits": visits, "unknown": unknown, "inst_day": inst_day, "today": today}
+                "visits": visits, "unknown": unknown, "waiting": waiting, "inst_day": inst_day, "today": today}
 
     # ---- monitoring uploads
     def ingest_monitoring(self, project, upload, rnd, by):
@@ -682,7 +684,7 @@ class Work:
             added += 1
             if v["state"] and v["state"] != "working":
                 same = [i for i in self.D.missues(project) if i["lamp"] == v["lamp"] and i["stage"] != "Closed"]
-                if not same:
+                if not same and not self.D.repair_known(project, vid):
                     self.D.add_missue(project, v["lamp"], r, v["state"], mon_mod.FAULT.get(v["state"], "Problem found"), v["fa"] or "Field team",
                                       by, visit=vid)
         self.D.audit(by, "monitoring export read", f"{upload['name']}: {added} visits, round {rnd or 'by date'}")
@@ -739,6 +741,17 @@ def once(ls):
     """As lamps(), but a record with no number still counts as one piece of work."""
     ls = list(ls)
     return lamps(ls) + sum(1 for L in ls if L.get("n") is None)
+
+
+def at_home(ls):
+    """The records in the community their lamp belongs to. A number typed in two communities is one lamp: it counts where it
+    was approved, else where it was captured first, and the other community still shows a lamp to capture."""
+    ls = list(ls)
+    home = {}
+    for L in sorted(ls, key=lambda L: (L["stage"] != "approved", not L["released"], L["dt"] or "9", L["id"])):
+        if L["n"] is not None:
+            home.setdefault((L.get("proj"), L["n"]), L["comm"])
+    return [L for L in ls if L["n"] is None or home[(L.get("proj"), L["n"])] == L["comm"]]
 
 
 def lamp_neighbour(L, items):

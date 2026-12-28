@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import monitor as mon_mod
-from .work import lamps, once, safe_name
+from .work import at_home, lamps, once, safe_name
 
 PURPLE = "#851C66"
 
@@ -210,9 +210,10 @@ def round_report(project_name, rnd, mon, items):
     ws.append([])
     if rnd["key"] == "inst":
         header(ws, ["Community", "Farmer group", "Lamps captured", "Final approved", "Flagged", "To check", "Clean"])
+        homed = at_home(items)
         for comm in sorted({L["comm"] for L in items}):
             ls = [L for L in items if L["comm"] == comm]
-            ws.append([comm, ls[0]["group"], lamps(ls), once(L for L in ls if L["stage"] == "approved"), sum(L["st"] == "flag" for L in ls),
+            ws.append([comm, ls[0]["group"], lamps(L for L in homed if L["comm"] == comm), once(L for L in ls if L["stage"] == "approved"), sum(L["st"] == "flag" for L in ls),
                        sum(L["st"] == "check" for L in ls), sum(L["st"] == "ok" for L in ls)])
     else:
         header(ws, ["Community", "Installed", "Visited", "Working", "Dim", "Faulty", "Damaged", "Removed", "Stolen", "Not visited"])
@@ -252,9 +253,10 @@ def round_report_pdf(project_name, rnd, mon, items):
     el = [Paragraph(html.escape(f"{project_name}: {rnd['name']}"), h), Paragraph(html.escape(rnd["when"]), ss["Normal"]), Spacer(1, 5 * mm)]
     if rnd["key"] == "inst":
         data = [["Community", "Group", "Captured", "Approved", "Flagged", "Clean"]]
+        homed = at_home(items)
         for comm in sorted({L["comm"] for L in items}):
             ls = [L for L in items if L["comm"] == comm]
-            data.append([comm, ls[0]["group"], lamps(ls), once(L for L in ls if L["stage"] == "approved"), sum(L["st"] == "flag" for L in ls),
+            data.append([comm, ls[0]["group"], lamps(L for L in homed if L["comm"] == comm), once(L for L in ls if L["stage"] == "approved"), sum(L["st"] == "flag" for L in ls),
                          sum(L["st"] == "ok" for L in ls)])
     else:
         data = [["Community", "Installed", "Visited", "Working", "Dim/faulty/damaged", "Missing"]]

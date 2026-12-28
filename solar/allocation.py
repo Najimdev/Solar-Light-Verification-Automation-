@@ -34,8 +34,9 @@ COLUMNS = {
 }
 REQUIRED = ("community", "lamps")
 PLACE = re.compile(r"^(.*?)\s*\(([^()]+)\)\s*$")
-# a row that adds up the rows above it, not a community: "Total", "Grand Total", "Unity Total", "Sub-total:"
-TOTAL_ROW = re.compile(r"^(?:.*\s)?(?:grand\s+|sub[\s-]*)?totals?\s*:?$", re.I)
+# a row that adds up other rows, not a community: "Total", "Grand-Total", "TOTAL LAMPS", "Unity Total", "Subtotal:", "Sum".
+# Only when its state and status cells are empty: a real place may have such a word in its name.
+TOTAL_ROW = re.compile(r"\b(?:sub)?totals?\b|^sum\b", re.I)
 
 
 @dataclass
@@ -74,7 +75,7 @@ def ckey(name):
 def _num(v):
     try:
         return int(round(float(str(v).replace(",", ""))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -133,7 +134,7 @@ def load(name, data):
         raise ValueError("no sheet has both a community column and a \"Lamps Allocated Based on Total Assigned Premium\" column")
     _, sheet, r_i, hm, rows = best
     comms, seen, dupes, notes, unread = [], {}, [], [], []
-    totals = since = 0                                   # total rows met; lamps added since the last one
+    totals = []                                          # total rows: (name, lamps said, how many communities stand above it)
     for n, row in enumerate(rows[r_i + 1:], r_i + 2):
         row = list(row) + [None] * 40
         get = lambda k: row[hm[k]] if k in hm else None      # noqa: E731
@@ -141,12 +142,8 @@ def load(name, data):
         if not cname or cname in ("-",) or not re.search(r"[A-Za-z]", cname):
             continue
         lamps = _num(get("lamps"))
-        if TOTAL_ROW.match(cname):
-            totals += 1
-            so_far = sum(c.lamps for c in comms)
-            if get("lamps") not in (None, "") and lamps not in (since, so_far):
-                notes.append(f"The row \"{cname}\" says {lamps} lamps, but the communities above it add up to {so_far}.")
-            since = 0
+        if TOTAL_ROW.search(cname) and not _text(get("state")) and not _text(get("status")):
+            totals.append((cname, lamps if get("lamps") not in (None, "") else None, len(comms)))
             continue
         raw = get("lamps")
         if lamps < 0 or (lamps == 0 and _text(raw) not in ("0", "-") and not (raw in (None, "") and "no lamp" in _text(get("status")).lower())):
@@ -166,10 +163,16 @@ def load(name, data):
             continue
         seen[c.key] = c
         comms.append(c)
-        since += c.lamps
     if unread:
         notes.append(f"No usable number of lamps, so counted as 0: {', '.join(unread)}.")
+    by_group = {sum(c.lamps for c in comms if c.group == g) for g in {c.group for c in comms}}
+    cuts = [0] + [at for _, _, at in totals] + [len(comms)]
+    for i, (cname, said, at) in enumerate(totals):       # a total may stand above or below the rows it adds up
+        ok = {sum(c.lamps for c in comms), sum(c.lamps for c in comms[:at]), sum(c.lamps for c in comms[cuts[i]:at]),
+              sum(c.lamps for c in comms[at:cuts[i + 2]])} | by_group
+        if said is not None and said not in ok:
+            notes.append(f"The row \"{cname}\" says {said} lamps, but the communities add up to {sum(c.lamps for c in comms)}.")
     info = {"file": name, "sheet": sheet, "header_row": r_i + 1, "columns": {k: _text(rows[r_i][v]) for k, v in hm.items()},
             "communities": len(comms), "lamps": sum(c.lamps for c in comms),
-            "groups": sorted({c.group for c in comms if c.group}), "duplicates": dupes, "total_rows": totals, "notes": notes}
+            "groups": sorted({c.group for c in comms if c.group}), "duplicates": dupes, "total_rows": len(totals), "notes": notes}
     return comms, info
