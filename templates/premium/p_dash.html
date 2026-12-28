@@ -2,7 +2,7 @@
 <section class="pg" id="p-dash" data-title="Dashboard">
 {% if selfcheck and not selfcheck.ok %}<div class="banner warn" data-selfcheck>{{ icon('alert') }} <span><b>Today's self-check found {{ selfcheck.problems|length }} thing{{ 's' if selfcheck.problems|length != 1 }} to look at:</b> {{ selfcheck.problems|join(' ') }}</span> <button type="button" class="small ghost" data-api="/api/selfcheck">Check again</button></div>{% endif %}
 <div class="pagehead"><div><h1>{{ greet }}</h1>
-<p class="muted">{% if kp.all %}{{ kp.lamps }} lamp{{ 's' if kp.lamps != 1 }} captured in SW Maps{% if kp.alloc %} of {{ kp.alloc }} allocated{% endif %}.{% if kp.held %} {{ kp.held }} still at the upload check.{% endif %}{% if kp.sub %} {{ kp.sub }} waiting for your final approval.{% endif %}{% else %}No lamps captured yet.{% endif %}</p></div>
+<p class="muted">{% if kp.all %}{{ kp.lamps }} lamp{{ 's' if kp.lamps != 1 }} captured in SW Maps{% if kp.alloc %}. {{ kp.covered }} of {{ kp.alloc }} allocated lamps are captured{% endif %}.{% if kp.held %} {{ kp.held }} still at the upload check.{% endif %}{% if kp.sub %} {{ kp.sub }} waiting for your final approval.{% endif %}{% else %}No lamps captured yet.{% endif %}</p></div>
 <div class="headactions">{% if kp.sub %}<a class="button primary" href="#final" data-go="final">{{ icon('check') }} Final approval</a>{% endif %}
 <a class="button{{ ' primary' if not kp.sub and kp.torev }}" href="#queue" data-go="queue">{{ icon('list') }} Start reviewing</a>
 <a class="button{{ ' primary' if not kp.all }}" href="#uploads" data-go="uploads">{{ icon('upload') }} Upload exports</a></div></div>
@@ -13,7 +13,7 @@
    Each says in words what its number is and what to do next; a zero says "none" instead of a row of 0s. #}
 <div class="flowkpis rise">
   <a class="fk" href="#alloc" data-go="alloc"><span class="fkstep">1</span><span class="fkname">Captured in SW Maps</span>
-    <b>{{ kp.lamps }}</b><small>{% if kp.alloc %}of {{ kp.alloc }} allocated lamps ({{ kp.cov }}%){% elif kp.all %}No allocation list yet: add it to see coverage{% else %}None yet{% endif %}</small>
+    <b>{{ kp.lamps }}</b><small>{% if kp.alloc %}{{ kp.covered }} of {{ kp.alloc }} allocated lamps ({{ kp.cov }}%){% if kp.extra %}, {{ kp.extra }} not in the allocation{% endif %}{% elif kp.all %}No allocation list yet: add it to see coverage{% else %}None yet{% endif %}</small>
     {% if kp.alloc %}<i class="kbar"><i style="width:{{ [kp.cov,100]|min }}%"></i></i>{% endif %}</a>
   <a class="fk{{ ' due' if kp.held }}" href="#ucheck" data-go="ucheck"><span class="fkstep">2</span><span class="fkname">At the upload check</span>
     <b>{{ kp.held }}</b><small>{% if kp.held %}Look them over, then send them to review{% else %}None waiting{% endif %}</small></a>
@@ -60,8 +60,8 @@
 <section class="card"><h2>{{ icon('users') }} Coverage by farmer group</h2>
 <table class="tbl compact"><tr><th>Group</th><th class="num">Allocated</th><th class="num">Captured</th><th>Progress</th><th>Auto check</th><th class="num">Flagged</th></tr>
 {% for g in groups %}<tr><td><a href="#queue" data-go="queue" data-qgroupset="{{ g.group }}">{{ g.group }}</a></td><td class="num">{{ g.alloc }}</td><td class="num">{{ g.cap }}</td>
-<td><span class="stack grow" title="approved, reviewed, captured of allocated"><span class="s-ap" style="width: {{ 100*g.ap/g.alloc if g.alloc else 0 }}%"></span><span class="s-rv" style="width: {{ 100*(g.rv-g.ap)/g.alloc if g.alloc else 0 }}%"></span><span class="s-cp" style="width: {{ 100*(g.cap-g.rv)/g.alloc if g.alloc else 0 }}%"></span></span></td>
-<td><span class="stack vstack grow"><span class="v-ok" style="width: {{ 100*g.ok/g.cap if g.cap else 0 }}%"></span><span class="v-flag" style="width: {{ 100*g.flag/g.cap if g.cap else 0 }}%"></span><span class="v-nc" style="width: {{ 100*g.check/g.cap if g.cap else 0 }}%"></span></span></td>
+<td><span class="stack grow" title="approved, reviewed, captured of allocated"><span class="s-ap" style="width: {{ 100*g.ap/g.alloc if g.alloc else 0 }}%"></span><span class="s-rv" style="width: {{ 100*(g.rv-g.ap)/g.alloc if g.alloc else 0 }}%"></span><span class="s-cp" style="width: {{ [100*(g.cap-g.rv)/g.alloc, 0]|max if g.alloc else 0 }}%"></span></span></td>
+<td><span class="stack vstack grow"><span class="v-ok" style="width: {{ 100*g.ok/g.n if g.n else 0 }}%"></span><span class="v-flag" style="width: {{ 100*g.flag/g.n if g.n else 0 }}%"></span><span class="v-nc" style="width: {{ 100*g.check/g.n if g.n else 0 }}%"></span></span></td>
 <td class="num">{% if g.flag %}<span class="bad-text">{{ g.flag }}</span>{% else %}0{% endif %}</td></tr>{% else %}<tr><td colspan="6" class="muted small">No farmer groups yet.</td></tr>{% endfor %}</table>
 <p class="legend small"><i class="sw s-approved"></i> Approved <i class="sw s-submitted"></i> Reviewed <i class="sw s-captured"></i> Captured <i class="sw"></i> Not captured · Auto check: <i class="sw v-ok"></i> Clean <i class="sw v-flag"></i> Flagged <i class="sw v-nc"></i> To check</p>
 </section>
@@ -79,7 +79,7 @@
 <div class="tblwrap"><table class="tbl compact">
 <tr><th>Community</th><th>Group</th><th>State</th><th>Captured by</th><th>First to last capture</th><th class="num">Time in field</th><th>Progress</th><th>Status</th></tr>
 {% for c in comms %}<tr><td><b>{{ c.comm }}</b></td><td>{{ c.group }}</td><td>{{ c.state or '—' }}</td><td>{{ c.fa }}</td><td>{% if c.first %}{{ c.date }} · {{ c.first }} to {{ c.last }}{% else %}<span class="muted">—</span>{% endif %}</td><td class="num">{{ c.tif or '—' }}</td>
-<td><span class="stack grow"><span class="s-ap" style="width: {{ 100*c.ok/c.alloc if c.alloc else 0 }}%"></span><span class="s-rv" style="width: {{ 100*c.check/c.alloc if c.alloc else 0 }}%"></span><span class="s-cp" style="width: {{ 100*c.flag/c.alloc if c.alloc else 0 }}%"></span></span> <small class="muted">{{ c.cap }}/{{ c.alloc }}</small></td>
-<td>{% if c.flag %}<span class="badge Critical">{{ c.flag }} flagged</span>{% elif c.cap < c.alloc %}<span class="badge Check">{{ c.alloc - c.cap }} to capture</span>{% else %}<span class="badge Clean">Done</span>{% endif %}</td></tr>{% else %}<tr><td colspan="8" class="muted small">No communities yet. Upload the allocation workbook.</td></tr>{% endfor %}
+<td><span class="stack grow"><span class="s-ap" style="width: {{ [100*c.ok/c.alloc, 100]|min if c.alloc else 0 }}%"></span><span class="s-rv" style="width: {{ [100*c.check/c.alloc, 100]|min if c.alloc else 0 }}%"></span><span class="s-cp" style="width: {{ [100*c.flag/c.alloc, 100]|min if c.alloc else 0 }}%"></span></span> <small class="muted">{{ c.cap }}/{{ c.alloc }}</small></td>
+<td>{% if c.flag %}<span class="badge Critical">{{ c.flag }} flagged</span>{% elif c.out %}<span class="badge Check">Not in the allocation</span>{% elif c.cap < c.alloc %}<span class="badge Check">{{ c.alloc - c.cap }} to capture</span>{% else %}<span class="badge Clean">Done</span>{% endif %}</td></tr>{% else %}<tr><td colspan="8" class="muted small">No communities yet. Upload the allocation workbook.</td></tr>{% endfor %}
 </table></div></section>
 </section>

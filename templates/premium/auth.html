@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>{{ {'login': 'Log in', 'setup': 'Welcome', 'password': 'Choose your password'}[mode] }} · {{ app_name }} · ofi</title>
+<title>{{ {'login': 'Log in', 'setup': 'Welcome', 'password': 'Choose your password', 'none': 'No access yet'}[mode] }} · {{ app_name }} · ofi</title>
 <link rel="icon" href="/static/brand/logo.png">
 <link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
@@ -34,6 +34,10 @@
 <button class="primary wide">Create account and open</button>
 </form>
 <p class="muted small">Data stays on this computer.</p>
+{% elif mode == 'none' %}
+<h1>No access yet</h1>
+<p class="muted authsub">Your login works, but no access is set for it. Ask an admin to choose one for you.</p>
+<p class="muted small">Signed in as {{ u.display_name if u else '' }} · <a href="/logout">Log out</a></p>
 {% else %}
 <h1>Choose your password</h1>
 <p class="muted authsub">{% if u and u.must_change %}An admin set a password for you. Choose your own before you carry on.{% else %}Change your password.{% endif %}</p>

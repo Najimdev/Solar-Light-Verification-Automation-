@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import monitor as mon_mod
-from .work import safe_name
+from .work import lamps, once, safe_name
 
 PURPLE = "#851C66"
 
@@ -212,7 +212,7 @@ def round_report(project_name, rnd, mon, items):
         header(ws, ["Community", "Farmer group", "Lamps captured", "Final approved", "Flagged", "To check", "Clean"])
         for comm in sorted({L["comm"] for L in items}):
             ls = [L for L in items if L["comm"] == comm]
-            ws.append([comm, ls[0]["group"], len(ls), sum(L["stage"] == "approved" for L in ls), sum(L["st"] == "flag" for L in ls),
+            ws.append([comm, ls[0]["group"], lamps(ls), once(L for L in ls if L["stage"] == "approved"), sum(L["st"] == "flag" for L in ls),
                        sum(L["st"] == "check" for L in ls), sum(L["st"] == "ok" for L in ls)])
     else:
         header(ws, ["Community", "Installed", "Visited", "Working", "Dim", "Faulty", "Damaged", "Removed", "Stolen", "Not visited"])
@@ -254,7 +254,7 @@ def round_report_pdf(project_name, rnd, mon, items):
         data = [["Community", "Group", "Captured", "Approved", "Flagged", "Clean"]]
         for comm in sorted({L["comm"] for L in items}):
             ls = [L for L in items if L["comm"] == comm]
-            data.append([comm, ls[0]["group"], len(ls), sum(L["stage"] == "approved" for L in ls), sum(L["st"] == "flag" for L in ls),
+            data.append([comm, ls[0]["group"], lamps(ls), once(L for L in ls if L["stage"] == "approved"), sum(L["st"] == "flag" for L in ls),
                          sum(L["st"] == "ok" for L in ls)])
     else:
         data = [["Community", "Installed", "Visited", "Working", "Dim/faulty/damaged", "Missing"]]

@@ -25,7 +25,7 @@
 <button class="primary" type="submit">Upload</button></div></form></section>
 <div class="k2">
 <a class="k red" href="#ucheck" data-go="ucheck"><span>Need you</span><b>{{ held|length }}</b><small>file{{ 's' if held|length != 1 }} at the upload check</small></a>
-<div class="k green"><span>Lamps loaded</span><b>{{ kp.cap }}</b><small>in the queue and reports</small></div>
+<div class="k green"><span>Lamps loaded</span><b>{{ kp.sent }}</b><small>in the queue and reports</small></div>
 <div class="k"><span>Exports uploaded</span><b>{{ exports|length }}</b><small>on this laptop</small></div>
 <a class="k grey" href="#uploads" data-showaside><span>Set aside</span><b>{{ aside|length }}</b><small>inactive, file kept</small></a>
 </div></div>
@@ -102,7 +102,7 @@
 <section class="pg" id="p-alloc" data-title="Lamp allocation">
 <div class="pagehead"><div><h1>{{ si('lamp') }} Lamp allocation</h1><p class="muted">What should be installed: the allocation sheet, by community.</p></div>
 <div class="headactions"><a class="button" href="#uploads" data-go="uploads">{{ icon('upload') }} Upload a new allocation</a></div></div>
-<div class="kpis rise"><div class="kpi accent"><span>Allocated</span><b>{{ kp.alloc }}</b><small>lamps in {{ comms|length }} communities</small></div><div class="kpi good"><span>Captured</span><b>{{ kp.lamps }}</b><small>{{ kp.cov }}%{{ ", " ~ kp.cap ~ " records" if kp.cap != kp.lamps }}</small></div><div class="kpi warn"><span>Not captured yet</span><b>{{ pending|length }}</b><small>no pin to show</small></div><div class="kpi"><span>Lamp numbers</span><b>{{ settings.lamp_min }}–{{ settings.lamp_max }}</b><small>allowed range</small></div></div>
+<div class="kpis rise"><div class="kpi accent"><span>Allocated</span><b>{{ kp.alloc }}</b><small>lamps in {{ comms|length }} communities</small></div><div class="kpi good"><span>Captured</span><b>{{ kp.lamps }}</b><small>{{ kp.covered }} allocated ({{ kp.cov }}%){{ ", " ~ kp.all ~ " records" if kp.all != kp.lamps }}</small></div><div class="kpi warn"><span>Not captured yet</span><b>{{ pending|length }}</b><small>no pin to show</small></div><div class="kpi"><span>Lamp numbers</span><b>{{ settings.lamp_min }}–{{ settings.lamp_max }}</b><small>allowed range</small></div></div>
 <section class="card flush"><div class="cardhead pad"><h2>{{ icon('users') }} By community</h2><span class="small muted">{% if alloc_info %}{{ alloc_info.file }} · sheet {{ alloc_info.sheet }} · loaded {{ alloc_info.upload.at[:16]|replace('T',' ') }} · SHA-256 kept{% else %}No allocation uploaded yet.{% endif %}</span></div>
 <div class="tblwrap"><table class="tbl compact"><tr><th>Community</th><th>Farmer group</th><th class="num">Allocated</th><th class="num">Captured</th><th>Progress</th><th>Not captured yet</th></tr>
 {% for c in comms %}<tr><td><b>{{ c.comm }}</b></td><td>{{ c.group }}</td><td class="num">{{ c.alloc }}</td><td class="num">{{ c.cap }}</td><td><span class="stack grow"><span class="s-ap" style="width: {{ [100*c.cap/c.alloc, 100]|min if c.alloc else 0 }}%"></span></span></td><td class="small">{% if c.pend %}<span class="pill light">{{ c.pend|length }} lamp{{ 's' if c.pend|length != 1 }}</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>{% else %}<tr><td colspan="6" class="muted small">Upload the allocation workbook to see what should be installed.</td></tr>{% endfor %}

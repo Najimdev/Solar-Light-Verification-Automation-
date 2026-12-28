@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from urllib.parse import quote
 
 from .field import phone_digits
+from .work import once
 
 WAITING = ("none", "draft", "submitted")
 
@@ -81,13 +82,13 @@ def scorecard(items, mistakes, contacts, weeks=6, today=None):
 
 
 def _counts(ls):
-    approved = sum(1 for L in ls if L.get("stage") == "approved")
+    approved = once(L for L in ls if L.get("stage") == "approved")
     back = sum(1 for L in ls if L.get("stage") == "returned")
     waiting = sum(1 for L in ls if L.get("released") and L.get("stage") in WAITING)
     held = sum(1 for L in ls if not L.get("released"))
     must = sum(1 for L in ls if L.get("st") == "flag" and L.get("stage") != "approved")
     look = sum(1 for L in ls if L.get("st") == "check" and L.get("stage") != "approved")
-    return dict(lamps=len(ls), approved=approved, back=back, waiting=waiting, held=held, must=must, look=look)
+    return dict(lamps=once(ls), approved=approved, back=back, waiting=waiting, held=held, must=must, look=look)
 
 
 def groups(items, comms=None):

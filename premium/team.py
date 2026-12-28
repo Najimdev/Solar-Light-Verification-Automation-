@@ -20,6 +20,7 @@ Not shared: email drafts (each person drafts and sends from their own Outlook), 
 removing an upload, and a Before-going-live wipe (each laptop wipes its own copy).
 """
 import gzip
+import hashlib
 import json
 import re
 import shutil
@@ -284,6 +285,8 @@ def _take_one(S, D, W, data_dir, d, pay, who):
         if not src.exists():
             continue                       # not synced yet
         data = src.read_bytes()
+        if hashlib.sha256(data).hexdigest() != u["sha"]:
+            continue                       # half synced, or not the file it says it is
         uid, _ = S.add_upload(u["name"], data, u["kind"], u.get("by") or d.name)
         with S.lock:
             S.db.execute("update uploads set at=?, active=? where id=?", (u.get("at"), 1 if u.get("active") else 0, uid))
@@ -302,6 +305,9 @@ def _take_one(S, D, W, data_dir, d, pay, who):
         k = (tp["project"], tp["name"], tp["version"], tp["purpose"])
         src = d / "templates" / tp["file"]
         if k in have or not src.exists():
+            continue
+        # the folder is shared, so what it says is checked: only template files, from its own templates folder, for a known kind of name
+        if src.suffix.lower() != ".swmt" or not src.resolve().is_relative_to((d / "templates").resolve()) or not re.fullmatch(r"[a-z0-9-]{1,40}", str(tp["project"])):
             continue
         dest = W.template_dir(tp["project"]) / src.name
         if not dest.exists():

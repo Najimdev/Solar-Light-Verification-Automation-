@@ -73,6 +73,14 @@ def parse_day(v):
         return None
 
 
+FIRST_DAY = date(2020, 1, 1)               # no lamp of these projects was installed before this
+
+
+def impossible_install(d):
+    """A date installed that can't be right: before the projects began, or still to come."""
+    return bool(d) and not (FIRST_DAY <= d <= today())
+
+
 class DB:
     def __init__(self, store):
         self.s = store
@@ -173,7 +181,16 @@ class DB:
 
     # ---- monitoring
     def visits(self, project="solar"):
-        out = self.q("select * from visits where project=? order by at", project)
+        """Visits from the files still in the checks (not set aside). The same visit in two files counts once: the copy
+        a reviewer accepted or changed is kept, else the first."""
+        rows = self.q("select v.* from visits v left join uploads u on u.id=v.upload where v.project=? and coalesce(u.active,1)=1 "
+                      "order by v.at, v.id", project)
+        kept = {}
+        for v in rows:
+            k = (v["round"], v["lamp"], v["at"], v["fa"]) if v["at"] else v["id"]
+            if k not in kept or ((v["accepted"] or v["edited"]) and not (kept[k]["accepted"] or kept[k]["edited"])):
+                kept[k] = v
+        out = list(kept.values())
         for v in out:
             v["uses"] = json.loads(v["uses"] or "[]")
             v["pr"] = json.loads(v["pr"] or "{}")

@@ -26,7 +26,7 @@ from solar import allocation, analysis, ingest, ocr, reports, store, template  #
 from solar.places import Places  # noqa: E402
 from premium import backups, db as dbm, engines, field, golive, insight, updates, mail, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
 from premium import people, preview  # noqa: E402
-from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
+from premium.work import CHECKS, Work, lamp_neighbour, lamps, once, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
 VERSION = (Path(__file__).resolve().parent / "VERSION").read_text().strip() if (Path(__file__).resolve().parent / "VERSION").exists() else "1.2"
@@ -52,6 +52,7 @@ def nicedate(v):
 
 
 app.jinja_env.filters["nicedate"] = nicedate
+app.jinja_env.filters.update(lamps=lamps, once=once)      # each lamp counted once (premium/work.py)
 DATA = data_dir()
 DATA.mkdir(parents=True, exist_ok=True)
 (DATA / "exports").mkdir(exist_ok=True)
@@ -82,6 +83,7 @@ CUR = threading.local()                 # who is signed in, for this request
 LAST_WHO = [""]                         # the last person who used the app (shown to teammates)
 COOKIE = "pp_session"
 PUBLIC = ("/login", "/setup", "/health", "/version.js", "/api/quit", "/favicon.ico", "/app/close/status")
+NO_ROLE_OK = ("/logout", "/password", "/close", "/app/close", "/app/close/now")
 ADMIN_ONLY = ("/api/assign", "/api/statusnames", "/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines",
               "/api/team/connect", "/api/team/leave", "/api/backup", "/api/restore", "/api/update/publish", "/api/update/install")
 
@@ -111,6 +113,8 @@ def sign_in_guard():
         return (jsonify(ok=False, login=True, toast="Please sign in again."), 401) if wants_json else redirect("/login")
     CUR.u = u
     LAST_WHO[0] = u.get("display_name") or u["username"]
+    if u.get("role") not in users_mod.ROLES and path not in NO_ROLE_OK:        # missing or unknown: no access, never a default
+        return (jsonify(ok=False, toast="Your login has no access yet. Ask an admin."), 403) if wants_json else (auth_page("none", u=u), 403)
     if u.get("must_change") and path not in ("/password", "/logout"):
         return (jsonify(ok=False, login=True, toast="Choose your own password first."), 401) if wants_json else redirect("/password")
     if request.method == "POST" and path.startswith("/api/"):
@@ -626,7 +630,9 @@ def api_upload():
             uid, new = S.add_upload(f.filename, data, "allocation", user())
             S.set_active(uid, True, user())
             D.set_upx(uid, project=project, purpose="allocation", released=1)
-            msgs.append(f"Allocation read: {info['communities']} communities, {info['lamps']} lamps.")
+            msgs.append(f"Allocation read: {info['communities']} communities, {info['lamps']} lamps."
+                        + (f" {info['total_rows']} total row{'s' if info['total_rows'] != 1 else ''} left out." if info["total_rows"] else "")
+                        + (" " + " ".join(info["notes"]) if info["notes"] else ""))
         elif k == "dbfile":
             uid, new = S.add_upload(f.filename, data, "dbfile", user())
             D.set_upx(uid, project=project, purpose="dbfile", released=1)
@@ -636,11 +642,12 @@ def api_upload():
             msgs.append(f"{f.filename} saved" + (f": farmer names for {n} lamps." if n else "."))
         elif k == "install_dates":
             try:
-                n, miss = read_install_dates(project, f.filename, data, "bulk upload")
+                n, miss, wrong = read_install_dates(project, f.filename, data, "bulk upload")
             except Exception as e:     # noqa: BLE001
                 msgs.append(f"{f.filename}: {e}.")
                 continue
-            msgs.append(f"Date installed set for {n} lamps" + (f"; {miss} rows had no lamp number or date." if miss else "."))
+            msgs.append(f"Date installed set for {n} lamps" + (f"; {miss} rows had no lamp number or date" if miss else "")
+                        + (f"; {wrong} impossible date{'s' if wrong != 1 else ''} left out (still to come, or before {dbm.FIRST_DAY.year})" if wrong else "") + ".")
         else:
             purpose = "monitoring" if k == "monitoring" else detect_purpose(f.filename, data, project)
             tpls = (W.templates(project, "monitoring") + W.templates(project, "installation")) if purpose == "monitoring" else W.templates(project)
@@ -658,8 +665,11 @@ def api_upload():
             D.set_upx(uid, project=project, purpose=purpose, round=rnd, released=1 if purpose == "monitoring" else 0)
             if purpose == "monitoring":
                 u = next(x for x in S.uploads() if x["id"] == uid)
+                before = len(D.visits(project))
                 n, pr = W.ingest_monitoring(project, u, rnd, user())
-                msgs.append(f"{f.filename}: {n} monitoring visits read" + (f" ({pr[0]})" if pr else "") + ".")
+                again = n - (len(D.visits(project)) - before)
+                msgs.append(f"{f.filename}: {n} monitoring visits read" + (f", {again} already in the app and counted once" if again else "")
+                            + (f" ({pr[0]})" if pr else "") + ".")
             else:
                 acc = [e for e in ex if e.accepted]
                 made.append((uid, f.filename, acc))
@@ -715,7 +725,7 @@ def read_install_dates(project, name, data, how):
             dn = next((i for i, h in enumerate(heads) if "date" in h or "installed" in h), None)
             if ln is None or dn is None:
                 continue
-            n = miss = 0
+            n = miss = wrong = 0
             for row2 in rows[r_i + 1:]:
                 row2 = list(row2) + [None] * 10
                 lamp, day = analysis.lamp_int(row2[ln]), dbm.parse_day(row2[dn])
@@ -723,9 +733,12 @@ def read_install_dates(project, name, data, how):
                     if any(x not in (None, "") for x in row2[:5]):
                         miss += 1
                     continue
+                if dbm.impossible_install(day):
+                    wrong += 1
+                    continue
                 D.set_install(project, str(lamp), day, user(), how)
                 n += 1
-            return n, miss
+            return n, miss, wrong
     raise ValueError("no sheet has a lamp number column and a date column")
 
 
@@ -1217,6 +1230,8 @@ def api_install():
     day = dbm.parse_day(raw)
     if raw and not day:
         return bad("Give the date as day, month and year.")
+    if dbm.impossible_install(day):
+        return bad(f"That date can't be right: it is still to come, or before {dbm.FIRST_DAY.year}. Nothing was changed.")
     lamps = [x for x in request.form.getlist("lamp") if x]
     for lamp in lamps:
         D.set_install(request.form.get("project", "solar"), lamp, day, user())
@@ -1252,7 +1267,7 @@ def api_vpack():
             out.append((f"{vs[-1]['round']}_monitoring.jpg", Path(vs[-1]["photo"]).read_bytes()))
         return out
     comm_obj = next((c for c in W.workspace(proj)["comms"] if c.name == comm), None)
-    lga = (comm_obj.lba or comm_obj.area) if comm_obj else ""
+    lga = comm_obj.lga if comm_obj else ""
     pname = D.project(proj)["name"]
     data, fname, manifest = packs.proof_pack(DATA, pname, comm, who, ls, choices, photo_of, visits_of, lga=lga, group=ls[0]["group"], fa=ls[0]["fa"])
     D.run("insert into packs(project,comm,who,file,sha,at,by) values(?,?,?,?,?,?,?)", proj, comm, who, fname, packs.sha(data),

@@ -34,8 +34,8 @@
 <p class="muted">{{ p.area or 'No area set' }} · {{ p.item }}s. It uses its own database files and SW Maps templates, and its {{ p.item }}s join the same review lists, tagged {{ p.name }}.</p></div>
 <div class="row"><a class="button ghost" href="#template" data-go="template">{{ icon('upload',16) }} Templates and fields</a><a class="button" href="#uploads" data-go="uploads">{{ icon('upload',16) }} Upload files</a></div></div>
 <div class="kpis rise"><div class="kpi accent"><span>{{ icon('doc',15) }} Allocated</span><b data-count="{{ d.w.comms|sum(attribute='lamps') }}">{{ d.w.comms|sum(attribute='lamps') }}</b><small>in {{ d.w.comms|length }} communities</small></div>
-<div class="kpi"><span>{{ icon('check',15) }} Captured</span><b data-count="{{ d['items']|length }}">{{ d['items']|length }}</b><small>photo and GPS read</small></div>
-<div class="kpi good"><span>{{ icon('shield',15) }} Final approved</span><b data-count="{{ rel|selectattr('stage','equalto','approved')|list|length }}">{{ rel|selectattr('stage','equalto','approved')|list|length }}</b><small>checked and sealed</small></div>
+<div class="kpi"><span>{{ icon('check',15) }} Captured</span><b data-count="{{ d['items']|lamps }}">{{ d['items']|lamps }}</b><small>photo and GPS read</small></div>
+<div class="kpi good"><span>{{ icon('shield',15) }} Final approved</span><b data-count="{{ rel|selectattr('stage','equalto','approved')|once }}">{{ rel|selectattr('stage','equalto','approved')|once }}</b><small>checked and sealed</small></div>
 <div class="kpi bad"><span>{{ icon('flag',15) }} Flagged</span><b data-count="{{ rel|selectattr('st','equalto','flag')|list|length }}">{{ rel|selectattr('st','equalto','flag')|list|length }}</b><small>wait for review</small></div></div>
 <div class="pcgrid">
 <section class="card"><div class="cardhead"><h2>{{ icon('list') }} Work on this project</h2></div>
@@ -47,7 +47,7 @@
 <li><a href="#emails" data-pfgo="emails" data-pfkey="{{ pk }}">{{ icon('mail',16) }}<span><b>Emails</b><small>{{ emails|selectattr('project','equalto',pk)|list|length }} drafts</small></span>{{ icon('right',14) }}</a></li></ul></section>
 <section class="card flush"><div class="cardhead pad"><h2>{{ icon('map') }} Communities</h2></div>
 <div class="tblwrap"><table class="tbl compact"><tr><th>Community</th><th>Farmer group</th><th class="num">Allocated</th><th class="num">Captured</th></tr>
-{% for c in d.w.comms %}<tr><td><b>{{ c.name }}</b></td><td>{{ c.group }}</td><td class="num">{{ c.lamps }}</td><td class="num">{{ d['items']|selectattr('comm','equalto',c.name)|list|length }}</td></tr>{% else %}<tr><td colspan="4" class="muted small">No allocation file yet.</td></tr>{% endfor %}</table></div></section>
+{% for c in d.w.comms %}<tr><td><b>{{ c.name }}</b></td><td>{{ c.group }}</td><td class="num">{{ c.lamps }}</td><td class="num">{{ d['items']|selectattr('comm','equalto',c.name)|lamps }}</td></tr>{% else %}<tr><td colspan="4" class="muted small">No allocation file yet.</td></tr>{% endfor %}</table></div></section>
 </div>
 </section>{% endfor %}
 

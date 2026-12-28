@@ -66,47 +66,71 @@ def app_field_of(label, data_type="TEXT"):
     return "Note only"
 
 
+# A word counts only when it stands on its own and nothing just before it turns it round: "not broken" is not broken,
+# "not working" is not working, "no theft" is not a theft.
+_NEG = re.compile(r"(?:\b(?:no|not|never|without|cannot)|n't)\s+(?:\w+\s+)?(?:\w+\s+(?:or|and|nor)\s+)?$")
+STATE_WORDS = [("stolen", r"\b(?:stolen|theft|thieves|thief)\b"), ("removed", r"\b(?:removed|taken down)\b"),
+               ("damaged", r"\b(?:damag\w*|broken|broke)\b"), ("dim", r"\b(?:dim|dimmer|dimming|weak)\b"),
+               ("faulty", r"\b(?:poor|bad|fault\w*|on and off|one day on|off|stopped|spoil\w*)\b")]
+WORKING = r"\b(?:good|fine|ok|okay|work|works|working|lights? up)\b"
+
+
+def said(pattern, text):
+    """(said, denied): the words are there as they stand, or only with a "no" or "not" before them."""
+    yes = no = False
+    for m in re.finditer(pattern, text):
+        if _NEG.search(text[:m.start()]):
+            no = True
+        else:
+            yes = True
+    return yes, no
+
+
 def state_of(text):
     t = (text or "").lower()
-    if not t.strip():
-        return ""
-    for k, words in (("stolen", ["stolen", "theft"]), ("removed", ["removed", "taken down"]), ("damaged", ["damag", "broken"]),
-                     ("dim", ["dim", "weak"]), ("faulty", ["poor", "on and off", "one day on", "faulty", "not working", "bad", "off"]),
-                     ("working", ["good", "working", "lights up", "fine", "ok"])):
-        if any(w in t for w in words):
+    for k, words in STATE_WORDS[:4]:
+        if said(words, t)[0]:
             return k
-    return ""
+    works, denied = said(WORKING, t)
+    if said(STATE_WORDS[4][1], t)[0] or denied:
+        return "faulty"
+    return "working" if works else ""
 
 
 def still_of(text):
     t = (text or "").lower().strip()
     if not t:
         return ""
-    if t.startswith(("y", "still")):
-        return "yes"
-    if "moved" in t:
+    gone, still_here = said(r"\b(?:gone|missing|stolen)\b", re.sub(r"^no\b", "", t))
+    moved, not_moved = said(r"\bmoved\b", t)
+    if gone:
+        return "gone"
+    if moved:
         return "moved"
-    if t.startswith(("n", "gone")) or "gone" in t:
+    if still_here or not_moved or re.match(r"y(es)?\b|still\b", t):
+        return "yes"
+    if re.match(r"(no|not|n)\b", t):
         return "gone"
     return t
 
 
+USE_WORDS = {"Home lighting": r"\bhomes?\b", "Children studying": r"\b(?:child\w*|stud(?:y|ies|ying)|read(?:s|ing)?)\b",
+             "Shop or trade": r"\b(?:shops?|trad\w*|business)\b", "Farm work or processing": r"\b(?:farm|farming|process\w*)\b",
+             "Security outside": r"\b(?:security|outside)\b"}
+
+
 def uses_of(text):
     t = (text or "").lower()
-    out = []
-    for u in USES:
-        key = u.split()[0].lower()
-        if key in t or (u == "Children studying" and ("child" in t or "study" in t or "read" in t)) or \
-                (u == "Shop or trade" and ("shop" in t or "trade" in t or "business" in t)) or \
-                (u == "Farm work or processing" and ("farm" in t or "process" in t)) or \
-                (u == "Security outside" and ("security" in t or "outside" in t)) or (u == "Home lighting" and "home" in t):
-            out.append(u)
-    return out
+    return [u for u in USES if said(USE_WORDS[u], t)[0]]
 
 
 def hours_of(text):
-    m = re.search(r"\d+(?:\.\d+)?", str(text or ""))
-    return float(m.group(0)) if m else None
+    """Hours of light a night. A clock time ("6pm to 6am"), a minus or more than 24 is not a number of hours: left blank."""
+    t = str(text or "").strip().lower()
+    m = re.search(r"\d+(?:\.\d+)?", t)
+    if not m or t.startswith("-") or re.search(r"\d\s*[ap]\.?m\b", t) or float(m.group(0)) > 24:
+        return None
+    return float(m.group(0))
 
 
 # Columns SW Maps adds to every export by itself; they are never survey questions.

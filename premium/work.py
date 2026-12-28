@@ -352,6 +352,7 @@ class Work:
                     try:
                         comms, info = allocation.load(u["name"], data)
                         info["upload"] = u
+                        problems += [f"{u['name']}: {n}" for n in info["notes"]]
                     except Exception as e:     # noqa: BLE001
                         problems.append(f"{u['name']}: {e}")
                 elif tpls:
@@ -487,7 +488,7 @@ class Work:
 
     def pending(self, project, items, comms):
         out = []
-        got = Counter(L["comm"] for L in items if L["n"] is not None)
+        got = Counter(comm for comm, _ in {(L["comm"], L["n"]) for L in items if L["n"] is not None})   # each lamp once
         for c in comms:
             for k in range(max(0, c.lamps - got.get(c.name, 0))):
                 out.append({"id": f"p-{c.key}-{k}", "num": "", "comm": c.name, "group": c.group or "Unassigned", "st": "pending",
@@ -546,6 +547,7 @@ class Work:
         rounds = self.rounds(project, inst_day)
         rkeys = [r["key"] for r in rounds if r["key"] != "inst"]
         visits = self.D.visits(project)
+        unknown = [v for v in visits if v["lamp"] not in by_num]      # a visit to a lamp with no installation record
         hist = {k: {"visits": {}} for k in by_num}
         for v in visits:
             h = hist.get(v["lamp"])
@@ -589,7 +591,7 @@ class Work:
             sc = [hist[k][cur["key"]] for k in ls if cur["key"] in hist[k] and hist[k][cur["key"]] is not None]
             sp = [hist[k][prev["key"]] for k in ls if prev and hist[k].get(prev["key"]) is not None]
             fa = Counter(by_num[k]["fa"] for k in ls).most_common(1)[0][0]
-            comm.append({"comm": name, "lga": (a.lba or a.area) if a else "", "state": a.state if a else "", "group": L0["group"], "fa": fa,
+            comm.append({"comm": name, "lga": a.lga if a else "", "state": a.state_name if a else "", "group": L0["group"], "fa": fa,
                          "inst": len(ls), "wp": sum(s == "working" for s in sp), "seen": len(sc), "w": sum(s == "working" for s in sc),
                          "gone": sum(s in ("stolen", "removed") for s in sc), "prob": sum(s in ("dim", "faulty", "damaged") for s in sc),
                          "due": len(ls) - len(sc)})
@@ -637,7 +639,7 @@ class Work:
         return {"rounds": rounds, "rkeys": rkeys, "cur": cur, "prev": prev, "counts": counts, "cc": cc, "pc": pc, "comm": comm,
                 "uses": uses.most_common(), "hrs": hrs, "prsum": prsum, "fus": fus, "fround": fr, "issues": iss, "board": board,
                 "stages": dbm.BOARD, "hist": hist, "inst": sorted(inst, key=lambda L: (L["comm"], L["n"] or 0)), "by_num": by_num,
-                "visits": visits, "inst_day": inst_day, "today": today}
+                "visits": visits, "unknown": unknown, "inst_day": inst_day, "today": today}
 
     # ---- monitoring uploads
     def ingest_monitoring(self, project, upload, rnd, by):
@@ -726,6 +728,17 @@ class Work:
                         "amber": amber, "rejected": rej, "fa": ", ".join(sorted({L["fa"] for L in ls})) or "—",
                         "ok": len(ls) - len(probs)})
         return out
+
+
+def lamps(ls):
+    """How many different lamps these records are: a lamp captured twice counts once, a record with no number is not a lamp yet."""
+    return len({(L.get("proj"), L["n"]) for L in ls if L.get("n") is not None})
+
+
+def once(ls):
+    """As lamps(), but a record with no number still counts as one piece of work."""
+    ls = list(ls)
+    return lamps(ls) + sum(1 for L in ls if L.get("n") is None)
 
 
 def lamp_neighbour(L, items):
