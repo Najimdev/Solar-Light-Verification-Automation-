@@ -315,11 +315,14 @@ def analyse(exports, comms, templates, places=None, settings=None, ocr_cache=Non
                     sev = "Low"
                 add(sev, "photo_" + fl["code"], c, f"{slot} photo {fl['text']}.", _photo_action(fl["code"]), c["comm_obj"], key=slot + fl["code"], **fl["evidence"])
         # ---- OCR of the number on the pole
-        if cfg["run_ocr"] and ocr_mod.available() and c["lamp"] is not None:
+        kept_only = bool(cfg.get("ocr_kept"))         # a published copy: only what the reader read before, never a new reading
+        if cfg["run_ocr"] and (kept_only or ocr_mod.available()) and c["lamp"] is not None:
             imgs = [(s, ex_by[c["export"]].photos[p["file"].lower()]) for s, p in sorted(c["photos"].items(), key=lambda kv: "close" not in kv[0].lower()) if p["present"]]
             ck = (c["id"], c["lamp"], tuple(metas[(c["id"], s)]["sha256"] for s, _ in imgs if (c["id"], s) in metas))
             res = (ocr_cache or {}).get(ck)
-            if res is None:
+            if res is None and kept_only:
+                res = {"status": "not_run"}
+            elif res is None:
                 res = ocr_mod.read_number(imgs, c["lamp"])
                 if ocr_cache is not None:
                     ocr_cache[ck] = res

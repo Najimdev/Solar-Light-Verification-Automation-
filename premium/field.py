@@ -243,7 +243,7 @@ def feedback_xlsx(fs, visits, by_num):
 
 
 # ------------------------------------------------------------------ warranty claims
-CLAIMABLE = {"dim", "faulty", "damaged"}        # not removed or stolen: those are not the lamp's fault
+CLAIMABLE = {"dim", "faulty", "damaged"}        # not removed, stolen or missing: those are not the lamp's fault
 
 
 def claims(issues, installed, months=12, today=None):
@@ -254,7 +254,7 @@ def claims(issues, installed, months=12, today=None):
         if i.get("stage") == "Closed":
             continue
         if (i.get("state") or "").lower() not in CLAIMABLE:
-            skipped["not a fault (removed or stolen)"] += 1
+            skipped["not a fault (gone)"] += 1
             continue
         L = i.get("lampobj") or {}
         inst = _day((installed.get(str(i["lamp"])) or {}).get("day"))

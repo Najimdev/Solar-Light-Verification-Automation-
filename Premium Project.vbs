@@ -1,12 +1,14 @@
 ' Premium Project: starts the app with no black window and opens it in the browser.
 '
-' Double-click this file once: it puts a "Premium Project" icon on the desktop and in the Start menu, and from then
-' on that icon is all you need. When the app is already running, the icon just opens it in the browser.
+' Double-click this file once, in the shared OneDrive folder: start.bat (launch.py) makes this laptop's own copy of the
+' app and puts a "Premium Project" icon on the desktop and in the Start menu. From then on that icon is all you need.
+' The icon points at %LOCALAPPDATA%\SolarLampVerification\start, so it keeps working when the shared folder is moved.
+' When the app is already running, the icon just opens it in the browser.
 ' The first start on a laptop (installing the Python packages) shows the window, so the progress is visible.
 ' What start.bat shows is kept in %LOCALAPPDATA%\SolarLampVerification\logs\start.log.
 ' To see everything it does, use "Premium Project (troubleshoot)" in the Start menu: start.bat in a window.
 Option Explicit
-Dim sh, fso, here, root, logs, q, port, i, onlyShortcuts
+Dim sh, fso, here, root, logs, q, port, i, onlyShortcuts, appDir
 
 Set sh = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
@@ -22,9 +24,16 @@ For i = 0 To WScript.Arguments.Count - 1
   If LCase(WScript.Arguments(i)) = "/shortcuts" Then onlyShortcuts = True
 Next
 
-On Error Resume Next
-MakeShortcuts
-On Error GoTo 0
+' The folder whose version is started: this one, or from the desktop icon the shared folder noted by launch.py.
+appDir = here
+If LCase(here) = LCase(root & "\start") Then
+  appDir = Trim(Replace(Replace(ReadText(root & "\shared.txt"), vbCr, ""), vbLf, ""))
+  If appDir = "" Then appDir = here
+  If Not fso.FileExists(appDir & "\VERSION") Then appDir = here
+  On Error Resume Next
+  MakeShortcuts
+  On Error GoTo 0
+End If
 If onlyShortcuts Then WScript.Quit 0
 
 ' Already running on this laptop, and the same version: open it in the browser, nothing else.
@@ -125,7 +134,7 @@ Sub StopOld()
 End Sub
 
 Function ThisVersion()
-  ThisVersion = Trim(Replace(Replace(ReadText(here & "\VERSION"), vbCr, ""), vbLf, ""))
+  ThisVersion = Trim(Replace(Replace(ReadText(appDir & "\VERSION"), vbCr, ""), vbLf, ""))
 End Function
 
 Function ReadText(p)
@@ -142,7 +151,8 @@ Function Ready()
   Ready = False
   If Not fso.FileExists(root & "\venv\Scripts\python.exe") Then Exit Function
   inst = ReadText(root & "\venv\installed.txt")
-  If inst <> "" And inst = ReadText(here & "\requirements.txt") Then Ready = True
+  If appDir = here And LCase(here) = LCase(root & "\start") Then Ready = True   ' no shared folder now: the laptop's own copy starts as it is
+  If inst <> "" And inst = ReadText(appDir & "\requirements.txt") Then Ready = True
 End Function
 
 Sub MakeShortcuts()

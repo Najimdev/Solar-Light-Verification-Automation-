@@ -105,6 +105,8 @@ class KeptCache:
         self.mem[k] = value
         blob = value.get("crop") if isinstance(value, dict) else None
         plain = {a: b for a, b in value.items() if a != "crop"} if isinstance(value, dict) else value
+        if getattr(self.S, "frozen", False):       # a published copy is read, never written
+            return
         with self.S.lock:
             self.S.db.execute("insert or replace into kept(kind,key,value,blob) values(?,?,?,?)", (self.kind, k, json.dumps(plain, default=str), blob))
             self.S.db.commit()
@@ -215,6 +217,10 @@ class Work:
             self.S.put("checks_v19", True)
         except Exception:                      # noqa: BLE001  (a fresh laptop has nothing to change)
             pass
+
+    def today(self):
+        """The day the pages count from. A published copy keeps the day it was made (premium/publish.py)."""
+        return date.today()
 
     # ---- settings (per project; Solar Light's keep the names the first version used)
     def settings(self, project="solar"):
@@ -500,7 +506,7 @@ class Work:
         st = self.settings(project)
         months = [int(m) for m in st.get("round_months") or [3, 6, 12]]
         win = int(st.get("window_days") or 21)
-        today = date.today()
+        today = self.today()
         ds = [d for d in inst_dates.values() if d]
         out = []
         if ds:
@@ -564,7 +570,7 @@ class Work:
             last = next((h["visits"][rk] for rk in reversed(rkeys) if rk in h["visits"]), None)
             h["uses"] = last["uses"] if last else []
             h["last"] = last
-        today = date.today()
+        today = self.today()
         live = next((r for r in rounds if r["status"] == "live"), None)
         done = [r for r in rounds if r["status"] == "done" and r["key"] != "inst"]
         cur = live or (done[-1] if done else next((r for r in rounds if r["key"] != "inst"), rounds[0]))
@@ -577,7 +583,7 @@ class Work:
             seen = sum(1 for k in hist if hist[k][rk] is not None)
             c = {"seen": seen, **{s: cnt.get(s, 0) for s, *_ in mon_mod.STATES}}
             c["unknown"] = seen - sum(cnt.get(s, 0) for s, *_ in mon_mod.STATES)
-            c["inplace"] = seen - c["stolen"] - c["removed"]
+            c["inplace"] = seen - sum(c[s] for s in mon_mod.GONE_STATES)
             c["pct"] = round(100 * c["working"] / seen) if seen else 0
             counts[rk] = c
         empty = {"seen": 0, "pct": 0, "inplace": 0, "unknown": 0, **{s: 0 for s, *_ in mon_mod.STATES}}
@@ -595,7 +601,7 @@ class Work:
             fa = Counter(by_num[k]["fa"] for k in ls).most_common(1)[0][0]
             comm.append({"comm": name, "lga": a.lga if a else "", "state": a.state_name if a else "", "group": L0["group"], "fa": fa,
                          "inst": len(ls), "wp": sum(s == "working" for s in sp), "seen": len(sc), "w": sum(s == "working" for s in sc),
-                         "gone": sum(s in ("stolen", "removed") for s in sc), "prob": sum(s in ("dim", "faulty", "damaged") for s in sc),
+                         "gone": sum(s in mon_mod.GONE_STATES for s in sc), "prob": sum(s in ("dim", "faulty", "damaged") for s in sc),
                          "due": len(ls) - len(sc)})
         uses = Counter(u for h in hist.values() for u in h["uses"])
         hrs = {}
@@ -644,6 +650,35 @@ class Work:
                 "visits": visits, "unknown": unknown, "waiting": waiting, "inst_day": inst_day, "today": today}
 
     # ---- monitoring uploads
+    def missing_once(self):
+        """Once, for visits read before 2.0: a lamp "not in place" with no reason was called stolen. Its file is read again,
+        and where nobody wrote stolen the visit and its open repair now say missing. Answers a person changed are left alone."""
+        if self.S.get("missing_v20") or getattr(self.S, "frozen", False):
+            return 0
+        n, left = 0, False
+        rows = self.D.q("select * from visits where state='stolen' and still='gone' and coalesce(edited,'')=''")
+        for uid in sorted({r["upload"] for r in rows}):
+            u = self.D.one("select * from uploads where id=?", uid)
+            project = self.D.upx(uid).get("project") or "solar"
+            try:
+                tpls = self.templates(project, "monitoring") + self.templates(project, "installation")
+                fm = self.D.fieldmap(project, tpls[0].name if tpls else "")
+                now_ = {(v["lamp"], v["at"]): v["state"] for v in mon_mod.read_visits(u["name"], Path(u["path"]).read_bytes(), tpls, fm)[0]}
+            except Exception:                  # noqa: BLE001  (the file has not arrived yet: tried again at the next start)
+                left = True
+                continue
+            for r in rows:
+                if r["upload"] == uid and now_.get((r["lamp"], r["at"])) == "missing":
+                    self.D.run("update visits set state='missing' where id=?", r["id"])
+                    self.D.run("update missues set state='missing', problem=? where project=? and lamp=? and round=? and problem=? and stage!='Closed'",
+                               mon_mod.FAULT["missing"], project, r["lamp"], r["round"], mon_mod.FAULT["stolen"])
+                    n += 1
+        if not left:
+            self.S.put("missing_v20", 1)
+        if n:
+            self.D.audit("Premium Project", "stolen changed to missing", f"{n} visits said not in place, with no reason")
+        return n
+
     def ingest_monitoring(self, project, upload, rnd, by):
         """Reads a monitoring export into visits. Returns (added, problems)."""
         data = Path(upload["path"]).read_bytes()

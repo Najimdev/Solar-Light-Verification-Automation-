@@ -1,0 +1,8 @@
+{# The bottom of the side menu: who is signed in, the role in use, and the switch between that person's own roles #}
+<div class="me" data-mebox>
+  {% if me.roles|length > 1 %}<div class="rolemenu" data-rolemenu hidden role="menu" aria-label="Use the app as"><b>Use the app as</b>
+  {% for r in me.roles %}<button type="button" role="menuitemradio" aria-checked="{{ 'true' if r == real_role else 'false' }}" class="{{ 'on' if r == real_role }}" data-userole="{{ r }}"><span>{{ role_short[r] }}</span>{% if r == real_role %}{{ icon('check',15) }}{% endif %}</button>{% endfor %}</div>{% endif %}
+  <span class="avatar" title="{{ user }}, {{ role_short[real_role] }}">{{ user[:2]|upper }}</span><small class="railrole" aria-hidden="true">{{ role_short[real_role].split(' · ')[0] }}</small>
+  <span class="who lbl"><b>{{ user }}</b><small class="meline">{% if me.roles|length > 1 %}<button type="button" class="rolebtn" data-rolebtn aria-expanded="false" aria-haspopup="true" title="Use another of your roles">{{ role_short[real_role] }}{{ icon('down',13) }}</button>{% else %}{{ role_short[real_role] }}{% endif %}</small><small class="meline"><a class="verlink" href="/close">Sign out</a> · <a class="verlink" href="/close">Close app</a></small><small class="meline">{% if real_role == 'manager' %}Version {{ version }} · <a class="verlink" href="/password">Password</a>{% else %}<a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }}</a> · <a class="verlink tourlink" href="#dash" data-tour>Tour</a>{% endif %}</small></span>
+  <a class="iconbtn lbl" href="/close" title="Sign out or close the app" aria-label="Sign out or close the app">{{ icon('logout') }}</a>
+</div>

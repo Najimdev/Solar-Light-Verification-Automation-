@@ -1,0 +1,25 @@
+{# My questions (the person who asked) and the Issue box (the admin). Used by p_issues.html and m.html #}
+{% macro stchip(s) %}<span class="chip {{ {'Open':'warn','Answered':'ok'}[s] or '' }}">{{ s }}</span>{% endmacro %}
+{% macro bubbles(i) %}<div class="bubbles">{% for m in i.msgs %}<div class="bubble {{ 'theirs' if m.side == 'admin' }}"><b>{{ m.name }}</b><small>{{ m.at|nicedate }}, {{ m.at[11:16] }}</small><p>{{ m.text }}</p></div>{% endfor %}</div>{% endmacro %}
+{% if asker %}
+{% for i in issues %}<section class="card issue" data-issue="{{ i.id }}">
+<div class="cardhead"><h2>{{ icon({'problem':'flag','request':'doc'}[i.kind] or 'info') }} <span>{{ i.title }}</span></h2>{{ stchip(i.state) }}</div>
+<p class="small muted">{{ i.kind_name }} · {{ i.page or 'Page not kept' }}{% if i.filters %} · {{ i.filters }}{% endif %}{% if i.record %} · {{ i.record }}{% endif %} · sent {{ i.at|nicedate }}, {{ i.at[11:16] }}</p>
+{% if i.msgs|length > 1 or (i.msgs and i.msgs[0].text != i.title) %}{{ bubbles(i) }}{% endif %}
+<form class="issreply" data-issform><input type="hidden" name="id" value="{{ i.id }}"><input name="text" maxlength="2000" placeholder="Write a reply" aria-label="Write a reply"><button type="submit" name="action" value="reply" class="primary small">Reply</button>
+{% if i.state != 'Open' %}<button type="submit" name="action" value="reopen" class="ghost small" formnovalidate>Reopen</button>{% endif %}
+{% if i.link %}<a class="button ghost small issopen" href="{{ i.back }}">{{ icon('external',14) }} Open the page I was on</a>{% endif %}</form>
+</section>{% else %}<section class="card"><div class="emptystate">{{ si('chat',26) }}<b>Nothing asked yet</b><span class="small muted">Press Ask or flag on any page. The answer shows here.</span></div></section>{% endfor %}
+{% else %}
+<div class="isstabs" role="tablist">{% for s in ['Open','Answered','Closed'] %}<button type="button" role="tab" data-isstab="{{ s }}" class="{{ 'on' if loop.first }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ s }} ({{ issues|selectattr('state','equalto',s)|list|length }})</button>{% endfor %}</div>
+{% for s in ['Open','Answered','Closed'] %}{% set ls = issues|selectattr('state','equalto',s)|list %}<div class="issgrid" data-isspane="{{ s }}"{{ ' hidden' if not loop.first }}>
+{% if ls %}<div class="isslist">{% for i in ls %}<button type="button" class="isscard{{ ' on' if loop.first }}" data-isspick="{{ i.id }}"><span class="issrow"><span class="chip {{ 'bad' if i.kind == 'problem' else 'plum' }}">{{ i.kind_name }}</span><small>{{ i.at|nicedate }}, {{ i.at[11:16] }}</small></span><b>{{ i.title }}</b>{% if i.msgs and i.msgs[0].text != i.title %}<span class="isstext">{{ i.msgs[0].text }}</span>{% endif %}<small class="issfrom">{{ i.name }} · {{ i.role }}</small></button>{% endfor %}</div>
+<div class="issviews">{% for i in ls %}<section class="card issview" data-issview="{{ i.id }}"{{ ' hidden' if not loop.first }}>
+<div class="cardhead"><h2>{{ icon({'problem':'flag','request':'doc'}[i.kind] or 'info') }} <span>{{ i.title }}</span></h2>{% if i.link %}<a class="button ghost small" href="{{ i.back }}">{{ icon('external',14) }} Open the page they were on</a>{% endif %}</div>
+<dl class="issabout"><dt>Page</dt><dd>{{ i.page or 'Not kept' }}</dd><dt>Figures as of</dt><dd>{% if i.figures %}{{ i.figures|nicedate }}, {{ i.figures[11:16] }}{% else %}None published{% endif %}</dd><dt>Filters</dt><dd>{{ i.filters or 'None' }}</dd><dt>Numbers</dt><dd>{{ i.numbers or 'None' }}</dd><dt>Record</dt><dd>{{ i.record or 'None' }}</dd><dt>Sent</dt><dd>{{ i.at|nicedate }}, {{ i.at[11:16] }}</dd></dl>
+{{ bubbles(i) }}
+<form class="issanswer" data-issform><input type="hidden" name="id" value="{{ i.id }}"><label>Your answer<textarea name="text" rows="4" maxlength="2000"></textarea></label>
+<div class="btnrow"><button type="submit" name="action" value="answer" class="primary">{{ icon('check',14) }} Answer</button><button type="submit" name="action" value="answerclose" class="ghost">Answer and close</button>
+{% if s != 'Closed' %}<button type="submit" name="action" value="close" class="ghost" formnovalidate>Close</button>{% else %}<button type="submit" name="action" value="reopen" class="ghost" formnovalidate>Reopen</button>{% endif %}</div></form></section>{% endfor %}</div>
+{% else %}<section class="card"><div class="emptystate">{{ si('chat',26) }}<b>{{ {'Open':'Nothing to answer','Answered':'No answered questions','Closed':'No closed questions'}[s] }}</b><span class="small muted">Questions, problems and requests from the managers and the super admin come here.</span></div></section>{% endif %}
+</div>{% endfor %}{% endif %}

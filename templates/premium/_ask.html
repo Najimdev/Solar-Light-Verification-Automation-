@@ -1,0 +1,11 @@
+{# Ask or flag: opens over the page and says exactly what goes with the question. Only for managers and the super admin. #}
+<div class="askscrim" data-askscrim hidden></div>
+<form class="askbox" data-askbox hidden role="dialog" aria-modal="true" aria-label="Ask or flag" autocomplete="off">
+<div class="askhead"><b>Ask or flag</b><button type="button" class="iconbtn small" data-askclose aria-label="Close">{{ icon('x',14) }}</button></div>
+<div class="askkinds" role="radiogroup" aria-label="What is it?">{% for k, t in [('question','Question'),('problem','Flag a problem'),('request','Request')] %}<label class="{{ 'on' if loop.first }}"><input type="radio" name="kind" value="{{ k }}"{{ ' checked' if loop.first }}><span>{{ t }}</span></label>{% endfor %}</div>
+<label class="asktext">What do you want to say?<textarea name="text" rows="4" maxlength="2000" required></textarea></label>
+<div class="askwith"><b>Sent with it</b><dl data-askabout><dt>Page</dt><dd data-a="page"></dd><dt>Filters</dt><dd data-a="filters"></dd><dt>Numbers</dt><dd data-a="numbers"></dd><dt>Record</dt><dd data-a="record"></dd>
+<dt>Figures as of</dt><dd data-a="figures">{% if figures %}{{ figures.at|nicedate }}, {{ figures.at[11:16] }}{% else %}Not published yet{% endif %}</dd><dt>From</dt><dd>{{ user }}, {{ role_short[real_role].split(' · ')[0] }}</dd><dt>Sent</dt><dd>Date and time are added when you press Send</dd></dl></div>
+<p class="small muted">This goes to the admin. Nothing else is changed.</p>
+<div class="askacts"><button type="button" class="ghost" data-askclose>Cancel</button><button type="submit" class="primary">{{ icon('right',14) }} Send</button></div>
+</form>

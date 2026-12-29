@@ -11,6 +11,7 @@ them again.
 * Restore: a safety backup of the laptop is made first, then the backup is put back the next time the app starts
   (the database can't be swapped while the app runs). The laptop keeps its own team link.
 """
+import json
 import shutil
 import sqlite3
 import zipfile
@@ -158,6 +159,8 @@ def apply_pending(data_dir):
     con = sqlite3.connect(str(db))
     for k, v in keep.items():
         con.execute("insert or replace into settings(key,value) values(?,?)", (k, v))
+    # the admin's laptop put back on another computer: this one becomes the admin's laptop, and the old one gives way
+    con.execute("update settings set value=? where key='team_lead_at'", (json.dumps(datetime.now().replace(microsecond=0).isoformat(sep=' ')),))
     # files are found where they were unpacked, even if the backup came from another laptop or data folder
     for i, path in con.execute("select id, path from uploads").fetchall():
         con.execute("update uploads set path=? where id=?", (str(data_dir / "uploads" / Path(path or "").name), i))

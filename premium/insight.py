@@ -64,12 +64,12 @@ def findings(L, confirmed_only=False):
     return out
 
 
-def mistakes(items, confirmed_only=False, min_repeat=3, weeks=6):
+def mistakes(items, confirmed_only=False, min_repeat=3, weeks=6, today=None):
     """Per field assistant: lamps, mistakes by kind, repeat mistakes, a weekly trend and a status."""
     by_fa = defaultdict(list)
     for L in items:
         by_fa[L["fa"] or "(no name)"].append(L)
-    today = date.today()
+    today = today or date.today()
     starts = [today - timedelta(days=today.weekday() + 7 * k) for k in range(weeks - 1, -1, -1)]
     people = []
     for fa, ls in sorted(by_fa.items()):

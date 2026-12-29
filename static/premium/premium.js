@@ -15,6 +15,7 @@ const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&": "&a
 const ic = k => IC[k] || "";
 const lampById = id => LAMPS.find(x => String(x.id) === String(id));
 let cur = null, dirty = false;
+const VO = "viewonly" in document.body.dataset;      /* super admin: no "are you sure", the app says at once that nothing was changed */
 
 /* ---------- loading cue (card app) */
 const loadBar = $(".loadbar") || (() => { const d = document.createElement("div"); d.className = "loadbar"; document.body.appendChild(d); return d; })();
@@ -68,7 +69,7 @@ function post(url, data, btn, opts) {
   return fetch(url, { method: "POST", body: data, headers: { "X-Requested-With": "fetch" } })
     .then(r => r.json().catch(() => ({ ok: false, toast: "The app answered with an error (" + r.status + "). Nothing was changed." })))
     .then(j => {
-      if (j.login) { location.href = "/login"; return j; }
+      if (j.login) { location.href = j.go || "/login"; return j; }
       if (!j.ok) { idle(btn); toast(j.toast || "That did not work.", "warn"); return j; }
       if (opts.quiet) { idle(btn); if (j.toast && !opts.silent) toast(j.toast, j.warn ? "warn" : "ok"); return j; }
       try { sessionStorage.setItem("ptoast", JSON.stringify([j.toast || "", j.warn ? "warn" : "ok"])); } catch (e) {}
@@ -280,7 +281,7 @@ function nextOpen() {
 function stage(btn) {
   const s = stick().dataset || {}, form = btn.closest("form") || $("#p-lamp [data-decide]");
   if (btn.getAttribute("aria-disabled") === "true" && !btn.dataset.force) { toast("Decide each flag first: confirm or clear it.", "warn"); nextOpen(); return; }
-  if (btn.dataset.confirm && !confirm(btn.dataset.confirm)) return;
+  if (btn.dataset.confirm && !VO && !confirm(btn.dataset.confirm)) return;
   const fd = form ? new FormData(form) : new FormData();
   fd.append("cap", s.cap); fd.append("stage", btn.dataset.stagebtn);
   if (btn.dataset.force) fd.append("force", "1");
@@ -400,7 +401,7 @@ function submitForm(form, btn) {
     delete form.dataset.pvok;
   }
   if (form.matches("[data-addproj]")) { const ok = apCheck(); if (!ok.name) { toast("Give the project a name first.", "warn"); return; } }
-  if (form.dataset.confirm && !confirm(form.dataset.confirm)) return;
+  if (form.dataset.confirm && !VO && !confirm(form.dataset.confirm)) return;
   post(url, new FormData(form), btn && btn.tagName === "BUTTON" ? btn : $('button[type=submit],button:not([type])', form), { go: form.dataset.go });
 }
 document.addEventListener("submit", e => {
@@ -418,11 +419,11 @@ function applyRounds() {
   const rows = $$("tr[data-mi]", tbl); let n = 0; const cnt = {};
   rows.forEach(r => { const s = r.dataset[ROUND] || "none"; cnt[s] = (cnt[s] || 0) + 1; const ok = !SF || s === SF; r.classList.toggle("hide", !ok); if (ok) n++; });
   const em = $("[data-rempty]"); if (em) em.hidden = n > 0;
-  const tot = rows.length, seen = tot - (cnt.none || 0), w = cnt.working || 0, miss = (cnt.stolen || 0) + (cnt.removed || 0), prob = (cnt.dim || 0) + (cnt.faulty || 0) + (cnt.damaged || 0);
+  const tot = rows.length, seen = tot - (cnt.none || 0), w = cnt.working || 0, miss = (cnt.stolen || 0) + (cnt.removed || 0) + (cnt.missing || 0), prob = (cnt.dim || 0) + (cnt.faulty || 0) + (cnt.damaged || 0);
   const box = $("[data-roundsum]"); if (!box) return;
   if (ROUND === "inst") box.innerHTML = '<div class="rs"><b data-count="' + tot + '">' + tot + '</b><small>lamps installed and checked</small></div>';
   else if (!seen) box.innerHTML = '<div class="rs"><b>0</b><small>visits so far in this round</small></div><div class="rs"><b>' + tot + "</b><small>lamps to visit</small></div>";
-  else box.innerHTML = '<div class="rs"><b>' + seen + " of " + tot + '</b><small>lamps visited</small></div><div class="rs good"><b>' + w + "</b><small>working (" + Math.round(100 * w / Math.max(seen, 1)) + '%)</small></div><div class="rs warn"><b>' + prob + '</b><small>dim, faulty or damaged</small></div><div class="rs bad"><b>' + miss + "</b><small>stolen or removed</small></div>";
+  else box.innerHTML = '<div class="rs"><b>' + seen + " of " + tot + '</b><small>lamps visited</small></div><div class="rs good"><b>' + w + "</b><small>working (" + Math.round(100 * w / Math.max(seen, 1)) + '%)</small></div><div class="rs warn"><b>' + prob + '</b><small>dim, faulty or damaged</small></div><div class="rs bad"><b>' + miss + "</b><small>stolen, removed or missing</small></div>";
   countUp(box);
 }
 function pFilter() {
@@ -469,7 +470,7 @@ function swCount() {
    installation check (or by a monitoring round's state) and the view fits the pins. */
 const POP = $("[data-pinpop]"), MAPEL = $("[data-lampmap]");
 const COLS = { flag: "#C8323B", check: "#F28B2D", ok: "#1E8E5A" };
-const MSCOL = { working: "#1E8E5A", dim: "#E3B21B", faulty: "#F28B2D", damaged: "#C8323B", stolen: "#5E1248", removed: "#80868B", none: "#BDC1C6" };
+const MSCOL = { working: "#1E8E5A", dim: "#E3B21B", faulty: "#F28B2D", damaged: "#C8323B", stolen: "#5E1248", removed: "#80868B", missing: "#9A5C86", none: "#BDC1C6" };
 const PINNED = LAMPS.filter(x => x.lat != null && x.lon != null);
 let LMAP = null, MARK = {}, AREAS = null, GHOSTS = null, mapRound = "", RLINE = null, RDOT = null, SELID = null;
 const LF = () => window.L;
@@ -591,7 +592,7 @@ function setMapRound(r) {
   const ch = $(".maptools .chips"); if (ch) ch.hidden = !!r;
   if (r) { $$("[data-mf]").forEach(b => b.classList.toggle("on", b.dataset.mf === "")); mapFilter(); }
   const name = (RN.find(x => x[0] === r) || [r, r])[1];
-  const lg = $(".maplegend"); if (lg) lg.innerHTML = r ? "<b>Legend · " + esc(name) + "</b>" + ["working", "dim", "faulty", "damaged", "stolen", "removed", "none"].map(k => '<span><i class="lg dot" style="background:' + MSCOL[k] + '"></i>' + (k === "none" ? "Not visited yet" : esc(SL[k] || k)) + "</span>").join("") : LEG0;
+  const lg = $(".maplegend"); if (lg) lg.innerHTML = r ? "<b>Legend · " + esc(name) + "</b>" + ["working", "dim", "faulty", "damaged", "stolen", "removed", "missing", "none"].map(k => '<span><i class="lg dot" style="background:' + MSCOL[k] + '"></i>' + (k === "none" ? "Not visited yet" : esc(SL[k] || k)) + "</span>").join("") : LEG0;
   hidePop(); toast(r ? "Pins now show each lamp's state at " + name + "." : "Pins show the installation check again.");
 }
 /* route replay: the line grows from lamp to lamp in the order they were captured that day */
@@ -822,7 +823,7 @@ document.addEventListener("click", e => {
   const cp = t.closest("[data-copy]"); if (cp) { e.preventDefault(); const box = cp.closest(".remind"); const tx = box && $("[data-copytext]", box); if (tx && navigator.clipboard) navigator.clipboard.writeText(tx.textContent).then(() => toast("Message copied. Paste it in WhatsApp or a text.")); return; }
   /* actions that post */
   const api = t.closest("[data-api]");
-  if (api && !api.disabled) { e.preventDefault(); if (api.dataset.confirm && !confirm(api.dataset.confirm)) return; post(api.dataset.api, fields(api), api); return; }
+  if (api && !api.disabled) { e.preventDefault(); if (api.dataset.confirm && !VO && !confirm(api.dataset.confirm)) return; post(api.dataset.api, fields(api), api); return; }
   const fa = t.closest("[data-fact]"); if (fa) { e.preventDefault(); decide(fa); return; }
   const sbt = t.closest("[data-stagebtn]"); if (sbt) { e.preventDefault(); stage(sbt); return; }
   const bf = t.closest("[data-bulkflag]"); if (bf) {

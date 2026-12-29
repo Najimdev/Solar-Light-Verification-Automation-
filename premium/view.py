@@ -38,7 +38,7 @@ PAGES = {"dash": ["dash", "Dashboard", None], "queue": ["review", "Review queue"
          "follow": ["follow", "Follow-up visits", "Project monitoring"], "missues": ["missues", "Monitoring issues", "Project monitoring"],
          "reports": ["reports", "Reports", "Project monitoring"], "projects": ["projects", "All projects", "Projects"],
          "addproj": ["addproj", "Add project", "Projects"], "template": ["template", "Templates and fields", "Projects"],
-         "arch": ["arch", "How the app works", "Setup"], "whatsnew": ["dash", "What's new", None]}
+         "arch": ["arch", "How the app works", "Setup"], "issues": ["issues", "Issue box", "Reports and proof"], "whatsnew": ["dash", "What's new", None]}
 
 
 # The side menu, as in the prepaid card app: a slim rail of icons that opens when the mouse is over it, in sections
@@ -67,6 +67,7 @@ GROUPS = [
          tabs=[("vpack", "Community proof packs", "download", None), ("packs", "Group packs", "mail", None)]),
     dict(key="emails", go="emails", label="Emails", icon="mail", tabs=[("emails", "Emails", "mail", "emails")]),
     dict(key="archive", go="archive", label="Proof archive", icon="archive", tabs=[("archive", "Proof archive", "archive", None), ("audit", "Audit trail", "shield", None)]),
+    dict(key="issues", go="issues", label="Issue box", icon="chat", tabs=[("issues", "Issue box", "chat", "issues")]),      # admin, and super admin as "My questions"
     dict(key="projects", go="projects", label="Projects", icon="layers", section="Setup",
          tabs=[("projects", "All projects", "layers", None), ("addproj", "Add project", "plus", None), ("template", "Templates and fields", "upload", None)]),
     dict(key="users", go="users", label="Users", icon="users", tabs=[("users", "Users", "users", None)]),
@@ -86,12 +87,16 @@ for _g in GROUPS:
             PAGES[_t[0]][2] = _sect
 for _detail, _of in (("lamp", "queue"), ("survey", "rounds")):
     PAGES[_detail][2] = PAGES[_of][2]
-SI = {"lamp", "layers", "plus", "eye", "play", "seal", "hash", "chart", "route", "camera"}     # icons drawn by sicons.html, the rest by _icons.html
+SI = {"lamp", "layers", "plus", "eye", "play", "seal", "hash", "chart", "route", "camera", "chat"}     # icons drawn by sicons.html, the rest by _icons.html
 
 
 def nav(counts, projects=None):
     out = []
     for g in GROUPS:
+        if g["key"] == "issues":
+            if "issues_label" not in counts:           # reviewers and viewers have no Issue box
+                continue
+            g = dict(g, label=counts["issues_label"], tabs=[("issues", counts["issues_label"], "chat", "issues")])
         tabs = [dict(go=t[0], label=t[1], icon=t[2], si=t[2] in SI, n=counts.get(t[3]) if t[3] else None) for t in g["tabs"]]
         out.append(dict(g, si=g["icon"] in SI, tabs=tabs, n=sum(t["n"] or 0 for t in tabs) or None))
     return out
@@ -107,7 +112,8 @@ def greet(user):
     return ("Good morning" if h < 12 else "Good afternoon" if h < 17 else "Good evening") + (f", {user}" if user else "")
 
 
-def build(W, user):
+def build(W, user, more=None):
+    """more: the Issue box entry for the menu, which only the admin and the super admin have (app.py)."""
     D = W.D
     projects = D.projects()
     pdata = {}
@@ -215,7 +221,7 @@ def build(W, user):
     emails = D.emails()
     justs = D.justs()
     J = defaultdict(list)
-    today = date.today()
+    today = W.today()
     for L in cap:
         j = justs.get(L["id"])
         if j:
@@ -283,8 +289,11 @@ def build(W, user):
     counts = dict(review=sum(1 for L in allq if L["stage"] in ("none", "returned", "submitted")) or None,
                   held=len(held) or None, follow=sum(f["due"] for f in mon["fus"]) or None,
                   missues=sum(1 for i in mon["issues"] if i["stage"] != "Closed") or None,
-                  emails=sum(1 for e in emails if e["status"] == "Draft") or None, engines=None if ocr.available() else 1)
+                  emails=sum(1 for e in emails if e["status"] == "Draft") or None, engines=None if ocr.available() else 1, **(more or {}))
     bell = []
+    if counts.get("issues"):
+        n = counts["issues"]
+        bell.append(("issues", "chat", f"<b>{n} question{'s' if n != 1 else ''}</b> from managers to answer" if counts["issues_label"] == "Issue box" else f"<b>{n} answer{'s' if n != 1 else ''}</b> to your questions"))
     if kp["sub"]:
         bell.append(("final", "check", f"<b>{kp['sub']} lamps</b> waiting for your final approval"))
     for h in held[:2]:
@@ -331,10 +340,12 @@ def build(W, user):
                reports=reports, held=held, sendback=sb, sb_by_export=dict(sb_by_export), emails=emails, J=J, jgroups=jgroups, jemails=jemails,
                map_full=map_full, map_mini=map_mini, routes=routes, route_keys=route_keys, tpages=tpages, dbfiles=dbfiles, settings=st, checks=CHECKS, extra_checks=EXTRA_CHECKS,
                ocr_ok=ocr.available(), places_ok=W.places.ready, alloc_info=w["info"], problems=w["problems"], counts=counts, bell=bell,
-               navgroups=nav(counts), groups_js=nav_js(counts), today=date.today(), stage_label=dbm.STAGE_LABEL, appfields=mon_mod.APPFIELDS,
+               navgroups=nav(counts), groups_js=nav_js(counts), today=today, stage_label=dbm.STAGE_LABEL, appfields=mon_mod.APPFIELDS,
                nopole=[L for L in cap if any(a["code"] == "photo_no_pole" and a["dec"] != "cleared" for a in L["alerts"])][:8])
     ctx["lamps_json"] = json.dumps(lj, default=str).replace("</", "<\\/")
     ctx["route_json"] = json.dumps({"keys": route_keys, "routes": routes}, default=str).replace("</", "<\\/")
     ctx["pending_json"] = json.dumps([{"comm": P.get("comm"), "k": P.get("k")} for P in pending], default=str).replace("</", "<\\/")
-    ctx["pages"] = PAGES
+    ctx["pages"] = dict(PAGES, issues=["issues", counts.get("issues_label", "Issue box"), "Reports and proof"])
+    if "issues_label" not in counts:
+        del ctx["pages"]["issues"]
     return ctx

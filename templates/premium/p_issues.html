@@ -1,0 +1,5 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}
+<section class="pg" id="p-issues" data-title="{{ 'My questions' if asker else 'Issue box' }}">
+<div class="pagehead"><div><h1>{{ 'My questions' if asker else 'Issue box' }}</h1><p class="muted">{{ 'What you asked or flagged, and the answers.' if asker else 'Questions, problems and requests from the managers and the super admin.' }}</p></div></div>
+{% if role != 'admin' and not asker %}<div class="card"><p>{{ icon('lock') }} Only the admin answers here.</p></div>{% else %}{% include "premium/_issues.html" %}{% endif %}
+</section>

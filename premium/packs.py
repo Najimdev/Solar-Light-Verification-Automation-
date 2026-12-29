@@ -264,7 +264,7 @@ def round_report_pdf(project_name, rnd, mon, items):
             ks = [str(L["n"]) for L in mon["inst"] if L["comm"] == c["comm"]]
             st = [mon["hist"][k].get(rnd["key"]) for k in ks]
             data.append([c["comm"], len(ks), sum(s is not None for s in st), sum(s == "working" for s in st),
-                         sum(s in ("dim", "faulty", "damaged") for s in st), sum(s in ("stolen", "removed") for s in st)])
+                         sum(s in ("dim", "faulty", "damaged") for s in st), sum(s in mon_mod.GONE_STATES for s in st)])
     t = Table(data, repeatRows=1)
     t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(PURPLE)), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                            ("FONTSIZE", (0, 0), (-1, -1), 9), ("GRID", (0, 0), (-1, -1), .4, colors.HexColor("#E3D7E0"))]))

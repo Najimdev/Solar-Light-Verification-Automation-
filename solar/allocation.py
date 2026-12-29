@@ -1,7 +1,7 @@
 """The allocation workbook: how many lamps each community should get.
 
-The program's workbook ("Mondelez LBA Premium and Project.xlsb") has one row per community on the
-sheet "Mondelez premium", with the LBA, farmer group, state, old / new / proxy community names, status
+The program's workbook (.xlsb or .xlsx) has one row per community on one of its
+sheets, with the LBA, farmer group, state, old / new / proxy community names, status
 and two allocation columns. The decision (1 Dec 2026) is that "Lamps Allocated Based on Total Assigned
 Premium" is the target. Nothing here depends on the sheet name or the column order: the header row is
 found by its words, and .xlsb, .xlsx and .csv all work.
@@ -34,7 +34,7 @@ COLUMNS = {
 }
 REQUIRED = ("community", "lamps")
 PLACE = re.compile(r"^(.*?)\s*\(([^()]+)\)\s*$")
-# a row that adds up other rows, not a community: "Total", "Grand-Total", "TOTAL LAMPS", "Unity Total", "Subtotal:", "Sum".
+# a row that adds up other rows, not a community: "Total", "Grand-Total", "TOTAL LAMPS", "North Total", "Subtotal:", "Sum".
 # Only when its state and status cells are empty: a real place may have such a word in its name.
 TOTAL_ROW = re.compile(r"\b(?:sub)?totals?\b|^sum\b", re.I)
 
@@ -58,7 +58,7 @@ class Community:
 
     @property
     def state_name(self):
-        """The state without its LGA: the sheet writes both in one cell, "Osun(Ilesha East)"."""
+        """The state without its LGA: the sheet writes both in one cell, "Kano(Sample East)"."""
         return PLACE.sub(r"\1", self.state).strip()
 
     @property

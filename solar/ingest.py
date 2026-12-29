@@ -91,7 +91,7 @@ def is_layer_csv(head):
 
 
 def layer_name_from_file(fname, export_label=""):
-    """'Unity FG_Alara_Solar Malp monitoring_MALP_-_Solar_Light_Project_-_23_24.csv' -> the layer part.
+    """'North FG_Riverside_Solar Malp monitoring_MALP_-_Solar_Light_Project_-_23_24.csv' -> the layer part.
     SW Maps writes <project>_<layer>.csv with spaces and '/' turned into '_'."""
     stem = PurePosixPath(fname).stem
     if export_label and stem.startswith(export_label + "_"):

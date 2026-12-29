@@ -569,3 +569,6 @@ body.allscr #p-newproj{display:none!important}
 .lpset[hidden]{display:none}
 .drop.over{outline:2px dashed #851C66;outline-offset:3px}
 .chosen{display:block;font-size:12px;color:#6B5F68;margin-top:4px;word-break:break-all}
+/* 2.0: a lamp not in its place, with no reason given yet */
+.stchip.s-missing{background:var(--bad-l);color:var(--bad)}.sw.s-missing,.stack .s-missing{background:#9A5C86}
+.bcard.s-missing{border-left-color:var(--bad)}.lampmap.full[data-round] .pin[data-ms=missing] .pinb path{fill:#9A5C86}.lg.ms-missing{--c:#9A5C86}

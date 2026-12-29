@@ -47,30 +47,30 @@ def load(*rows):
 
 # ---------------------------------------------------------------- the allocation sheet
 def test_total_rows_are_not_communities():
-    comms, info = load(["Unity", "Ade", "", "", "", 5, 4], ["", "Unity Total", "", "", "", 5, 4], ["Empire", "Bola", "", "", "", 5, 6],
-                       ["", "Empire total:", "", "", "", 5, 6], ["", "Grand Total", "", "", "", 10, 10], ["", "TOTAL", "", "", "", 10, 10])
+    comms, info = load(["North", "Ade", "", "", "", 5, 4], ["", "North Total", "", "", "", 5, 4], ["South", "Bola", "", "", "", 5, 6],
+                       ["", "South total:", "", "", "", 5, 6], ["", "Grand Total", "", "", "", 10, 10], ["", "TOTAL", "", "", "", 10, 10])
     assert [c.name for c in comms] == ["Ade", "Bola"] and info["lamps"] == 10
     assert info["total_rows"] == 4 and not info["notes"]                      # the sheet's own grand total agrees
 
 
 def test_total_rows_in_other_words_and_a_place_called_total():
-    A, B = ["Unity", "Ade", "", "Osun", "Active", 5, 4], ["Unity", "Ajegunle Total", "", "Osun", "Active", 5, 6]
-    for word in ("TOTAL LAMPS", "Total Unity", "Grand-Total", "TOTAL:-", "Total = 10", "Total (Unity)", "Sum", "Subtotal"):
+    A, B = ["North", "Ade", "", "Kano", "Active", 5, 4], ["North", "Ajegunle Total", "", "Kano", "Active", 5, 6]
+    for word in ("TOTAL LAMPS", "Total North", "Grand-Total", "TOTAL:-", "Total = 10", "Total (North)", "Sum", "Subtotal"):
         comms, info = load(A, B, ["", word, "", "", "", 10, 10])
         assert [c.name for c in comms] == ["Ade", "Ajegunle Total"] and info["total_rows"] == 1 and not info["notes"], word
     comms, info = load(["", "Total", "", "", "", 10, 10], A, B)                 # a total on top of the list
     assert info["lamps"] == 10 and not info["notes"]
-    assert load(["Unity", "Ade", "", "Osun", "Active", 5, float("inf")])[1]["lamps"] == 0
+    assert load(["North", "Ade", "", "Kano", "Active", 5, float("inf")])[1]["lamps"] == 0
 
 
 def test_a_total_that_does_not_add_up_is_said():
-    _, info = load(["Unity", "Ade", "", "", "", 5, 4], ["Unity", "Bola", "", "", "", 5, 6], ["", "Grand Total", "", "", "", 12, 12])
+    _, info = load(["North", "Ade", "", "", "", 5, 4], ["North", "Bola", "", "", "", 5, 6], ["", "Grand Total", "", "", "", 12, 12])
     assert info["lamps"] == 10 and any("12" in n and "10" in n for n in info["notes"])
 
 
 def test_rows_left_out_or_unreadable_are_said():
-    comms, info = load(["Unity", "Ade", "", "", "", 5, 4], ["Empire", "Ade", "", "", "", 5, 6], ["Unity", "Bola", "", "", "", 5, -3],
-                       ["Unity", "Chi", "", "", "", 5, "seven"], ["Unity", "Dayo", "", "", "", 5, None])
+    comms, info = load(["North", "Ade", "", "", "", 5, 4], ["South", "Ade", "", "", "", 5, 6], ["North", "Bola", "", "", "", 5, -3],
+                       ["North", "Chi", "", "", "", 5, "seven"], ["North", "Dayo", "", "", "", 5, None])
     text = " ".join(info["notes"])
     assert info["lamps"] == 4 and all(c.lamps >= 0 for c in comms)
     assert "Ade" in text and "6 lamps" in text                                # the second Ade row and what it held
@@ -79,8 +79,8 @@ def test_rows_left_out_or_unreadable_are_said():
 
 def test_the_lga_is_not_the_buying_agent():
     comms, _ = allocation.load("a.xlsx", sheet(["Farmer Group", "New Assigned Community", "LBA name", "State(LGA)", "Lamps Allocated Based on Total Assigned Premium"],
-                                               ["Unity", "Ade", "Agent One Ltd", "Osun(Ilesha East)", 4], ["Unity", "Bola", "Agent Two Ltd", "Ekiti", 4]))
-    assert [(c.state_name, c.lga) for c in comms] == [("Osun", "Ilesha East"), ("Ekiti", "")]
+                                               ["North", "Ade", "Agent One Ltd", "Kano(Sample East)", 4], ["North", "Bola", "Agent Two Ltd", "Ekiti", 4]))
+    assert [(c.state_name, c.lga) for c in comms] == [("Kano", "Sample East"), ("Ekiti", "")]
 
 
 # ---------------------------------------------------------------- words read the wrong way round
@@ -148,6 +148,9 @@ def app(tmp_path_factory, monkeypatch):
     A.view_ctx = lambda: A.view.build(A.W, "x")
     yield A
     A.S.db.close()
+    for h in list(A.log.handlers):                  # the next app started in this run writes its own log
+        A.log.removeHandler(h)
+        h.close()
     sys.modules.pop("app", None)
 
 
@@ -200,13 +203,13 @@ def test_a_lamp_captured_twice_does_not_hide_a_missing_one(app):
     app.up("1_allocation_SAMPLE.xlsx")
     app.up("one_missing.zip", edited(app, INSTALL, lambda t: "\r\n".join(ln for ln in t.split("\r\n") if ",0112," not in ln)))
     x = app.view_ctx()
-    c = next(c for c in x["comms"] if c["comm"] == "Iloko")
+    c = next(c for c in x["comms"] if c["comm"] == "Riverside")
     assert (c["alloc"], c["cap"], len(c["pend"])) == (12, 11, 1)
 
 
 def test_lamps_outside_the_allocation_do_not_raise_coverage(app):
     app.up("1_allocation_SAMPLE.xlsx")
-    app.up("elsewhere.zip", edited(app, INSTALL, lambda t: t.replace(",Esa-Oke,", ",Somewhere Else,")))
+    app.up("elsewhere.zip", edited(app, INSTALL, lambda t: t.replace(",Palm Grove,", ",Somewhere Else,")))
     x = app.view_ctx()
     assert x["kp"]["alloc"] == 32 == sum(g["alloc"] for g in x["groups"]) == sum(c["alloc"] for c in x["comms"])
     assert x["kp"]["covered"] == 22 and x["kp"]["cov"] == 69 and x["kp"]["extra"] == 10 and len(x["pending"]) == 10
@@ -273,13 +276,13 @@ def test_impossible_install_dates_are_refused(app):
 # ---------------------------------------------------------------- safety
 def test_a_blank_or_unknown_role_opens_nothing(app):
     c = app.c
-    c.post("/api/users", data={"action": "add", "username": "bea", "role": "viewer", "password": "first-pass-1", "password2": "first-pass-1"})
+    c.post("/api/users", data={"action": "add", "username": "bea", "roles": "viewer", "password": "first-pass-1", "password2": "first-pass-1"})
     v = app.app.test_client()
     v.post("/login", data={"username": "bea", "password": "first-pass-1"})
     v.post("/password", data={"current": "first-pass-1", "new": "bea-own-pass", "new2": "bea-own-pass"})
     assert v.get("/").status_code == 200
     for role in ("", "auditor", None):
-        app.S.db.execute("update users set role=? where username='bea'", (role,))
+        app.S.db.execute("update users set role=?, roles=? where username='bea'", (role, json.dumps([role])))
         app.S.db.commit()
         assert v.get("/").status_code == 403 and v.get("/frag/page/users").status_code == 403 and v.get("/download/status.csv").status_code == 403
         assert v.post("/api/missue", data={"lamp": "1"}).status_code == 403
@@ -396,8 +399,8 @@ def test_a_number_typed_in_two_communities_counts_in_one(app):
     app.up("1_allocation_SAMPLE.xlsx")
     app.up(INSTALL)
     items, _ = app.W.items("solar")
-    a = next(L for L in items if L["comm"] == "Iloko" and L["num"].endswith("101"))
-    b = next(L for L in items if L["comm"] != "Iloko")
+    a = next(L for L in items if L["comm"] == "Riverside" and L["num"].endswith("101"))
+    b = next(L for L in items if L["comm"] != "Riverside")
     app.D.run("insert or replace into corrections(cap,field,value,by,at) values(?,?,?,?,?)", b["id"], "lamp", a["num"], "x", "2026-12-01T10:00")
     V = app.view_ctx()
     assert V["kp"]["lamps"] == 31 == sum(c["cap"] for c in V["comms"]) == sum(g["cap"] for g in V["groups"])
@@ -413,6 +416,6 @@ def test_an_impossible_date_saved_before_is_not_used(app):
 
 
 def test_a_role_in_capitals_still_works(app):
-    app.S.db.execute("update users set role=' Admin '")
+    app.S.db.execute("update users set roles=null, role=' Admin '")
     app.S.db.commit()
     assert app.c.get("/").status_code == 200 and app.U.count(active_admins=True) == 1

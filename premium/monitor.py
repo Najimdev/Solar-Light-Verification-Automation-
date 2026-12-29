@@ -19,10 +19,13 @@ from solar.places import haversine_km
 from solar.template import norm
 
 STATES = [("working", "Working", "good"), ("dim", "Dim", "warn"), ("faulty", "Faulty", "warn"),
-          ("damaged", "Damaged", "bad"), ("removed", "Removed", "bad"), ("stolen", "Stolen", "bad")]
+          ("damaged", "Damaged", "bad"), ("removed", "Removed", "bad"), ("stolen", "Stolen", "bad"),
+          ("missing", "Missing", "bad")]        # not in place and nobody said why: to be checked, never called stolen by the app
 SLABEL = {k: lbl for k, lbl, _ in STATES}
 FAULT = {"dim": "Battery weak", "faulty": "Not working or on and off", "damaged": "Broken panel or pole",
-         "removed": "Lamp taken down by the household", "stolen": "Lamp reported stolen"}
+         "removed": "Lamp taken down by the household", "stolen": "Lamp reported stolen",
+         "missing": "Not in place, no reason given"}
+GONE_STATES = ("stolen", "removed", "missing")
 USES = ["Home lighting", "Children studying", "Shop or trade", "Farm work or processing", "Security outside"]
 
 # app field name (as on the Templates and fields page) -> role
@@ -208,7 +211,7 @@ def read_visits(name, data, templates, fieldmap):
             state = state_of(g("state")) or state_of(g("damage"))
             still = still_of(g("still"))
             if not state and still == "gone":
-                state = "removed" if said(STATE_WORDS[1][1], g("still").lower())[0] else "stolen"
+                state = next((k for k in ("stolen", "removed") if said(dict(STATE_WORDS)[k], g("still").lower())[0]), "missing")
             out.append({"lamp": str(num), "at": when.isoformat(timespec="minutes") if when else "", "fa": g("captured_by").strip(),
                         "lat": analysis._f(r.get("Latitude")), "lon": analysis._f(r.get("Longitude")),
                         "acc": analysis._f(r.get("Horizontal Accuracy")), "still": still, "state": state,
@@ -271,7 +274,7 @@ def photo_checks(visit, photo_bytes, inst_cap, inst_photos):
         ok = d <= 100
         checks.append({"tone": "ok" if ok else "warn", "text": f"Same spot: {d} m from the installation pin" if ok
                        else f"{d} m from the installation pin", "val": "GPS"})
-        if not ok and visit.get("still") in ("yes", "") and visit.get("state") not in ("stolen", "removed"):
+        if not ok and visit.get("still") in ("yes", "") and visit.get("state") not in GONE_STATES:
             disagree.append(f"The survey says the lamp is in place, but the survey pin is {d} m from the installation pin.")
         visit["dist_m"] = d
     elif inst_cap is None:
