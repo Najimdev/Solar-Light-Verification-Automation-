@@ -52,7 +52,13 @@ def phone_code(salt, phone):
     return "P-" + hmac.new(salt.encode(), digits.encode(), hashlib.sha256).hexdigest()[:6].upper() + " …" + digits[-4:]
 
 
-PHONE = re.compile(r"(?<![\w.])(?:(?:\+|00)?234[\s().-]{0,3}(?:0[\s().-]{0,3})?|0)[789](?:[\s().-]{0,3}\d){9}(?![\w-])|(?<![\w.])\+\d(?:[\s().-]{0,3}\d){8,13}(?![\w-])|(?<![\w.-])\d{10,16}(?![\w-])")
+# phone and account numbers, also written in groups ("0803 555 1234") and stuck to a word ("Tel.0803..."); never a date or a decimal
+_NOT_IN = r"(?<!\d)(?<!\d[.,])"
+_END = r"(?!\d)(?![.,]\d)"
+_DATE = r"(?!(?:19|20)\d\d-\d\d-\d\d)(?!\d\d-\d\d-(?:19|20)\d\d)(?!20\d{6}-\d{6})"
+PHONE = re.compile(_NOT_IN + r"(?:(?:\+|00)?234[\s().-]{0,3}(?:0[\s().-]{0,3})?|0)[789](?:[\s().-]{0,3}\d){9}" + _END
+                   + "|" + _NOT_IN + r"\+\d(?:[\s().-]{0,3}\d){8,13}" + _END + "|" + _NOT_IN + r"\d{10,16}" + _END
+                   + "|" + _NOT_IN + r"(?<!\d[ ()-])" + _DATE + r"\d(?:[ ()-]{0,2}\d){9,15}" + _END)
 # where people type freely; the names of the columns, in any table
 TYPED = {"comment", "sb_text", "answer", "note", "what", "problem", "owner", "damage", "feedback", "battery", "farmer", "household", "value", "uses", "name", "text"}
 SKIP = {"id", "key", "lamp", "num", "capture", "export", "row", "feature", "time", "day", "at", "lamp_typed", "photos", "ocr", "evidence"}
@@ -263,6 +269,7 @@ class Published:
                     json.dump(fig, f, default=str)
                 (tmp / "info.json").write_text(json.dumps(info), encoding="utf-8")
                 tmp.replace(self.dir / pid)
+                self.S.put("published_wiped", 0)
             except BaseException:
                 shutil.rmtree(tmp, ignore_errors=True)
                 raise
@@ -421,7 +428,7 @@ class Published:
         """The admin's laptop puts its newest copies in its own part of the team folder."""
         out = Path(mine) / "published"
         ids = [i["id"] for i in self.all()][:TEAM_KEEP]
-        if not ids and out.exists() and any(out.glob("*.json")) and not (out / "none.json").exists():
+        if not ids and self.S.get("published_wiped") and out.exists() and any(out.glob("*.json")) and not (out / "none.json").exists():
             for f in out.glob("*"):                              # wiped before going live: the test figures must not stay with the managers
                 f.unlink(missing_ok=True)
             (out / "none.json").write_text(json.dumps({"at": datetime.now().replace(microsecond=0).isoformat(sep=" ")}), encoding="utf-8")

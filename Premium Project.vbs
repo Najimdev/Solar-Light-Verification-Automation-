@@ -49,7 +49,7 @@ If Not fso.FolderExists(logs) Then fso.CreateFolder logs
 ' As in the card app: the browser opens at once on a "Starting Premium Project..." page from this laptop's disk,
 ' which opens the app by itself as soon as it answers, so nobody clicks again thinking nothing happened.
 ' The app then doesn't open a tab of its own. start.bat writes status.js next to it while it installs.
-Dim loading, st
+Dim loading, st, own
 loading = here & "\static\premium\loading.html"
 On Error Resume Next
 If Not fso.FolderExists(root & "\loading") Then fso.CreateFolder root & "\loading"
@@ -75,7 +75,12 @@ On Error GoTo 0
 ' When the shared folder's version is not complete yet, the running one stays and the start page opens it.
 If Running() Then
   sh.Run "cmd /c " & q & q & here & "\start.bat" & q & " --quiet --check > " & q & logs & "\check.log" & q & " 2>&1" & q, 0, True
-  If RunningBuild() <> "" And RunningBuild() = Trim(Replace(Replace(ReadText(root & "\current.txt"), vbCr, ""), vbLf, "")) Then WScript.Quit 0
+  own = Trim(Replace(Replace(ReadText(root & "\current.txt"), vbCr, ""), vbLf, ""))
+  If own = "" Then                        ' nothing is ready yet (the first update from 1.9): the version that runs stays open
+    sh.Run "http://127.0.0.1:" & port & "/"
+    WScript.Quit 0
+  End If
+  If RunningBuild() = own Then WScript.Quit 0
   StopOld
 End If
 

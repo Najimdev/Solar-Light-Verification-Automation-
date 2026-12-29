@@ -21,12 +21,12 @@ New here to check the code or the figures? Start with [docs/START-HERE-for-revie
 
 1. Install **Python 3.10+** on each laptop (tick "Add Python to PATH" on Windows).
 2. Put this whole folder in one OneDrive folder, for example `OneDrive\Premium Project`, and double-click **Premium Project** (`Premium Project.vbs`) there once. It makes the laptop's own copy of the app, checks that it opens, and puts a **Premium Project** icon on the desktop. The first start installs the packages and takes a few minutes; after that it also starts without internet.
-3. The first start asks for the first **admin login**. That laptop becomes the admin's laptop.
+3. The first start asks whether someone shared the folder with you. Choose **No, I am the first person and the admin** and make the login. That laptop becomes the admin's laptop.
 4. **Settings → Team sharing → Start sharing**, then add people under **Users** and share the OneDrive folder with them (Can edit). They double-click **Premium Project** in it once: their laptop joins by itself and opens the sign-in page.
 5. Optional but wanted: **Tesseract OCR**, so the lamp number is read from the photos (**Settings → Engines**), and the place list for the community check.
 6. Tried it out? **Settings → Before going live** wipes the test run after saving a backup zip; logins, projects, templates and settings stay.
 
-For a reviewer's own AI, double-click `make_review_pack.bat` after Publish to managers: it writes one zip in Documents with the code, the guide and the figures with made-up codes instead of names, lamp numbers and places. It makes no zip when a real value is left in it, and sends nothing.
+For a reviewer's own AI, double-click `make_review_pack.bat` after Publish to managers: it writes one zip in Documents with the code, the guide and the figures with made-up codes instead of names, lamp numbers and places. Anything in the figures that is not a code, a date, a count or one of the app's own words stops it, and it sends nothing.
 
 Forgot the admin password? On the admin's laptop, close the app and run `reset_password.bat`. Keep a backup of the admin's laptop on a USB disk (**Backups**): it is the only place Admin exists, and putting that backup back on another computer makes that one the admin's laptop.
 
@@ -92,8 +92,8 @@ each round's export under SW Maps uploads with the round picked. `start_demo.bat
 * **Allocation.** Lamps are allocated per community. The target is the column "Lamps Allocated Based on Total Assigned Premium" (confirmed). Columns are found by their words, not their position.
 * **Community.** The typed community is matched to an allocated one by exact name, old name or close spelling; unknown or blank communities and a farmer group that differs from the allocation are alerts. Each pin is compared with the community's other lamps (default 500 m), with the nearest other community, and, once the place list is loaded, with real villages near the pin.
 * **Lamp numbers.** Blank, outside 1 to 322, used twice (with the distance between the two pins), and the number read from the photo against the typed one (match, mismatch, or unreadable, never guessed; the cut-out is shown).
-* **Pins.** Missing, weak GPS (over 10 m), few satellites, no fix, two lamps on the same spot, captures too quick, impossible travel speed.
-* **Photos.** Both template photos present; the same picture reused for another lamp or twice for one lamp; blurred or dark.
+* **Pins.** Missing, weak GPS (over 10 m), few satellites, no fix, two lamps on the same spot, captures too quick, impossible travel speed. Weak GPS, satellites, fix, speed and the place list are off until switched on in Settings.
+* **Photos.** Both template photos present; the same picture reused for another lamp or twice for one lamp; blurred or dark (off until the tamper check is switched on in Settings).
 * **Progress.** Allocated, captured, clean, pending and extra per community and group; first and last capture; minutes in the field; who captured.
 
 ## Tamper checks: what metadata can and cannot prove

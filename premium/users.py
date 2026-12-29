@@ -181,8 +181,8 @@ class Users:
             before = self.get(username) or {}
             sets["changed_at"] = now()
             # a row from before 2.0 has one stamp for both parts: keep it for the part that is not changing now
-            sets["role_at"] = now() if {"roles", "active", "display_name"} & set(sets) else before.get("role_at") or before.get("changed_at")
-            sets["pw_at"] = now() if {"password_hash", "must_change"} & set(sets) else before.get("pw_at") or before.get("changed_at")
+            sets["role_at"] = now() if {"roles", "active", "display_name"} & set(sets) else before.get("role_at") or (before.get("changed_at") or "")[:19]
+            sets["pw_at"] = now() if {"password_hash", "must_change"} & set(sets) else before.get("pw_at") or (before.get("changed_at") or "")[:19]
         self._x(f"update users set {', '.join(k + '=?' for k in sets)} where username=?", (*sets.values(), username))
         if sets.get("active") == 0 or "password_hash" in sets:
             self.end_sessions(username)

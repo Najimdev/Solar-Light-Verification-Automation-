@@ -9,13 +9,10 @@ from test_quality import app, survey_form  # noqa: F401
 from test_access import full  # noqa: F401
 
 
-MADE_UP = "Field Person, Same Phone, fc@example.com, fd@example.com"          # names these tests use themselves
-
-
 def pack(app, tmp_path):
     import review_pack
     app.c.post("/api/publish")
-    return review_pack, review_pack.make(app.DATA, tmp_path / "out", MADE_UP)
+    return review_pack, review_pack.make(app.DATA, tmp_path / "out")
 
 
 def rows(z, name):
@@ -43,11 +40,22 @@ def test_the_review_pack_has_codes_and_the_same_totals(full, tmp_path):
 def test_no_pack_when_a_real_value_is_left(full, tmp_path, monkeypatch):
     rp, _ = pack(full, tmp_path)
     was = rp.data_files
-
-    def spoiled(*a):
-        files, c = was(*a)
-        return dict(files, **{"errors.csv": files["errors.csv"] + "x,See " + next(iter(c.maps["Farmer"])) + ",High,no\r\n"}), c
-    monkeypatch.setattr(rp, "data_files", spoiled)
-    with pytest.raises(ValueError, match="errors.csv still holds a real value"):
-        rp.make(full.DATA, tmp_path / "two")
+    for spoil in (dict(name="errors.csv", line="Record0001,See Ada,High,no"), dict(name="captures.csv", line="Record0001,1234,,,,,,,,lamp_twice"), dict(name="repairs.csv", line=",,Ring 0803 555 1234,Open,,,")):
+        monkeypatch.setattr(rp, "data_files", lambda *a: (lambda f: dict(f, **{spoil["name"]: f[spoil["name"]] + spoil["line"] + "\r\n"}))(was(*a)))
+        with pytest.raises(ValueError, match="No pack was made"):
+            rp.make(full.DATA, tmp_path / "two")
     assert not (tmp_path / "two").exists()
+
+
+def test_ordinary_names_and_other_files_do_not_matter(full, tmp_path, monkeypatch):
+    full.LIVE_D.run("update farmers set farmer='Good Friday' where rowid=1")
+    full.LIVE_D.run("update farmers set farmer='Open' where rowid=2")
+    rp, path = pack(full, tmp_path)
+    data = zipfile.ZipFile(path).read("data/lamps.csv").decode()
+    assert "Friday" not in data and "Open" not in data
+    extra = rp.ROOT / "docs" / "Someone Real.md"
+    extra.write_text("x")
+    try:
+        assert "docs/Someone Real.md" not in rp.app_code()[0]
+    finally:
+        extra.unlink()

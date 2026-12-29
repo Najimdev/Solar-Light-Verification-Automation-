@@ -1251,14 +1251,14 @@ def api_just_email():
         eid = save_email(proj["key"], "Justification", g, "", "", subject, plain, rich, [str(xl)])
         for L in ls:
             D.set_just(L["id"], user(), project=L["proj"], lamp=L["num"], grp=L["group"], comm=L["comm"], kind="Justification required",
-                       what=L["issue"][2] if L["issue"] else "", state="waiting", email=eid, asked=dbm.stamp())
+                       what=L["issue"][2] if L["issue"] else "", state="waiting", email=eid, asked=date.today().isoformat())
     return ok(f"Email drafts made for {len(by_group)} group{'s' if len(by_group) > 1 else ''}, with the lamp sheet attached.", go="emails")
 
 
 @app.route("/api/just/answer", methods=["POST"])
 def api_just_answer():
     cap = request.form["cap"]
-    D.set_just(cap, user(), answer=request.form["answer"].strip(), answered=dbm.stamp(), state="responded")
+    D.set_just(cap, user(), answer=request.form["answer"].strip(), answered=date.today().isoformat(), state="responded")
     D.audit(user(), "justification answer added", f"{cap}: {request.form['answer'][:100]}")
     return ok("Answer saved.")
 
@@ -1292,7 +1292,7 @@ def api_just_remind():
     subject, plain, rich = mail.reminder(proj["name"], user(), g, [["Lamps to explain or recapture", len(js), oldest]], oldest, due_date(2))
     rid = save_email(proj["key"], "Reminder", g, "", "", subject, plain, rich)
     for j in js:
-        D.set_just(j["cap"], user(), reminders=(j.get("reminders") or 0) + 1, last_reminder=dbm.stamp())
+        D.set_just(j["cap"], user(), reminders=(j.get("reminders") or 0) + 1, last_reminder=date.today().isoformat())
     return ok(f"Reminder drafted for {g}.", go="emails", email=rid)
 
 
@@ -1316,7 +1316,7 @@ def api_answers():
         L = known.get(r["alert_id"])
         if L:
             D.set_just(L["id"], user(), project=L["proj"], lamp=L["num"], grp=L["group"], comm=L["comm"], answer=r["answer"],
-                       answered=dbm.stamp(), state="recaptured" if r["recaptured"] else "responded")
+                       answered=date.today().isoformat(), state="recaptured" if r["recaptured"] else "responded")
             n += 1
         else:
             miss += 1

@@ -35,7 +35,7 @@ import shutil
 import socket
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 from .db import BOARD
@@ -46,6 +46,7 @@ MARKER = "PremiumProject-team.json"
 ONLINE_SECONDS = 180
 EVERY = 20                        # seconds between rounds while the app is open
 KICK = threading.Event()          # set it to run a round now: someone signed in, published or answered
+MARK = ".2 "
 ROUND = threading.RLock()         # one round at a time
 
 # (table, natural key, the column(s) that say when a row last changed, columns not shared, insert new rows?)
@@ -62,7 +63,7 @@ SHARED = [
     ("farmers", ("project", "lamp"), None, (), True),
     ("fieldmap", ("project", "template", "field"), None, (), True),
     ("sendback", ("project", "export", "cap", "alert", "what"), ("at",), ("id", "email"), True),
-    ("missues", ("project", "lamp", "round", "problem"), ("updated", "opened"), ("id", "visit"), True),
+    ("missues", ("project", "lamp", "round", "problem"), ("changed", "updated", "opened"), ("id", "visit"), True),
     # monitoring visits come from the shared upload on every laptop; only the reviewer's answers travel
     ("visits", ("project", "round", "lamp", "upload"), ("edited",), ("id", "photo", "pr", "at", "lat", "lon", "acc", "fa"), False),
     ("rolelog", ("id",), None, (), True),
@@ -322,6 +323,18 @@ def _rows(S, table, keys, upload_sha):
     return rows
 
 
+def _at(v):
+    """A time as text to the second. In a users row from 1.9 it may carry our own mark (see _mark)."""
+    return str(v or "")[:19]
+
+
+def _mark(row):
+    """The one time 1.9 knows for a person, for rows 2.0 writes: the later of the two times, a mark, and the earlier one. The
+    text only grows as changes come together, so 1.9 takes the newest; and what 1.9 sends back unchanged is known by the mark."""
+    a, b = _at(row.get("role_at") or row.get("changed_at")), _at(row.get("pw_at") or row.get("changed_at"))
+    return f"{max(a, b)}{MARK}{min(a, b)}"
+
+
 def _user_rows(S):
     """The people as they travel: (rows, admins switched on again). Anyone holding Admin stays home, with the password.
     "role" and "active" are what 1.9 understands (someone with no role is switched off there); "on" is the real switch.
@@ -332,12 +345,12 @@ def _user_rows(S):
         r = dict(r)
         roles = roles_of(r)
         if "admin" not in roles:
-            out.append({**{k: r.get(k) for k in USER_COLS}, "roles": json.dumps(roles), "role": role_for_old(roles), "on": r.get("active"), "active": 1 if r.get("active") and roles else 0})
+            out.append({**{k: r.get(k) for k in USER_COLS}, "roles": json.dumps(roles), "role": role_for_old(roles), "on": r.get("active"), "active": 1 if r.get("active") and roles else 0, "changed_at": _mark(r)})
             continue
         if not is_lead(S):
             continue
         line = dict(username=r["username"], display_name=r["display_name"], created_at=r["created_at"], role="viewer", active=1 if r["active"] else 0, off_only=1,
-                    role_at=r.get("role_at"), changed_at=r.get("changed_at"))
+                    role_at=r.get("role_at"), changed_at=_mark(r))
         if not r["active"]:
             out.append(line)
             if r["username"] not in off:
@@ -387,6 +400,9 @@ def write_share(S, D, data_dir, who="", version="", role=""):
         dbf = {r["upload"]: r["kind"] for r in S.db.execute("select * from dbfiles")}
         tables = {t: _rows(S, t, k, upload_sha) for t, k, *_ in SHARED + EXTRA}
         tables["users"], tables["users_back"] = _user_rows(S)
+        for t, undone in (("flagdec", lambda r: r["state"] == "undone"), ("install", lambda r: not r["day"])):
+            tables[t + "_undone"] = [r for r in tables[t] if undone(r)]        # apart, because 1.9 would read an undone decision as a decision
+            tables[t] = [r for r in tables[t] if not undone(r)]
         checks = {r["key"]: json.loads(r["value"]) for r in S.db.execute("select key, value from settings") if r["key"] in CHECK_SETTINGS or r["key"].startswith("settings:")} \
             if is_lead(S) else {}
         admins = {} if lead(S) else {r["username"]: r["display_name"] for r in S.db.execute("select * from users") if "admin" in _roles(dict(r))}
@@ -426,7 +442,7 @@ def _later(a, b):
 
 
 def _when(row, cols):
-    return max((str(row.get(c) or "") for c in cols), default="")
+    return max((str(row.get(c) or "").replace("T", " ")[:19] for c in cols), default="")            # both ways of writing a time, compared as one
 
 
 def _roles(row):
@@ -453,12 +469,14 @@ def merge_users(S, rows, device, lead_name):
             seen_admins[un] = str(r.get("display_name") or un)
         roles = [x for x in raw if x != "admin"] or (["reviewer"] if "admin" in raw else [])
         cur = S.db.execute("select * from users where username=?", (un,)).fetchone()
-        role_at, pw_at = r.get("role_at") or r.get("changed_at") or "", r.get("pw_at") or r.get("changed_at") or ""
+        if r.get("roles") is None and not r.get("off_only") and MARK in str(r.get("changed_at") or ""):
+            continue                                             # 1.9 sends back what it was given: nobody changed anything there
+        role_at, pw_at, changed_at = _at(r.get("role_at") or r.get("changed_at")), _at(r.get("pw_at") or r.get("changed_at")), _at(r.get("changed_at"))
         on = 1 if (r["on"] if "on" in r else r.get("active")) else 0
         plain = r.get("roles") is None                           # written by 1.9, which knows one role and one time per person
         if r.get("off_only"):
-            if from_lead and cur is not None and (cur["created_at"] or "") == (r.get("created_at") or "") and _later(role_at, cur["role_at"] or cur["changed_at"]) and cur["active"] != on:
-                S.db.execute("update users set active=?, role_at=?, changed_at=? where username=?", (on, role_at, max(str(cur["changed_at"] or ""), str(r.get("changed_at") or "")), un))
+            if from_lead and cur is not None and (cur["created_at"] or "") == (r.get("created_at") or "") and _later(role_at, _at(cur["role_at"] or cur["changed_at"])) and cur["active"] != on:
+                S.db.execute("update users set active=?, role_at=?, changed_at=? where username=?", (on, role_at, max(_at(cur["changed_at"]), changed_at), un))
                 if not on:
                     S.db.execute("delete from sessions where username=?", (un,))
                 n += 1
@@ -468,7 +486,7 @@ def merge_users(S, rows, device, lead_name):
                 roles = []                                       # a person only that laptop knows: no access until the admin gives it
             S.db.execute(f"insert into users({','.join(USER_COLS)}) values({','.join('?' * len(USER_COLS))})",
                          (un, r.get("display_name") or un, json.dumps(roles), role_for_old(roles), r.get("password_hash"), on, r.get("created_at"),
-                          r.get("must_change") or 0, r.get("last_login"), r.get("changed_at"), role_at, pw_at))
+                          r.get("must_change") or 0, r.get("last_login"), changed_at, role_at, pw_at))
             n += 1
             continue
         cur = dict(cur)
@@ -480,19 +498,16 @@ def merge_users(S, rows, device, lead_name):
         if "admin" in _roles(cur) and not from_lead:
             continue
         sets = {}
-        was = cur.get("role_at") or cur.get("changed_at") or ""
+        was = _at(cur.get("role_at") or cur.get("changed_at"))
         if plain and cur.get("roles") is not None and r.get("role") == cur.get("role") and on == (1 if cur["active"] and _roles(cur) else 0):
             pass                                                 # 1.9 shows a manager as viewer: the same as it was sent, so nothing was changed there
         elif trusted and (_later(role_at, was) or (cur.get("roles") is None and role_at >= was)):       # this laptop ran 1.9, which kept one plain role
             roles = clean_roles(roles)
             sets.update(roles=json.dumps(roles), role=role_for_old(roles), active=on, display_name=r.get("display_name") or un, role_at=role_at)
-        newer = _later(pw_at, cur.get("changed_at") if plain else cur.get("pw_at") or cur.get("changed_at"))       # 1.9 has one time for both parts
-        if r.get("password_hash") and newer and "admin" not in _roles(cur):
+        if r.get("password_hash") and r["password_hash"] != cur["password_hash"] and _later(pw_at, _at(cur.get("pw_at") or cur.get("changed_at"))) and "admin" not in _roles(cur):
             sets.update(password_hash=r["password_hash"], must_change=r.get("must_change") or 0, pw_at=pw_at)
         if sets:
-            sets["changed_at"] = max(str(cur.get("changed_at") or ""), str(r.get("changed_at") or ""))
-            if "password_hash" in sets and (cur.get("changed_at") or "") >= (r.get("changed_at") or ""):
-                sets["changed_at"] = _next_second(sets["changed_at"])              # so a 1.9 laptop takes the two parts put together
+            sets["changed_at"] = max(_at(cur.get("changed_at")), changed_at)
             S.db.execute(f"update users set {', '.join(k + '=?' for k in sets)} where username=?", (*sets.values(), un))
             if sets.get("active") == 0 or ("password_hash" in sets and sets["password_hash"] != cur["password_hash"]):
                 S.db.execute("delete from sessions where username=?", (un,))
@@ -506,19 +521,12 @@ def merge_users(S, rows, device, lead_name):
 
 CLASH_MINUTES = 30
 CLASH_TABLES = {"review", "flagdec", "decisions", "install", "corrections", "just", "visits", "missues", "assign"}
-QUIET = {"at", "by", "edited", "updated", "opened", "asked", "answered", "last_reminder", "reminders", "changed_at", "last_login"}
+QUIET = {"at", "by", "edited", "updated", "changed", "opened", "asked", "answered", "last_reminder", "reminders", "changed_at", "last_login"}
 
 
 def _clash_schema(S):
     S.db.execute("create table if not exists clashes(id integer primary key, tbl text, key text, mine text, theirs text, "
                  "kept text, device text, at text, state text default 'open')")
-
-
-def _next_second(t):
-    try:
-        return (datetime.fromisoformat(str(t)) + timedelta(seconds=1)).isoformat(sep=" ")
-    except ValueError:
-        return t
 
 
 def _wins(table, r, mine, keys, tcols):
@@ -528,7 +536,7 @@ def _wins(table, r, mine, keys, tcols):
     a, b = _when(r, tcols), _when(mine, tcols)
     if _later(a, b):
         return True
-    if len(a) == 10 and b[:10] == a:
+    if len(a) == 10 and b[:10] == a and "changed" not in r:
         if table == "missues":
             return _step(r) > _step(mine)
         if table == "just":
@@ -592,6 +600,13 @@ def merge_table(S, table, keys, tcols, skip, insert, rows, sha_upload, since="",
         elif tcols and _wins(table, r, dict(cur), keys, tcols):
             mine = dict(cur)
             sets = {k: v for k, v in r.items() if k not in keys}
+            if "changed" in cols and "changed" not in r:         # from 1.9, which knows only the day: taken once, so a later change here on the same day stays
+                key, what = json.dumps([r[k] for k in keys], default=str), json.dumps(r, sort_keys=True, default=str)
+                S.db.execute("create table if not exists taken19(tbl text, key text, what text, primary key(tbl, key))")
+                if S.db.execute("select 1 from taken19 where tbl=? and key=? and what=?", (table, key, what)).fetchone():
+                    continue
+                S.db.execute("insert or replace into taken19(tbl,key,what) values(?,?,?)", (table, key, what))
+                sets["changed"] = now()
             differs = [k for k, v in sets.items() if k not in QUIET and str(mine.get(k) or "") != str(v or "")]
             if (table in CLASH_TABLES and differs and since and _later(_when(mine, tcols), since)
                     and _minutes_apart(_when(mine, tcols), _when(r, tcols)) <= CLASH_MINUTES):
@@ -612,7 +627,7 @@ def _sound(pay):
     tables = pay.get("tables") if isinstance(pay.get("tables"), dict) else {}
     need = {"issues": ("id", "username", "at"), "issue_msgs": ("id", "issue", "at"), "users": ("username",), "users_back": ("username",)}
     out = dict(pay, tables={str(k): lines(v, *need.get(k, ())) for k, v in tables.items()})
-    out["uploads"] = [u for u in lines(pay.get("uploads"), "sha", "name", "kind") if re.fullmatch(r"[0-9a-f]{64}", u["sha"])]
+    out["uploads"] = [u for u in lines(pay.get("uploads"), "sha", "name", "kind") if re.fullmatch(r"[0-9a-f]{64}", u["sha"]) and len(u["name"]) <= 200]
     out["templates"] = lines(pay.get("templates"), "project", "name", "file")
     for k in ("checks", "admins"):
         out[k] = pay[k] if isinstance(pay.get(k), dict) else {}
@@ -667,8 +682,10 @@ def take(S, D, W, data_dir, who=""):
         left = []
         try:
             n = _take_one(S, D, W, data_dir, d, pay, who, works, left)
-        except OSError:
-            raise
+        except OSError:                    # a file OneDrive holds back: this laptop's work is read again next round, the others go on
+            with S.lock:
+                S.db.rollback()
+            continue
         except Exception:                  # noqa: BLE001  (one laptop's damaged work never stops the others, or this one's own share)
             with S.lock:
                 S.db.rollback()
@@ -780,7 +797,7 @@ def _take_one(S, D, W, data_dir, d, pay, who, works=True, left=None):
         since = S.get("team_last") or ""
         for table, keys, tcols, skip, insert in SHARED + EXTRA:
             if table not in PEOPLE_TABLES:
-                n += merge_table(S, table, keys, tcols, skip, insert, tables.get(table, []), sha_upload, since, d.name, left, old)
+                n += merge_table(S, table, keys, tcols, skip, insert, tables.get(table, []) + tables.get(table + "_undone", []), sha_upload, since, d.name, left, old)
         S.db.commit()
     if n:
         W.invalidate()
@@ -825,7 +842,7 @@ def resolve(S, cid, keep, who):
             if spec:
                 _, keys, tcols, skip, _ = spec
                 if tcols:
-                    row[tcols[0]] = now()
+                    row[tcols[0]] = now().replace(" ", "T") if "T" in str(row.get(tcols[0]) or "") else now()       # written the way the table writes it, for 1.9
                 if "by" in row:
                     row["by"] = who
                 sets = {k: v for k, v in row.items() if k not in keys and k not in skip}

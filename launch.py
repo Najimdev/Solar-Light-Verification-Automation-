@@ -64,11 +64,14 @@ def app_files(folder, listed=None):
                 continue
             if rel not in listed and not (rel in ROOT_FILES or (p.suffix.lower() in KINDS and rel.split("/")[0] in APP_DIRS) or ("/" not in rel and p.suffix == ".py")):
                 continue
-            data = p.read_bytes()
-            if p.suffix.lower() in TEXT:
-                data = data.replace(b"\r\n", b"\n")
-            out[rel] = hashlib.sha256(data).hexdigest()
+            out[rel] = fingerprint(p, p.read_bytes())
     return out
+
+
+def fingerprint(path, data):
+    if Path(path).suffix.lower() in TEXT:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
 
 def build_id(folder, files):

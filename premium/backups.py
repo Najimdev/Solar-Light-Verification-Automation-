@@ -144,7 +144,7 @@ def apply_pending(data_dir):
     if db.exists():
         try:
             con = sqlite3.connect(str(db))
-            keep = {k: v for k, v in con.execute("select key, value from settings where key in ('team_folder','team_device','team_seen','team_id')")}
+            keep = {k: v for k, v in con.execute("select key, value from settings where key in ('team_folder','team_device','team_id')")}
             con.close()
         except sqlite3.Error:
             keep = {}
@@ -172,6 +172,10 @@ def apply_pending(data_dir):
                 n += 1
             con.execute("insert or replace into settings(key,value) values('team_device',?)", (json.dumps(name if n == 1 else f"{name[:36]}-{n}"),))
             con.execute("insert or replace into settings(key,value) values('team_id',?)", (json.dumps(secrets.token_hex(8)),))
+    con.execute("delete from settings where key='team_seen'")          # everything in the team folder is read once more: the backup is older than it
+    if con.execute("select 1 from settings where key='team_lead' and value='1'").fetchone() and "role_at" in [r[1] for r in con.execute("pragma table_info(users)")]:
+        # the admin's laptop says who has access: what its list shows now must win over later changes the others still hold
+        con.execute("update users set role_at=?", (datetime.now().replace(microsecond=0).isoformat(sep=" "),))
     # the admin's laptop put back on another computer: this one becomes the admin's laptop, and the old one gives way
     con.execute("update settings set value=? where key='team_lead_at'", (json.dumps(datetime.now().replace(microsecond=0).isoformat(sep=' ')),))
     # files are found where they were unpacked, even if the backup came from another laptop or data folder

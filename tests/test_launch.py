@@ -50,6 +50,7 @@ def pc(tmp_path, monkeypatch):
 
 def test_the_file_list_is_up_to_date():
     assert (ROOT / "FILES.json").read_text(encoding="utf-8") == make_files_list.text(), "run: python tools/make_files_list.py"
+    assert (ROOT / "tools" / "review_files.json").read_text(encoding="utf-8") == make_files_list.review_text(), "run: python tools/make_files_list.py"
 
 
 def test_the_laptop_runs_its_own_copy_never_the_shared_one(pc):

@@ -99,8 +99,9 @@ class DB:
         self.s = store
         self.db = store.db
         self.db.executescript(SCHEMA)
-        if "changed" not in [r[1] for r in self.db.execute("pragma table_info(just)")]:       # when a justification last changed, in any way
-            self.db.execute("alter table just add column changed text")
+        for t in ("just", "missues"):         # when a row last changed, to the second. The other dates stay plain days, as 1.9 reads and writes them
+            if "changed" not in [r[1] for r in self.db.execute(f"pragma table_info({t})")]:
+                self.db.execute(f"alter table {t} add column changed text")
         if not self.db.execute("select 1 from projects where key='solar'").fetchone():
             self.db.execute("insert into projects(key,name,item,area,created) values('solar','Solar Light','lamp','Osun',?)", (iso(today()),))
         self.db.commit()
@@ -254,14 +255,14 @@ class DB:
         return any(visit_key(v) == k for v in self.q("select v.* from visits v join missues i on i.visit=v.id where v.project=?", project))
 
     def add_missue(self, project, lamp, rnd, state, problem, owner, by, visit=None, stage="Open"):
-        i = self.run("insert into missues(project,lamp,round,state,problem,stage,owner,opened,updated,visit) values(?,?,?,?,?,?,?,?,?,?)",
-                     project, lamp, rnd, state, problem, stage, owner, iso(today()), stamp(), visit)
+        i = self.run("insert into missues(project,lamp,round,state,problem,stage,owner,opened,updated,visit,changed) values(?,?,?,?,?,?,?,?,?,?,?)",
+                     project, lamp, rnd, state, problem, stage, owner, iso(today()), iso(today()), visit, stamp())
         self.audit(by, "monitoring issue opened", f"#{i} lamp {lamp}: {problem}")
         return i
 
     def move_missue(self, iid, stage, by):
         assert stage in BOARD
-        self.run("update missues set stage=?, updated=? where id=?", stage, stamp(), iid)
+        self.run("update missues set stage=?, updated=?, changed=? where id=?", stage, iso(today()), stamp(), iid)
         self.audit(by, "monitoring issue moved", f"#{iid} to {stage}")
 
     def followplan(self, project="solar"):

@@ -409,13 +409,13 @@ def test_changes_on_the_same_day_and_undone_ones_reach_everyone(team):
     cap, al = a("next([L['id'], L['alerts'][0]['id']] for L in A.LIVE_W.items('solar')[0] if L['alerts'])")
     a(f"A.LIVE_D.decide_flag({al!r}, {cap!r}, 'x', 'confirmed', 'Tola')")
     a("A.LIVE_D.set_install('solar', '7', A.dbm.parse_day('2026-05-05'), 'Tola')")
-    a(f"A.LIVE_D.set_just({cap!r}, 'Tola', project='solar', state='waiting', asked=A.dbm.stamp())")
+    a(f"A.LIVE_D.set_just({cap!r}, 'Tola', project='solar', state='waiting', asked='2026-12-01')")
     a.sync(), b.sync()
     time.sleep(1.1)
     b("A.LIVE_D.move_missue(A.LIVE_D.q(\"select id from missues where lamp='7' and problem='Lamp does not work'\")[0]['id'], 'Closed', 'Rev')")
     b(f"A.LIVE_D.decide_flag({al!r}, {cap!r}, 'x', 'undo', 'Rev')")
     b("A.LIVE_D.set_install('solar', '7', None, 'Rev')")
-    b(f"A.LIVE_D.set_just({cap!r}, 'Rev', state='responded', answer='Sent again', answered=A.dbm.stamp())")
+    b(f"A.LIVE_D.set_just({cap!r}, 'Rev', state='responded', answer='Sent again', answered='2026-12-01')")
     for _ in range(2):
         b.sync(), a.sync()
     for x in (a, b):
@@ -544,6 +544,66 @@ def test_what_1_9_does_not_know_never_does_harm(team):
     assert a("sql(\"select stage from missues where problem='Cable cut'\")") == [["Closed"]]
 
 
+def test_keep_mine_after_a_clash_holds(team):
+    a, b = two(team, ("rev", "reviewer"))
+    load(team, a)
+    a.sync(), b.sync()
+    cap = a("A.LIVE_W.items('solar')[0][0]['id']")
+    time.sleep(1.1)
+    a(f"A.LIVE_D.set_stage({cap!r}, 'submitted', 'Tola')")
+    time.sleep(1.1)
+    b(f"A.LIVE_D.set_stage({cap!r}, 'returned', 'Rev')")
+    b.sync(), a.sync()
+    clash = a("A.team.clashes(A.LIVE_S)")
+    assert len(clash) == 1
+    time.sleep(1.1)
+    assert a(f"post('own', '/api/team/clash', id={clash[0]['id']}, keep='mine')")["ok"]
+    b("A.LIVE_D.run(\"update projects set note='x' where key='solar'\")")     # the other laptop writes its share again before it has seen the choice
+    b.sync(), a.sync(), b.sync()
+    q = "sql('select stage from review where cap=?', %r)" % cap
+    assert a(q) == b(q) == [["submitted"]]
+
+
+def test_a_file_that_cannot_be_read_keeps_only_that_laptop_waiting(team):
+    a, b = two(team, ("rev", "reviewer"))
+    share(team, "laptop-2", lambda pay: pay["uploads"].append({"sha": "a" * 64, "name": "x" * 300 + ".zip", "kind": "swmaps", "active": 1}))
+    a("setattr(A.team, '_was', A.team._take_one)"), a("setattr(A.team, '_take_one', lambda *k, **w: open('/no/such/file'))")
+    a("A.LIVE_D.run(\"update projects set note='new' where key='solar'\")")
+    a.sync()
+    assert team.work()["tables"]["projects"][0]["note"] == "new" and a("A.team.settings(A.LIVE_S)['error']") == ""
+    a("setattr(A.team, '_take_one', A.team._was)")
+    a.sync()
+
+
+def restore(team, lap, name):
+    """Put the last backup made by hand back on the same laptop."""
+    z = sorted((lap.data / "backups").glob("backup_manual*.zip"))[-1]
+    lap.close()
+    shutil.copy(z, lap.data / "restore_pending.zip")
+    return team.lap(name, data=lap.data)
+
+
+def test_a_backup_put_back_on_the_same_laptop(team):
+    a, b = two(team, ("rev", "reviewer"), ("max", "manager"))
+    load(team, a)
+    a.sync(), b.sync()
+    for x, who in ((a, "own"), (b, "rev")):
+        assert x("A.golive.backup(A.LIVE_S, A.DATA, out=A.DATA / 'backups', prefix='backup_manual').name")
+    time.sleep(1.1)
+    a("post('own', '/api/publish')")
+    a("post('own', '/api/users', action='save', username='rev', display_name='Rev', roles=['viewer'])")
+    a.sync(), b.sync()
+    pub = team.folder / "devices" / "admin-laptop" / "published"
+    assert b("users()")["rev"] == ["viewer"] and list(pub.glob("2*.json"))
+    b = restore(team, b, "laptop-2")                                          # a reviewer's laptop: what the team did since comes back by itself
+    b.sync()
+    assert b("users()")["rev"] == ["viewer"] and {d.name for d in (team.folder / "devices").iterdir()} == {"admin-laptop", "laptop-2"}
+    time.sleep(1.1)
+    a = restore(team, a, "admin-laptop")                                      # the admin's laptop: its list counts again, and managers keep their figures
+    a.sync(), b.sync()
+    assert a("A.team.is_lead(A.LIVE_S)") is True and a("users()")["rev"] == b("users()")["rev"] == ["reviewer"] and list(pub.glob("2*.json"))
+
+
 # ------------------------------------------------------------------ old and new together
 @pytest.mark.skipif(not OLD, reason="needs OLD_APP, a folder with version 1.9")
 def test_a_team_from_1_9_moves_over_without_losing_anyone(team):
@@ -585,6 +645,55 @@ def test_a_team_from_1_9_moves_over_without_losing_anyone(team):
     b.sync()
     assert b("users()") == {"tola": ["reviewer"], "rev": ["reviewer"], "bea": ["reviewer"], "max": ["manager"]}
     assert "Who stays admin?" not in b("page('own', '/')")[2] and b("A.team.may_give_access(A.LIVE_S)") is False
+
+
+def old_laptop(team, name):
+    b = team.lap(name, code=OLD)
+    b(f"post('own', '/setup', display_name='Old {name}', username='old-{name}', password='pass-word-3', password2='pass-word-3')")
+    b(f"post('own', '/api/team/connect', folder={str(team.shared)!r}, device={name!r})")
+    b.sync()
+    return b
+
+
+@pytest.mark.skipif(not OLD, reason="needs OLD_APP, a folder with version 1.9")
+def test_a_repair_closed_on_1_9_stays_closed_on_both(team):
+    a = admin(team)
+    load(team, a)
+    a.sync()
+    b = old_laptop(team, "laptop-2")
+    q = "sql(\"select stage from missues where problem='Cable cut'\")"
+    a("A.LIVE_D.add_missue('solar', '9', 'r1', 'faulty', 'Cable cut', 'Field team', 'Tola')")
+    a.sync(), b.sync()
+    b("A.D.move_missue(A.D.q(\"select id from missues where problem='Cable cut'\")[0]['id'], 'Closed', 'Bea')")
+    a("A.LIVE_D.add_missue('solar', '10', 'r1', 'faulty', 'Other', 'Field team', 'Tola')")
+    a.sync(), b.sync(), a.sync(), b.sync()
+    assert a(q) == b(q) == [["Closed"]]
+    time.sleep(1.1)                                                           # opened again here the same day: 1.9's old word for it does not close it again
+    a("A.LIVE_D.move_missue(A.LIVE_D.q(\"select id from missues where problem='Cable cut'\")[0]['id'], 'Open', 'Tola')")
+    a.sync(), b.sync(), a.sync()
+    assert a(q) == [["Open"]]
+
+
+@pytest.mark.skipif(not OLD, reason="needs OLD_APP, a folder with version 1.9")
+@pytest.mark.parametrize("old", ["a-first", "laptop-9"])
+def test_a_new_password_and_a_new_role_from_two_laptops_come_together_and_then_rest(team, old):
+    a, c = two(team, ("rev", "reviewer"))
+    b = old_laptop(team, old)
+    for _ in range(3):
+        c.sync(), a.sync(), b.sync()
+    time.sleep(1.1)
+    c("A.U.set_password('rev', 'new-pass-9999')")
+    time.sleep(1.1)
+    a("A.U.update('rev', roles=['viewer'])")
+    for _ in range(3):
+        a.sync(), b.sync(), c.sync()
+    for x in (a, b, c):
+        assert x("A.users_mod.check_password(A.U.get('rev')['password_hash'], 'new-pass-9999')") is True
+        assert x("users()")["rev"] in (["viewer"], "viewer")
+    was = {d.name: (d / "work.json.gz").read_bytes() for d in (team.folder / "devices").iterdir()}
+    for _ in range(2):
+        a.sync(), b.sync(), c.sync()
+    assert all((team.folder / "devices" / n / "work.json.gz").read_bytes() == w for n, w in was.items() if n != old)       # nothing changed: nothing is written
 
 
 @pytest.mark.skipif(not OLD, reason="needs OLD_APP, a folder with version 1.9")

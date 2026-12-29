@@ -3,10 +3,12 @@ place replaced by a made-up code. Double-click make_review_pack.bat, or:  python
 
 It uses the last "Publish to managers" copy on this laptop and changes nothing. The same person, lamp or place gets the same
 code everywhere, so totals and duplicates can still be checked. The list that links codes to names is never written down.
-Before the zip is kept, every real value is searched for in it. If one is found, there is no zip.
+Before the zip is written, every cell must be a code, a date, a count or one of the app's own words; else there is no zip. Of
+the code, only the files this version came with go in, unchanged.
 """
 import csv
 import io
+import json
 import os
 import random
 import re
@@ -20,8 +22,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import launch  # noqa: E402
-from premium import manager, publish, users as users_mod  # noqa: E402
-from premium.monitor import FAULT  # noqa: E402
+from premium import db, manager, publish  # noqa: E402
+from premium.monitor import FAULT, STATES  # noqa: E402
+from premium.work import title  # noqa: E402
 from reset_password import data_dir  # noqa: E402
 from solar import store  # noqa: E402
 
@@ -38,13 +41,17 @@ errors.csv, visits.csv, repairs.csv
 totals.csv       what the app shows. Count the other files yourself and compare.
 
 Left out: photos, pins, remarks, the SW Maps files, the SW Maps template, logins, the history.
+The code is there to read. Without the template the app does not start from this pack, and some tests can't run.{gone}
 """
+
+TOTALS = (("alloc", "Allocated"), ("cap", "Captured"), ("covered", "Captured, of the allocated lamps"), ("app", "Final approved"), ("sub", "Submitted, waiting for final approval"),
+          ("nocap", "Not captured yet"), ("err", "Errors"), ("err:open", "Errors still open"), ("inst", "Installed"), ("seen", "Visited, current round"), ("rep", "Repairs"), ("rep:open", "Repairs still open"))
 
 
 class Codes:
     """Made-up codes, given in a shuffled order, so a code says nothing about the alphabet or the lamp number."""
     def __init__(self):
-        self.maps, self.real = {}, set()
+        self.maps = {}
 
     def fill(self, kind, values):
         have = self.maps.setdefault(kind, {})
@@ -52,7 +59,6 @@ class Codes:
         random.SystemRandom().shuffle(new)
         for v in new:
             have[v] = f"{kind}{len(have) + 1:04d}"
-        self.real |= set(new)
 
     def __call__(self, kind, v):
         v = str(v or "").strip()
@@ -67,8 +73,8 @@ def sheet(head, lines):
     return b.getvalue()
 
 
-def data_files(items, fig, info):
-    """({file name: text}, the codes used)."""
+def data_files(items, fig):
+    """{file name: text}, every name, number and place as a code."""
     c = Codes()
     c.fill("Lamp", [L["num"] for L in items] + [x["num"] for x in fig["lamps"]] + [r["num"] for r in fig["repairs"]])
     c.fill("Farmer", [L["farmer"] for L in items] + [x["farmer"] for x in fig["lamps"]])
@@ -93,32 +99,54 @@ def data_files(items, fig, info):
                              [[c("Record", r["lamp"]), c("Lamp", r["num"]), r["problem"] if r["problem"] in known else "Other", r["stage"], r["day"], r["closed"], c("Person", r["owner"])] for r in fig["repairs"]]),
     }
     f = manager.Filter(fig, {"year": "", "month": ""})
-    names = (("alloc", "Allocated"), ("cap", "Captured"), ("covered", "Captured, of the allocated lamps"), ("app", "Final approved"), ("sub", "Submitted, waiting for final approval"),
-             ("nocap", "Not captured yet"), ("err", "Errors"), ("err:open", "Errors still open"), ("inst", "Installed"), ("seen", "Visited, current round"), ("rep", "Repairs"), ("rep:open", "Repairs still open"))
-    out["totals.csv"] = sheet(["total", "to_date"], [[t, manager.count(fig, f, k, True)] for k, t in names])
-    return out, c
+    out["totals.csv"] = sheet(["total", "to_date"], [[t, manager.count(fig, f, k, True)] for k, t in TOTALS])
+    return out
 
 
-def leaks(files, real, short=4):
-    """Which real values are still in these texts: a whole cell, or part of one for values of four letters or more."""
-    found = []
-    real = {v.lower() for v in real}
-    long_ = sorted((v for v in real if len(v) >= short), key=len, reverse=True)
-    find = re.compile("|".join(rf"(?<!\w){re.escape(v)}(?!\w)" for v in long_)) if long_ else None
+FREE = re.compile(r"(?:(?:Lamp|Farmer|Community|Group|State|Person|Record)\d{4,}|none|yes|no|\d{4}-\d\d-\d\d|r\d{1,2}|)")
+_SAID = {w for n in ("solar/analysis.py", "solar/tamper.py", "premium/work.py") for w in re.findall(r'"([a-z]+(?:_[a-z]+)*)"', (ROOT / n).read_text(encoding="utf-8"))}
+FLAGS = _SAID | {f"{p}_{w}" for p in ("photo", "export") for w in _SAID}                   # every flag the checks can give, from their own code
+WORDS = {*db.STAGES, *db.BOARD, *FAULT.values(), *(k for k, *_ in STATES), *(title(c) for c in FLAGS), "Other", "High", "Medium", "Low"}
+COUNTS = ("allocated", "captured", "not_captured", "to_date")
+
+
+def strays(files):
+    """Cells that are neither a code, a date, a count nor one of the app's own words. There must be none."""
+    out = []
     for name, text in files.items():
-        low = text.lower()
-        if name.endswith(".csv"):
-            rows = list(csv.reader(io.StringIO(low)))
-            skip = {i for i, h in enumerate(rows[0]) if h in ("allocated", "captured", "not_captured", "to_date", "date", "found_on", "closed_on", "last_decision", "round", "total")}
-            cells = {x for r in rows[1:] for i, x in enumerate(r) if i not in skip}
-            found += [(name, v) for v in cells & real]
-            low = "\n".join(cells)
-        if find:
-            found += [(name, m) for m in set(find.findall(low))]
-    return found
+        head, *lines = csv.reader(io.StringIO(text))
+        for r in lines:
+            for h, v in zip(head, r + ["?"] * (len(head) - len(r))):
+                if name == "totals.csv" and h == "total" and v in dict(TOTALS).values():
+                    continue
+                if h == "flags":
+                    good = set(v.split()) <= FLAGS
+                elif h in COUNTS and name in ("allocation.csv", "totals.csv"):
+                    good = v.isascii() and v.isdigit()
+                else:
+                    good = bool(FREE.fullmatch(v)) or v in WORDS
+                if not good:
+                    out.append(f"{name}, column {h}")
+    return sorted(set(out))
 
 
-def make(data, out_dir, made_up=""):
+def app_code():
+    """({path: bytes}, [left out]). Only the files this version came with, and unchanged: anything else beside them stays out."""
+    want = {**json.loads((ROOT / "FILES.json").read_text(encoding="utf-8")), **json.loads((ROOT / "tools" / "review_files.json").read_text(encoding="utf-8"))}
+    code, out = {}, []
+    for n in sorted(want):
+        if n.startswith(LEFT_OUT):
+            continue
+        p = ROOT / n
+        data = p.read_bytes() if p.is_file() else None
+        if data is not None and launch.fingerprint(p, data) == want[n]:
+            code[n] = data
+        else:
+            out.append(n)
+    return code, out
+
+
+def make(data, out_dir):
     """Writes the zip and returns its path. Raises ValueError, in words for the window, when there can't be one."""
     S = store.Store(Path(data))
     P = publish.Published(S, data)
@@ -130,29 +158,20 @@ def make(data, out_dir, made_up=""):
         shutil.copytree(P.dir / info["id"], d, ignore=shutil.ignore_patterns("work"))
         cp = P._open(d, info)
         items, _ = cp.W.items("solar")
-        contacts = cp.D.q("select name, email from contacts") if cp.D.one("select 1 from sqlite_master where name='contacts'") else []
         cp.S.db.close()
-    files, c = data_files(items, fig, info)
-    people = {str(v) for u in users_mod.Users(S).all() for v in (u["username"], u["display_name"]) if v}
-    people |= {str(v) for r in contacts for v in r.values() if v}
-    # in the code: the names that can't be ordinary words of the app or of its made-up sample files
-    sample = (ROOT / "tools" / "make_demo.py").read_text(encoding="utf-8").lower() + made_up.lower()
-    names = {v for k in ("Farmer", "Community", "Group", "Person") for v in c.maps[k]} | {v for v in people if " " in v or "@" in v}
-    names = {v for v in names if len(v) > 4 and not v.isdigit() and v.lower() not in sample and v != "Field team"}
-    code = {}
-    for n in sorted({*launch.app_files(ROOT), *(p.relative_to(ROOT).as_posix() for d in ("tests", "docs", ".github") for p in (ROOT / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts)}):
-        if not n.startswith(LEFT_OUT):
-            code[n] = (ROOT / n).read_bytes()
-    texts = {n: b.decode("utf-8", "ignore") for n, b in code.items() if Path(n).suffix in launch.TEXT | {".json"}}
-    bad = leaks(files, c.real | people) + leaks(texts, names, short=5)
+    files = data_files(items, fig)
+    bad = strays(files)
     if bad:
-        raise ValueError("No pack was made: " + "; ".join(f"{n} still holds a real value" for n in sorted({n for n, _ in bad})[:6]) + ".")
+        raise ValueError("No pack was made. Something other than a code is in " + "; ".join(bad[:6]) + ".")
+    code, gone = app_code()
+    if "app.py" not in code or len(gone) > 10:
+        raise ValueError("No pack was made. The app's files here are not the ones this version came with. Run it from the shared folder.")
     at = datetime.now()
     path = Path(out_dir) / f"Premium Project review pack {at:%Y-%m-%d %H%M}.zip"
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".part")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("READ-ME.txt", READ_ME.format(at=f"{at:%Y-%m-%d %H:%M}", pub=info["at"]))
+        z.writestr("READ-ME.txt", READ_ME.format(at=f"{at:%Y-%m-%d %H:%M}", pub=info["at"], gone="".join(f"\nLeft out, changed on this laptop: {n}" for n in gone)))
         for n, t in files.items():
             z.writestr("data/" + n, "\ufeff" + t)
         for n, b in code.items():
@@ -174,7 +193,7 @@ def main(argv):
     except FileNotFoundError as e:
         print(f"The published copy can't be opened: {e}.")
         return 1
-    print(f"Ready: {path}\nNo real name, lamp number or place was found in it. It was not sent to anyone.")
+    print(f"Ready: {path}\nEvery name, lamp number and place in it is a code. It was not sent to anyone.")
     if os.name == "nt":
         os.startfile(path.parent)            # noqa: S606  (shows the folder with the zip)
     return 0

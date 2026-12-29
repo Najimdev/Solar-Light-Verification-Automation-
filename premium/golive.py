@@ -117,6 +117,7 @@ def wipe(store, data_dir, keep_dbfiles=False):
             db.execute("delete from farmers")
             db.execute("delete from uploadx")
             db.execute("delete from dbfiles")
+        db.execute("insert or replace into settings(key,value) values('published_wiped','1')")     # so the copies in the team folder go too (premium/publish.py)
         db.commit()
     for _, p in gone:
         try:

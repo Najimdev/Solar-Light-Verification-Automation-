@@ -451,3 +451,12 @@ def test_lamps_typed_in_two_communities_count_the_same_everywhere(app, seed):
     assert total(app, "late") == sum(f["due"] for f in mon["fus"] if f["late"])
     for q in mon["comm"]:
         assert total(app, "inst", comm=q["comm"]) == q["inst"] and total(app, "seen", comm=q["comm"]) == q["seen"], q["comm"]
+
+
+def test_which_numbers_in_a_remark_are_hidden():
+    from premium.publish import mask_phones
+    for t in ("Tel.08031234567", "call08031234567", "08031234567-Ade", "803 123 4567", "GTB-0123456789", "acct.0123456789", "0123 456 789", "+234 (0) 803 123 4567",
+              "2026-12-02 0123456789", "on 2026-12-02 call 0803-123-4567", "0803 1234567/0805 1234567"):
+        assert not re.search(r"\d{5}|\d{3}[ -]\d{3}", mask_phones("", t).replace("2026-12-02", "")), t
+    for t in ("2026-12-29 10:00:05", "29-12-2026 10:00", "29/12/2026 10:00", "7.6234512345, 4.7412341234", "lamp 12, 3 hours, 400 m", "2026-12-01 2026-12-02", "copy 20261229-101500"):
+        assert mask_phones("", t) == t

@@ -1,6 +1,6 @@
 # Start here: Premium Project, for a reviewer and their AI
 
-Version 2.0. Everything below was checked against the code. A test (`tests/test_docs.py`) checks that every file, setting and
+Version 2.0. Written from the code of this version. A test (`tests/test_docs.py`) checks that every file, setting and
 test named here exists.
 
 ## What the app is for
@@ -14,7 +14,8 @@ It counts lamps, not money. It never sends anything: emails are drafts that a pe
 ## Try it in five minutes
 
 1. On Windows, run `start.bat` once, close it, then double-click `start_demo.bat`. It uses made-up data in a folder of its own.
-2. Make the first login. Upload the six files from `demo_files`, in the order of their numbers.
+2. Make the first login. Under Upload files, add files 1 and 2 from `demo_files`, then send file 2 to review at the upload check.
+   Add file 3 under Projects, Templates and fields, as a monitoring template. Then upload files 4, 5 and 6.
 3. Home, Review queue and Monitoring now show the sample. A few lamps have planted problems.
 4. Settings, Users: add a person with the roles Manager and Super admin. Settings, Publish to managers: press the button.
 5. Sign in as that person in a private window. Switch role under the name. Press any number, then Ask or flag.
@@ -110,8 +111,8 @@ One person can hold several roles and uses one at a time. Only the role in use c
 ## Publish to managers
 
 `premium/publish.py` makes one fixed, read-only copy with its date, time and who made it. It leaves out password hashes, sign-ins,
-keys, folder paths, the history and email drafts. Phone numbers, and numbers of 10 to 16 digits typed in a remark, become a code and the last
-4 digits. Names stay, which the owner chose. Tests: `test_the_copy_holds_nothing_private`, `test_a_phone_number_typed_in_a_remark_is_never_published`,
+keys, folder paths, the history and email drafts. Phone numbers, and other numbers of 10 to 16 digits typed in a remark, become a code and the last
+4 digits. A number written in words or in an unusual way can still slip through. Names stay, which the owner chose. Tests: `test_the_copy_holds_nothing_private`, `test_a_phone_number_typed_in_a_remark_is_never_published`,
 `test_figures_stay_until_the_next_publish_and_match_right_after`.
 
 ## Starting and sharing
@@ -157,6 +158,7 @@ fingerprint of the one before, so a changed line shows (`test_audit_chain_detect
 
 - Prove that a photo is real. Metadata can show that something doesn't fit, never that it is genuine.
 - Read every lamp number. Without Tesseract it reads none, and says so.
+- Reach a laptop still on 1.9 with everything: undone decisions, and an admin login switched on again, arrive there only after its update.
 - Merge two different edits of one record. One of them is kept.
 - Stop someone with the shared folder from changing the app.
 - Work for many people at once from one place. It is made for a few laptops, each on `127.0.0.1` only.
