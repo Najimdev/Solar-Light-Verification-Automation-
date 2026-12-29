@@ -11,7 +11,7 @@
 .side .me{overflow:visible}
 .rolemenu{position:absolute;left:12px;right:12px;bottom:calc(100% + 8px);background:#fff;color:var(--ink);border-radius:12px;padding:10px 8px 8px;box-shadow:0 12px 36px rgba(20,4,15,.35);z-index:5}
 .side:not(.open):not(.pinned):not(.drawer) .rolemenu{display:none}
-.rolemenu>b{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:0 10px 6px}
+.rolemenu:not([hidden]){display:flex;flex-direction:column;gap:2px;white-space:normal}.rolemenu>b{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:0 10px 6px}
 .rolemenu button{display:flex;align-items:center;justify-content:space-between;width:100%;border:0;background:none;color:var(--ink);text-align:left;padding:8px 10px;border-radius:8px;font:inherit;font-size:13px;box-shadow:none;white-space:normal}
 .rolemenu button:hover{background:var(--plum-l);color:var(--plum-d)}.rolemenu button.on{background:var(--plum-l);color:var(--plum-d);font-weight:700}
 /* Ask or flag */
@@ -80,8 +80,8 @@
 .rpchip{display:inline-flex;align-items:center;gap:6px;background:var(--plum-l);color:var(--plum-d);border-radius:8px;padding:3px 9px;font-size:12.5px;font-weight:600}.rpchip i{font-style:normal;cursor:pointer;padding:0 2px}
 .rplist{position:absolute;z-index:20;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--line-strong);border-radius:12px;box-shadow:0 16px 40px rgba(40,8,30,.18);padding:6px}
 .rplist label{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border-radius:8px;margin:0;font-size:13px;font-weight:400;cursor:pointer}.rplist label.on,.rplist label:hover{background:var(--plum-l)}
-.rplist input{margin:2px 0 0;flex:none;width:16px;height:16px}.rplist b{white-space:nowrap}.rplist small{color:var(--muted);line-height:1.5}
-.useredit{display:grid;grid-template-columns:minmax(0,2fr) minmax(220px,1fr);gap:var(--s3)}
+.rplist input{margin:2px 0 0;flex:none;width:16px;height:16px}.rplist b{white-space:nowrap;font-weight:600}.rplist small{color:var(--muted);line-height:1.5}
+.useredit details.pwreset{margin-top:12px}.useredit{display:grid;grid-template-columns:minmax(0,2fr) minmax(220px,1fr);gap:var(--s3)}
 .rolehist{background:#F7F2F6;border-radius:12px;padding:14px 16px;font-size:13px}.rolehist h3{margin:0 0 10px;font-size:13px}.rolehist p{margin:0 0 10px}.rolehist p small{display:block;color:var(--muted)}
 .howroles dt{font-weight:700;font-size:13px}.howroles dd{margin:2px 0 12px;color:var(--muted);font-size:12.5px;line-height:1.5}
 .lockin{position:relative}.lockin .ic{position:absolute;right:12px;bottom:11px;color:var(--muted)}

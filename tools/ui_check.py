@@ -174,9 +174,9 @@ def view_only(ctx, pg, base, tag, report, A):
         pg.wait_for_timeout(200)
         pg.evaluate(SETTLE)
         report.extend(dict(f, page=name, size=tag) for f in pg.evaluate(FIND))
-        pg.screenshot(path=str(OUT / f"{tag}_{name.replace(' ', '_')}.png"), full_page=True)
-        if tag == "1366x768":
+        if tag == "1366x768":                   # before the full-page picture, which folds an open side menu
             log_shot(pg, f"{tag} {name}")
+        pg.screenshot(path=str(OUT / f"{tag}_{name.replace(' ', '_')}.png"), full_page=True)
 
     def sign_in(un):
         ctx.clear_cookies()
