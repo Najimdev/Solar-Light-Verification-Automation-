@@ -32,7 +32,7 @@ KINDS = {".py", ".html", ".css", ".js", ".json", ".png", ".jpg", ".svg", ".ico",
 SKIP_DIRS = {".git", ".github", "__pycache__", ".pytest_cache", "venv", ".venv", "data", "demo_files", "ui_shots", "tesseract", "tests", "docs", "Premium Project team"}
 ENTRY = ("start.bat", "Premium Project.vbs", "launch.py", "reset_password.bat")      # kept at a fixed place, so the desktop icon never breaks
 KEEP = 3                       # how many of the laptop's own copies stay
-TEXT = {".py", ".html", ".css", ".js", ".txt", ".md", ".bat", ".sh", ".vbs", ".yml", ""}
+TEXT = {".py", ".html", ".css", ".js", ".txt", ".md", ".bat", ".sh", ".vbs", ".yml", ".json", ".svg", ""}
 SETTLE = 600                   # a folder that does not match its file list is used once it has stopped changing for this long
 
 

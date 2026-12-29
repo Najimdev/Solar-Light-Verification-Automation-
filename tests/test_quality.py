@@ -295,6 +295,9 @@ def test_file_names_are_shown_as_text(app):
     app.up("<img src=x onerror=alert(1)>.zip", (app.demo / INSTALL).read_bytes(), release=False)
     html = re.sub(r"<script.*?</script>", "", app.c.get("/").get_data(as_text=True), flags=re.S)
     assert "<img src=x" not in html and "&lt;img src=x" in html
+    from pathlib import PureWindowsPath
+    from solar.store import disk_name
+    assert not set(PureWindowsPath(app.S.uploads()[0]["path"]).name) & set('<>:"|?*') and disk_name("North_Hilltop_2026-11-25.zip") == "North_Hilltop_2026-11-25.zip"
 
 
 def test_the_team_folder_cannot_write_outside_the_templates_folder(app, tmp_path):

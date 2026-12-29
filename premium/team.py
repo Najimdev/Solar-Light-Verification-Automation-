@@ -38,6 +38,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from solar.store import disk_name
+
 from .db import BOARD
 from .monitor import FAULT, STATE_WORDS, said
 
@@ -413,7 +415,7 @@ def write_share(S, D, data_dir, who="", version="", role=""):
         uploads.append(dict(sha=u["sha256"], name=u["name"], kind=u["kind"], at=u["at"], by=u["by"], active=u["active"],
                             project=x.get("project"), purpose=x.get("purpose"), round=x.get("round"), released=x.get("released"),
                             released_at=x.get("released_at"), note=x.get("note"), dbkind=dbf.get(u["id"])))
-        dest = mine / "files" / f"{u['sha256'][:16]}_{Path(u['name']).name}"
+        dest = mine / "files" / f"{u['sha256'][:16]}_{disk_name(u['name'])}"
         if not dest.exists() and u["path"] and Path(u["path"]).exists():
             shutil.copy2(u["path"], dest)
     templates = []
@@ -741,7 +743,7 @@ def _take_one(S, D, W, data_dir, d, pay, who, works=True, left=None):
                 D.set_upx(uid, released=1, released_at=u.get("released_at"))
                 n += 1
             continue
-        src = d / "files" / f"{u['sha'][:16]}_{Path(u['name']).name}"
+        src = d / "files" / f"{u['sha'][:16]}_{disk_name(u['name'])}"
         if not src.exists():
             left.append("uploads")
             continue                       # not synced yet

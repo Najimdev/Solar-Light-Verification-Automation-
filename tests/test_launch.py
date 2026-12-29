@@ -139,9 +139,10 @@ def test_a_copy_that_was_cut_off_is_made_again(pc):
 
 def test_windows_line_ends_are_the_same_version(pc):
     one = pc.start()
-    for rel in ("app.py", "premium/view.py", "templates/premium/index.html"):
-        p = pc.shared / rel
-        p.write_bytes(p.read_bytes().replace(b"\n", b"\r\n"))
+    for p in [x for x in pc.shared.rglob("*") if x.is_file()]:               # as Git on Windows writes them: every text file
+        data = p.read_bytes()
+        if b"\0" not in data:
+            p.write_bytes(data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     assert pc.start()["app"] == one["app"]
 
 
