@@ -162,7 +162,7 @@ def test_reviewers_and_viewers_do_not_get_the_manager_pages_or_the_issue_box(ful
         c = person(app, un, [role])
         assert c.get("/m/dashboard").headers["Location"] == "/"
         html = c.get("/").get_data(as_text=True)
-        assert "Issue box" not in html and "Ask or flag" not in html and "/api/publish" not in html
+        assert 'data-go="issues"' not in html and "data-ask" not in html and "/api/publish" not in html and "data-lazy=\"issues\"" not in html
         assert "Only the admin answers here" in c.get("/frag/page/issues").get_data(as_text=True)
         assert c.post("/api/publish").status_code == 403 and c.post("/api/issues", data={"action": "new", "text": "x", "kind": "question"}).status_code == 403
 
