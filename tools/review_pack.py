@@ -10,7 +10,9 @@ import io
 import os
 import random
 import re
+import shutil
 import sys
+import tempfile
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -123,12 +125,16 @@ def make(data, out_dir, made_up=""):
     info, fig = P.figures()
     if not fig or not info.get("full"):
         raise ValueError("Nothing is published on this laptop yet. Press Publish to managers in Settings first.")
-    cp = P._open(P.dir / info["id"], info)
-    items, _ = cp.W.items("solar")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:          # a copy of the copy: the app may have the other one open
+        d = Path(tmp) / info["id"]
+        shutil.copytree(P.dir / info["id"], d, ignore=shutil.ignore_patterns("work"))
+        cp = P._open(d, info)
+        items, _ = cp.W.items("solar")
+        contacts = cp.D.q("select name, email from contacts") if cp.D.one("select 1 from sqlite_master where name='contacts'") else []
+        cp.S.db.close()
     files, c = data_files(items, fig, info)
     people = {str(v) for u in users_mod.Users(S).all() for v in (u["username"], u["display_name"]) if v}
-    people |= {str(v) for r in cp.D.q("select name, email from contacts") for v in r.values() if v} if cp.D.one("select 1 from sqlite_master where name='contacts'") else set()
-    cp.S.db.close()
+    people |= {str(v) for r in contacts for v in r.values() if v}
     # in the code: the names that can't be ordinary words of the app or of its made-up sample files
     sample = (ROOT / "tools" / "make_demo.py").read_text(encoding="utf-8").lower() + made_up.lower()
     names = {v for k in ("Farmer", "Community", "Group", "Person") for v in c.maps[k]} | {v for v in people if " " in v or "@" in v}

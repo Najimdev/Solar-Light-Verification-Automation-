@@ -99,6 +99,6 @@
 "templates/premium/survey.html": "cde21d680449be13f5248cf227e32407ce318bed0a35e502f6f48e0b3a5b6df7",
 "tools/make_demo.py": "561b77511c06862a6946b928e42f526f7cddf05b34bf6c1062cf0786e99ceba3",
 "tools/make_files_list.py": "6af15b302ddd17ce8bbf32c55257311d93b10f6bb33f2988c43af78a61f4e395",
-"tools/review_pack.py": "40fc10497e1a27e103f0202376e57d50394a6b6384ac7905582295d3bef5b351",
+"tools/review_pack.py": "f28185d6b6f168264b6a21179376e148fd4007a79f6c9012cd3e076e0afca6dd",
 "tools/ui_check.py": "51ce1f0da5c8b9517368fa876e4fcb5d2d4c71a96abb367ebbf45b0307547a80"
 }
