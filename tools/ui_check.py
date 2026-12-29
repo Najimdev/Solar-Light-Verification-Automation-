@@ -48,7 +48,7 @@ FIND = r"""
     return [Math.round(dx), Math.round(dy)];
   };
   const roots = [document.querySelector(".pg.on"), document.querySelector(".side"), document.querySelector(".topbar"), document.querySelector("[data-tabs]:not([hidden])"),
-                 document.querySelector("[data-drawer]:not([hidden])"), document.querySelector(".authcard"), document.querySelector(".jobbar")].filter(Boolean);
+                 document.querySelector("[data-drawer]:not([hidden])"), document.querySelector(".authcard"), document.querySelector(".jobbar"), document.querySelector(".askbox:not([hidden])"), document.querySelector(".viewbar")].filter(Boolean);
   for (const root of roots) {
     for (const el of [root, ...root.querySelectorAll("*")]) {
       if (!vis(el) || skip(el)) continue;
@@ -149,10 +149,73 @@ def seed():
     up("4_monitoring_3months_SAMPLE.zip", kind="monitoring", round="r1")
     up("5_install_dates_SAMPLE.xlsx", kind="install_dates")
     up("6_farmer_list_SAMPLE.xlsx", kind="dbfile")
+    # 2.0: three kinds of people, a published copy, a question with an answer
+    items = A.W.items("solar")[0]
+    for k, L in enumerate(x for x in items if x["st"] == "ok"):
+        A.LIVE_D.set_stage(L["id"], "approved" if k < 12 else "submitted", "Test Reviewer", lamp=L["num"])
+    for un, name, roles in (("sue", "Oluwaseun Adebayo-Williams", ["superadmin", "manager"]), ("max", "Max Cole", ["manager"])):
+        c.post("/api/users", data={"action": "add", "display_name": name, "username": un, "roles": roles, "password": "pass-word-1", "password2": "pass-word-1"})
+        A.U.update(un, must_change=0)
+    A.PUB.publish(A.LIVE_D, A.LIVE_W, "Test Reviewer", A.VERSION)
+    m = A.U.get("max")
+    for kind, title in (("problem", "Same photo on two lamps"), ("question", ""), ("request", "")):
+        A.BOX.new(m, "Manager", kind, "Why do lamps 0203 and 0204 share a photo? Were both visited on the same day by the same person?", title=title, page="Errors", filters="December 2026, all groups",
+                  numbers="2 lamps, to date", record="Lamp 0204, Riverside", link="/m/errors?year=2026&month=12", figures=A.PUB.info()["at"], copy=A.PUB.info()["id"])
+    A.BOX.answer(A.BOX.all()[0]["id"], A.U.get("tester"), "0204 will be captured again. 0203 is right and is settled.")
     from werkzeug.serving import make_server
     srv = make_server("127.0.0.1", 5099, A.app, threaded=True)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return A
+
+
+def view_only(ctx, pg, base, tag, report, A):
+    """2.0: what a super admin and a manager see, the boxes that open over a page, and the joining page."""
+    def look(name):
+        pg.wait_for_timeout(200)
+        pg.evaluate(SETTLE)
+        report.extend(dict(f, page=name, size=tag) for f in pg.evaluate(FIND))
+        pg.screenshot(path=str(OUT / f"{tag}_{name.replace(' ', '_')}.png"), full_page=True)
+        if tag == "1366x768":
+            log_shot(pg, f"{tag} {name}")
+
+    def sign_in(un):
+        ctx.clear_cookies()
+        pg.goto(base + "login")
+        pg.fill("input[name=username]", un)
+        pg.fill("input[name=password]", "pass-word-1")
+        pg.click("button.primary")
+        pg.wait_for_load_state("networkidle")
+    sign_in("tester")
+    pg.goto(base + "#users")
+    pg.click("[data-useradd] [data-rpopen]")
+    look("users roles open")
+    pg.click("[data-useredit=sue]")
+    look("users edit")
+    sign_in("sue")
+    pg.wait_for_selector("#p-dash", timeout=60000)
+    look("super admin home")
+    pg.hover("#side")
+    pg.wait_for_timeout(500)
+    pg.click("[data-rolebtn]")
+    look("super admin roles")
+    pg.goto(base + "#issues")
+    look("super admin my questions")
+    sign_in("max")
+    for page, *_ in A.manager.PAGES:
+        pg.goto(base + "m/" + page)
+        look("manager " + page)
+        a = pg.query_selector(".mtable a.mnum")
+        if a:
+            pg.goto(base.rstrip("/") + a.get_attribute("href"))
+            look(f"manager {page} records")
+    pg.click("[data-ask]")
+    look("ask or flag")
+    pg.goto(base + "m/questions")
+    look("manager my questions")
+    pg.goto(base + "m/find?q=02")
+    look("manager find")
+    pg.click("a.mnum")
+    look("manager lamp")
 
 
 def main():
@@ -220,6 +283,7 @@ def main():
             report += [dict(f, page="start page", size=tag) for f in pg.evaluate(FIND)]
             if tag == "1366x768":
                 log_shot(pg, f"{tag} startpage")
+            view_only(ctx, pg, base, tag, report, A)
             report += [dict(kind="script error", el=e, more="", page="any", size=tag) for e in errors]
             ctx.close()
         b.close()

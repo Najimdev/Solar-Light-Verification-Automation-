@@ -15,6 +15,7 @@
 <p class="small muted">Last shared {% if team_cfg.last %}{{ team_cfg.last|nicedate }}, {{ team_cfg.last[11:16] }}{% else %}not yet{% endif %}</p>
 <p class="small muted">App version {{ trouble.version }}{% if shared_version == trouble.version %}, the same as in the shared folder{% elif shared_version %}. The shared folder has version {{ shared_version }}: close the app and open it again{% endif %}</p>
 {% if team_cfg.error %}<p class="small bad-text">{{ team_cfg.error }}</p>{% endif %}
+{% if app_elsewhere %}<p class="small bad-text">The app is not in the folder you share, so teammates don't get it from there. Put the app's files in the folder "{{ app_elsewhere }}", beside "Premium Project team", and start it from there once.</p>{% endif %}
 {% if role == 'admin' or role == 'reviewer' %}<button type="button" class="small ghost" data-api="/api/team/leave" data-confirm="Stop sharing on this laptop? Its work stays here.">Stop sharing on this laptop</button>{% endif %}</section>
 </div>
 <section class="card flush"><div class="cardhead pad"><h2>{{ icon('users') }} Laptops in the team</h2><span class="small muted">{{ team_devices|selectattr('online')|list|length }} online</span></div><div class="tblwrap"><table class="tbl rows" data-teamlist><tr><th>Laptop</th><th>Signed in</th><th>Role in use</th><th>Last shared</th><th>Version</th><th></th></tr>

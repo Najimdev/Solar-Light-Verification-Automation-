@@ -184,8 +184,16 @@ def _works_here(S):
 
 def shared_name(S, shared):
     """The folder to share in OneDrive, by its own name: the one that holds the app and the team folder."""
-    f = Path(shared) if shared else Path(settings(S)["folder"]).parent if settings(S)["folder"] else None
+    f = Path(settings(S)["folder"]).parent if settings(S)["folder"] else Path(shared) if shared else None
     return f.name if f else ""
+
+
+def app_elsewhere(S, shared):
+    """The name of the folder the app should be in, when the team's work is in one folder and the app in another."""
+    f = settings(S)["folder"]
+    if not f or (shared and Path(shared).resolve() == Path(f).parent.resolve()) or (Path(f).parent / "launch.py").is_file():
+        return ""
+    return Path(f).parent.name
 
 
 def shared_version(shared):
@@ -435,7 +443,8 @@ def merge_users(S, rows, device, lead_name):
         if "admin" in _roles(cur):
             continue
         sets = {}
-        if trusted and _later(role_at, cur.get("role_at") or cur.get("changed_at")):
+        was = cur.get("role_at") or cur.get("changed_at") or ""
+        if trusted and (_later(role_at, was) or (cur.get("roles") is None and role_at >= was)):       # this laptop ran 1.9, which kept one plain role
             roles = clean_roles(roles)
             sets.update(roles=json.dumps(roles), role=role_for_old(roles), active=1 if r.get("active") else 0, display_name=r.get("display_name") or un, role_at=role_at)
         if r.get("password_hash") and _later(pw_at, cur.get("pw_at") or cur.get("changed_at")):

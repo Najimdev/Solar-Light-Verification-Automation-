@@ -12,7 +12,7 @@ button you pressed.
 - [ ] The first start asks you to create the first admin login (your name, a username and a password); after that the app asks everyone to sign in
 - [ ] The sign-in page, menu, browser tab and desktop icon keep the PR #4 look: the ofi logo on a white tile, ofi purple, and the same desktop icon as before
 
-- [ ] `start.bat` opens the app in the browser at `http://127.0.0.1:5057/` (first run installs the packages, including the two new ones: reportlab and pyzipper)
+- [ ] `start.bat` makes this laptop's own copy of the app and opens it in the browser at `http://127.0.0.1:5057/` (the first run installs the packages)
 - [ ] After `start.bat` has run once (or after double-clicking `Premium Project.vbs`), a **Premium Project** icon is on the desktop and in the Start menu; it opens the app with no black window, or just opens the browser when the app is already running
 - [ ] `start_demo.bat` opens a separate sample copy at `http://127.0.0.1:5058/` and writes the sample files into `demo_files`
 - [ ] The app is called **Premium Project**, and **Solar Light** opens first
@@ -221,6 +221,21 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 - [ ] Installation, Trainers and groups: Farmer groups shows communities, target, captured, approved, a progress bar, in review, sent back, must fix, have a look and trainers; Trainers shows trainer ID, groups, communities, counts, progress and last capture
 - [ ] Lamp map popup and the lamp timeline open faster: they show small saved copies of photos; clicking one still zooms to the full photo
 - [ ] Before going live, Wipe also removes the saved small photo copies
+
+## Roles, publishing, questions and one shared folder (2.0)
+
+- [ ] Put the app in one OneDrive folder and double-click Premium Project in it: the app opens, and the desktop icon opens it from then on
+- [ ] Users: tick several roles for one person; under their name in the side menu they switch between them, with no new sign-in
+- [ ] After the update from 1.9 in a team: Users asks once who stays admin; nobody loses anything until you press Save
+- [ ] Take a role away or switch a login off: that person is signed out on their next click (on another laptop, after it has shared)
+- [ ] Settings, Publish to managers: the table shows each copy; a manager's figures stay the same until you publish again
+- [ ] Sign in as Super admin: every page opens with its buttons; pressing any of them says "View only. Nothing was changed."
+- [ ] Sign in as Manager: Dashboard, Installation, Errors, Monitoring, Repairs and My questions, and nothing else
+- [ ] Press any number on a manager page: the lamps it counts show below, with the same total, and in the Excel
+- [ ] Ask or flag on any manager page: it shows in the Issue box with the page, filters, number and record; your answer shows on My questions
+- [ ] A new laptop: double-click Premium Project in the shared folder; it joins by itself and opens the sign-in page
+- [ ] Put a newer version in the shared folder: each laptop takes it at its next start; put the older one back: they go back
+- [ ] A lamp "not in place" with no reason counts as Missing, not Stolen
 
 ## His nine changes after testing 1.8 (1.9)
 

@@ -66,6 +66,36 @@ jobs:
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           if (-not $ok) { Get-Content "$env:RUNNER_TEMP\err.txt"; throw "The app did not start on Windows" }
           "The app started and showed its first page"
+      - name: Start it the way a new laptop does, from a shared folder with start.bat
+        shell: pwsh
+        env:
+          SOLAR_NO_BROWSER: "1"
+          SOLAR_PORT: "5092"
+        run: |
+          $shared = Join-Path $env:RUNNER_TEMP "OneDrive - Company\Premium Project"
+          New-Item -ItemType Directory -Force $shared | Out-Null
+          Get-ChildItem -Exclude .git | Copy-Item -Destination $shared -Recurse
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "local"
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          function Start-App($from) {
+            $script:p = Start-Process cmd -ArgumentList "/c", "`"`"$from\start.bat`" --quiet > `"$env:RUNNER_TEMP\start.txt`" 2>&1`"" -PassThru -NoNewWindow
+            for ($i = 0; $i -lt 300; $i++) {
+              Start-Sleep -Seconds 1
+              try { $h = Invoke-RestMethod "http://127.0.0.1:5092/health"; if ($h.build) { return $h } } catch {}
+            }
+            Get-Content "$env:RUNNER_TEMP\start.txt"; throw "start.bat did not start the app from $from"
+          }
+          $a = Start-App $shared
+          $local = Join-Path $env:LOCALAPPDATA "SolarLampVerification"
+          if (-not (Test-Path "$local\start\Premium Project.vbs")) { throw "the fixed start files are missing" }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath("Desktop")) "Premium Project.lnk"))) { "note: no desktop icon on this machine" }
+          Invoke-WebRequest -UseBasicParsing -Method Post "http://127.0.0.1:5092/api/quit" | Out-Null
+          Start-Sleep -Seconds 3
+          Rename-Item $shared "Moved away"          # no shared folder: the laptop's own copy still starts
+          $b = Start-App "$local\start"
+          if ($a.build -ne $b.build) { throw "another version started without the shared folder" }
+          Invoke-WebRequest -UseBasicParsing -Method Post "http://127.0.0.1:5092/api/quit" | Out-Null
+          "Started from the shared folder and again without it: $($a.version)"
 
   layout:
     name: Layout check in a real browser (nothing runs over or overlaps)

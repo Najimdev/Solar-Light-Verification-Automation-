@@ -108,7 +108,7 @@ COOKIE = "pp_session"
 PUBLIC = ("/login", "/setup", "/health", "/version.js", "/api/quit", "/favicon.ico", "/app/close/status")
 NO_ROLE_OK = ("/logout", "/password", "/close", "/app/close", "/app/close/now")
 ADMIN_ONLY = ("/api/assign", "/api/statusnames", "/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines",
-              "/api/team/connect", "/api/team/leave", "/api/team/admins", "/api/backup", "/api/restore", "/api/publish", "/download/backup", "/download/log")
+              "/api/team/connect", "/api/team/admins", "/api/backup", "/api/restore", "/api/publish", "/download/backup", "/download/log")
 # What a view-only role may send: nothing but its own questions, its own password, which role it uses, and leaving.
 # Everything else is refused here, before the page's own code runs, so a new button is refused without anyone thinking of it.
 VIEW_POST = ("/api/issues", "/api/role", "/password", "/logout", "/app/close", "/app/close/now")
@@ -510,6 +510,7 @@ def lazy_ctx(file):
         cfg = team.settings(LIVE_S)
         ctx.update(team_cfg=dict(cfg, folder=HIDDEN if cfg["folder"] else "", error="") if sup else cfg, team_devices=team.devices(LIVE_S),
                    team_clashes=[] if sup else team.clashes(LIVE_S), folder_name="" if sup else team.shared_name(LIVE_S, SHARED_DIR), shared_version=team.shared_version(SHARED_DIR),
+                   app_elsewhere="" if sup or not team.is_lead(LIVE_S) else team.app_elsewhere(LIVE_S, SHARED_DIR),
                    shared_dir="" if sup else SHARED_DIR, team_choice=None if sup else team.admin_choice(LIVE_S, U, user()), lead=team.lead(LIVE_S),
                    backup_list=[] if sup or not admin else backups.listing(LIVE_S, DATA), backup_dir=HIDDEN if sup else str(backups.folder(LIVE_S, DATA)),
                    backup_auto=LIVE_S.get("backup_auto") or False, backup_hour=LIVE_S.get("backup_hour") or 12, restored="" if sup else RESTORED,
