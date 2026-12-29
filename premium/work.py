@@ -412,7 +412,7 @@ class Work:
 
     def nopole_line(self):
         """The no-pole line learned from reviewers: a cleared flag means there was a pole, a confirmed one that there wasn't."""
-        rows = self.D.q("select cap, state from flagdec where code='photo_no_pole'")
+        rows = self.D.q("select cap, state from flagdec where code='photo_no_pole' and state!='undone'")
         return nopole.learned_threshold([(self.nopole_scores.get(r["cap"]), r["state"] == "cleared") for r in rows])
 
     def photo(self, project, cap_id, slot):
@@ -540,7 +540,8 @@ class Work:
     def monitoring(self, project, items, comms):
         inst = [L for L in items if L["n"] is not None and L["released"]]
         by_num = {}
-        for L in inst:
+        # a number typed in two communities counts in one, the same one as on every other page
+        for L in sorted(at_home(inst), key=lambda L: (L["stage"] != "approved", L["dt"] or "9", L["id"])):
             by_num.setdefault(str(L["n"]), L)
         caps, inst = inst, list(by_num.values())   # a lamp captured twice counts once
         idates = self.D.install_dates(project)

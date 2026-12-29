@@ -1,8 +1,10 @@
 """Roles, the published copy, the manager's pages, the Issue box, and what a view-only role can never do."""
+import csv
 import gzip
 import io
 import json
 import os
+import random
 import re
 import sqlite3
 import sys
@@ -366,3 +368,86 @@ def test_not_in_place_with_no_reason_is_missing_and_old_visits_are_corrected_onc
 
 
 assert sys
+
+
+def test_a_phone_number_typed_in_a_remark_is_never_published(app):
+    survey_form(app)
+    app.up("1_allocation_SAMPLE.xlsx")
+
+    def note(t):
+        rows = list(csv.reader(io.StringIO(t)))
+        k = rows[0].index("Further comment")
+        for r in rows[1:]:
+            r[k] = "Call 0803 555 1234 first"
+        return written(rows)
+    app.up("i.zip", edited(app, "2_installation_SAMPLE.zip", note))
+    app.up("4_monitoring_3months_SAMPLE.zip", round="r1")
+    v = app.LIVE_D.visits("solar")[0]
+    app.LIVE_D.update_visit(v["id"], "Owner", feedback="Works. My number is +234 803 555 1234, thanks", damage="account 0123455678")
+    L = next(x for x in app.LIVE_W.items("solar")[0] if x["alerts"])
+    app.LIVE_D.set_just(L["id"], "Owner", project="solar", state="responded", answer="ask 08035551234")
+    app.LIVE_D.set_stage(L["id"], "returned", "Owner", comment="ring 0803-555-1234", lamp=L["num"])
+    post(app.c, "/api/publish")
+    d = app.PUB.dir / app.PUB.info()["id"]
+    for n in ("copy.db.gz", "figures.json.gz"):
+        raw = gzip.open(d / n).read().decode("utf-8", "ignore")
+        assert not re.search(r"803[\s-]?555[\s-]?1234|0123455678", raw), n
+        assert "My number is P-" in raw and "thanks" in raw
+    c = person(app, "sue", ["superadmin"])
+    pages = open_copy(app, c) + c.get(f"/frag/lamp/{L['id']}").get_data(as_text=True)
+    assert not re.search(r"803[\s-]?555[\s-]?1234|0123455678", pages)
+    assert "0803 555 1234" in app.LIVE_W.items("solar")[0][0]["note"]          # the working pages keep what was typed
+
+
+def written(rows):
+    b = io.StringIO()
+    csv.writer(b, lineterminator="\r\n").writerows(rows)
+    return b.getvalue()
+
+
+def test_a_super_admin_gets_no_live_file_and_odd_addresses_do_no_harm(full):
+    app = full
+    (app.DATA / "exports").mkdir(exist_ok=True)
+    (app.DATA / "exports" / "live.xlsx").write_bytes(b"live")
+    post(app.c, "/api/publish")
+    s, m = person(app, "sue", ["superadmin"]), person(app, "max", ["manager"])
+    open_copy(app, s)
+    assert app.c.get("/download/live.xlsx").status_code == 200 and s.get("/download/live.xlsx").status_code == 404
+    for q in ("year=²", "year=٢٠٢٦&month=٣", "month=¹", "year=99999999999", "copy=../x"):
+        assert m.get("/m/dashboard?" + q).status_code == 200, q
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_lamps_typed_in_two_communities_count_the_same_everywhere(app, seed):
+    """Messy files: numbers used twice, in two communities, blank or not a number."""
+    rnd = random.Random(seed)
+    survey_form(app)
+    app.up("1_allocation_SAMPLE.xlsx")
+
+    def mess(num, comm):
+        def f(t):
+            rows = list(csv.reader(io.StringIO(t)))
+            n, c = rows[0].index(num), rows[0].index(comm)
+            nums, comms = [r[n] for r in rows[1:]], sorted({r[c] for r in rows[1:]})
+            for r in rows[1:]:
+                if rnd.random() < .25:
+                    r[n] = rnd.choice(nums + ["", "abc"])
+                if rnd.random() < .25:
+                    r[c] = rnd.choice(comms + ["Nowhere"])
+            return written(rows)
+        return f
+    for name in ("a.zip", "b.zip")[:1 + seed % 2]:
+        app.up(name, edited(app, "2_installation_SAMPLE.zip", mess("Lamp Batch Number", "Community")))
+    app.up("m.zip", edited(app, "4_monitoring_3months_SAMPLE.zip", mess("Lamp Number", "Community")), round="r1")
+    for L in app.LIVE_W.items("solar")[0]:
+        if L["released"] and rnd.random() < .6:
+            app.LIVE_D.set_stage(L["id"], rnd.choice(["submitted", "approved", "returned"]), "Owner", lamp=L["num"])
+    post(app.c, "/api/publish")
+    x = app.view_ctx()
+    kp, mon = x["kp"], x["mon"]
+    waiting, done = ({L["n"] or L["id"] for L in x["qrows"] if L["stage"] == k} for k in ("submitted", "approved"))
+    assert len(waiting) == kp["sub"]                                          # a lamp approved once counts as approved for managers, not as waiting
+    assert (total(app, "cap"), total(app, "app"), total(app, "sub"), total(app, "inst")) == (kp["lamps"], kp["ap"], len(waiting - done), mon["counts"]["installed"])
+    assert total(app, "late") == sum(f["due"] for f in mon["fus"] if f["late"])
+    for q in mon["comm"]:
+        assert total(app, "inst", comm=q["comm"]) == q["inst"] and total(app, "seen", comm=q["comm"]) == q["seen"], q["comm"]

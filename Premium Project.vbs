@@ -27,7 +27,7 @@ Next
 ' The folder whose version is started: this one, or from the desktop icon the shared folder noted by launch.py.
 appDir = here
 If LCase(here) = LCase(root & "\start") Then
-  appDir = Trim(Replace(Replace(ReadText(root & "\shared.txt"), vbCr, ""), vbLf, ""))
+  appDir = Trim(Replace(Replace(ReadPath(root & "\shared.txt"), vbCr, ""), vbLf, ""))
   If appDir = "" Then appDir = here
   If Not fso.FileExists(appDir & "\VERSION") Then appDir = here
   On Error Resume Next
@@ -42,9 +42,6 @@ If Running() And RunningVersion() = ThisVersion() Then
   sh.Run "http://127.0.0.1:" & port & "/"
   WScript.Quit 0
 End If
-
-' An older copy still running from before an update: stop it first, so the start page never opens the old version.
-If Running() Then StopOld()
 
 If Not fso.FolderExists(root) Then fso.CreateFolder root
 If Not fso.FolderExists(logs) Then fso.CreateFolder logs
@@ -74,6 +71,14 @@ End If
 Err.Clear
 On Error GoTo 0
 
+'' Another version is still running. The new one is made ready first, beside it: only when it opens is the running one closed.
+' When the shared folder's version is not complete yet, the running one stays and the start page opens it.
+If Running() Then
+  sh.Run "cmd /c " & q & q & here & "\start.bat" & q & " --quiet --check > " & q & logs & "\check.log" & q & " 2>&1" & q, 0, True
+  If RunningBuild() <> "" And RunningBuild() = Trim(Replace(Replace(ReadText(root & "\current.txt"), vbCr, ""), vbLf, "")) Then WScript.Quit 0
+  StopOld
+End If
+
 If Ready() Then
   ' everything is installed: start without a window (the app opens the browser itself)
   sh.Run "cmd /c " & q & q & here & "\start.bat" & q & " --quiet > " & q & logs & "\start.log" & q & " 2>&1" & q, 0, False
@@ -99,19 +104,27 @@ Function Running()
 End Function
 
 Function RunningVersion()
+  RunningVersion = RunningPart("version")
+End Function
+
+Function RunningBuild()
+  RunningBuild = RunningPart("build")
+End Function
+
+Function RunningPart(name)
   Dim http, m
-  RunningVersion = ""
+  RunningPart = ""
   On Error Resume Next
   Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
   http.SetTimeouts 1500, 1500, 1500, 3000
   http.Open "GET", "http://127.0.0.1:" & port & "/health", False
   http.Send
   If Err.Number = 0 Then
-    m = InStr(http.ResponseText, """version""")
+    m = InStr(http.ResponseText, """" & name & """")
     If m > 0 Then
-      m = Mid(http.ResponseText, m + 9)
+      m = Mid(http.ResponseText, m + Len(name) + 2)
       m = Mid(m, InStr(m, """") + 1)
-      RunningVersion = Split(m, """")(0)
+      RunningPart = Split(m, """")(0)
     End If
   End If
   Err.Clear
@@ -143,6 +156,14 @@ Function ReadText(p)
   If fso.FileExists(p) Then
     If fso.GetFile(p).Size > 0 Then ReadText = fso.OpenTextFile(p, 1).ReadAll
   End If
+  Err.Clear
+End Function
+
+Function ReadPath(p)
+  ' shared.txt is written in the encoding this script reads as Unicode, so a folder name may hold any letters
+  ReadPath = ""
+  On Error Resume Next
+  If fso.FileExists(p) Then ReadPath = fso.OpenTextFile(p, 1, False, -1).ReadAll
   Err.Clear
 End Function
 

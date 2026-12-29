@@ -328,6 +328,222 @@ def test_the_admins_laptop_put_back_on_another_computer_takes_over(team):
     assert n("post('own', '/api/users', action='save', username='rev', display_name='Rev', roles=['viewer'])")["ok"]
 
 
+# ------------------------------------------------------------------ what the reviewer of 2.0 found, each with its test
+def share(team, lap, change):
+    """Rewrite one laptop's share as change(payload) leaves it."""
+    p = team.folder / "devices" / lap / "work.json.gz"
+    pay = json.loads(gzip.open(p).read())
+    change(pay)
+    with gzip.open(p, "wt") as f:
+        json.dump(pay, f)
+
+
+def two(team, *people):
+    """The admin's laptop with people on it, and laptop-2 where the first of them signed in."""
+    a = admin(team)
+    for un, *roles in people:
+        add(a, un, *roles)
+    a.sync()
+    b = team.lap("laptop-2")
+    assert b("page('own', '/setup')")[1] == "/login"
+    b(f"login({people[0][0]!r}, {people[0][0]!r}, 'first-pass-1')")
+    b.sync(), a.sync()
+    return a, b
+
+
+def test_an_admin_switched_off_or_no_longer_admin_stops_on_every_laptop(team):
+    a, b = two(team, ("bea", "reviewer"), ("rev", "reviewer"))
+    b("A.U.update('bea', roles=['admin', 'reviewer'])")                       # as after the choice: two admins, each on their own laptop
+    a("A.U.update('bea', roles=['admin', 'reviewer'])")
+    a.sync(), b.sync()
+    assert "bea" not in [u["username"] for u in team.work()["tables"]["users"]] and b("users()")["bea"] == ["admin", "reviewer"]
+    time.sleep(1.1)
+    a("post('own', '/api/users', action='toggle', username='bea')")           # switched off while still admin
+    a.sync(), b.sync()
+    assert b("A.U.get('bea')['active']") == 0 and b("page('bea', '/')")[1] == "/login"
+    line = next(u for u in team.work()["tables"]["users"] if u["username"] == "bea")
+    assert "password_hash" not in line and "admin" not in json.dumps(line)
+    time.sleep(1.1)
+    a("post('own', '/api/users', action='toggle', username='bea')")
+    a.sync(), b.sync()
+    assert b("A.U.get('bea')['active']") == 1 and b("users()")["bea"] == ["admin", "reviewer"]
+    time.sleep(1.1)
+    assert a("post('own', '/api/users', action='save', username='bea', display_name='Bea', roles=['viewer'])")["ok"]
+    a.sync(), b.sync()
+    assert b("users()")["bea"] == ["viewer"]
+
+
+def test_one_damaged_share_never_stops_the_others(team):
+    a, b = two(team, ("rev", "reviewer"), ("max", "manager"))
+    load(team, a)
+    a.sync(), b.sync()
+
+    def spoil(pay):
+        pay["uploads"] += [{"name": "x"}, 7, {"sha": "../../x", "name": "x", "kind": "swmaps"}]
+        pay["templates"] = {"a": 1}
+        pay["tables"]["users"] += [None, {"username": ["x"]}, {"username": None}]
+        pay["tables"]["review"] = {"a": 1}
+        pay["tables"]["missues"] = [{"project": "solar", "lamp": [1], "round": "r1", "problem": "x"}]
+        pay["tables"]["issues"] = [{"id": "i1", "username": "max", "at": "2026-01-01 10:00:00"}, {"id": "i2"}]
+        pay["tables"]["issue_msgs"] = [{"id": "m1", "issue": "i1", "at": "2026-01-01 10:00:00"}, {"id": "m2", "issue": "i1"}]
+    share(team, "laptop-2", spoil)
+    a.sync()
+    assert a("page('own', '/frag/page/issues')")[0] == 200 and a("len(A.BOX.all())") == 1
+    share(team, "laptop-2", lambda pay: pay["uploads"].append({"sha": "a" * 64, "name": "x.zip", "kind": "swmaps", "active": 1}))
+    # something no check foresaw: that laptop is named, everything else goes on, and this laptop's own work is still written
+    a("setattr(A.team, '_was', A.team._take_one)"), a("setattr(A.team, '_take_one', lambda *k, **w: 1 / 0)")
+    share(team, "laptop-2", lambda pay: pay.update(note="again"))
+    a("A.LIVE_D.run(\"update projects set note='new' where key='solar'\")")
+    a.sync()
+    assert "laptop-2" in a("A.team.settings(A.LIVE_S)['error']") and team.work()["tables"]["projects"][0]["note"] == "new"
+    a("setattr(A.team, '_take_one', A.team._was)")
+    b("A.LIVE_D.run(\"update projects set note='' where key='solar'\")")
+    b.sync(), a.sync()
+    assert a("A.team.settings(A.LIVE_S)['error']") == ""
+
+
+def test_changes_on_the_same_day_and_undone_ones_reach_everyone(team):
+    a, b = two(team, ("rev", "reviewer"))
+    load(team, a)
+    i = a("A.LIVE_D.add_missue('solar', '7', 'r1', 'faulty', 'Lamp does not work', 'Field team', 'Tola')")
+    cap, al = a("next([L['id'], L['alerts'][0]['id']] for L in A.LIVE_W.items('solar')[0] if L['alerts'])")
+    a(f"A.LIVE_D.decide_flag({al!r}, {cap!r}, 'x', 'confirmed', 'Tola')")
+    a("A.LIVE_D.set_install('solar', '7', A.dbm.parse_day('2026-05-05'), 'Tola')")
+    a(f"A.LIVE_D.set_just({cap!r}, 'Tola', project='solar', state='waiting', asked=A.dbm.stamp())")
+    a.sync(), b.sync()
+    time.sleep(1.1)
+    b("A.LIVE_D.move_missue(A.LIVE_D.q(\"select id from missues where lamp='7' and problem='Lamp does not work'\")[0]['id'], 'Closed', 'Rev')")
+    b(f"A.LIVE_D.decide_flag({al!r}, {cap!r}, 'x', 'undo', 'Rev')")
+    b("A.LIVE_D.set_install('solar', '7', None, 'Rev')")
+    b(f"A.LIVE_D.set_just({cap!r}, 'Rev', state='responded', answer='Sent again', answered=A.dbm.stamp())")
+    for _ in range(2):
+        b.sync(), a.sync()
+    for x in (a, b):
+        assert x("sql(\"select stage from missues where lamp='7' and problem='Lamp does not work'\")") == [["Closed"]], i
+        assert x(f"{al!r} in A.LIVE_D.flagdecs()") is False and x("'7' in A.LIVE_D.install_dates('solar')") is False
+        assert x(f"A.LIVE_D.justs()[{cap!r}]['answer']") == "Sent again"
+    time.sleep(1.1)
+    a(f"A.LIVE_D.set_just({cap!r}, 'Tola', state='approved')")                 # a decision has no date of its own, and still travels
+    a.sync(), b.sync()
+    assert b(f"A.LIVE_D.justs()[{cap!r}]['state']") == "approved"
+
+
+def test_two_changes_in_the_same_second_end_the_same_everywhere(team):
+    a, b = two(team, ("rev", "reviewer"))
+    load(team, a)
+    a.sync(), b.sync()
+    cap = a("A.LIVE_W.items('solar')[0][0]['id']")
+    for x, stage in ((a, "submitted"), (b, "returned")):
+        x(f"A.LIVE_D.run(\"insert or replace into review(cap,stage,by,at) values('{cap}','{stage}','x','2026-12-01T10:00:00')\")")
+    for _ in range(3):
+        a.sync(), b.sync()
+    assert a("sql('select stage from review where cap=?', %r)" % cap) == b("sql('select stage from review where cap=?', %r)" % cap)
+
+
+def test_answers_keep_their_order_when_a_clock_is_ahead(team):
+    a, c = two(team, ("max", "manager"))
+    c("setattr(A.issues_mod, 'datetime', type('D', (A.issues_mod.datetime,), {'now': classmethod(lambda k, tz=None: __import__('datetime').datetime.now() + __import__('datetime').timedelta(minutes=10))}))")
+    assert c("post('max', '/api/issues', action='new', kind='question', text='When?', page='Dashboard')")["ok"]
+    c.sync(), a.sync()
+    i = a("A.BOX.all()")[0]
+    a(f"post('own', '/api/issues', action='answer', id={i['id']!r}, text='Tomorrow.', close='1')")
+    a.sync(), c.sync(), c.sync(), a.sync()
+    assert a("A.BOX.all()[0]['state']") == c("A.BOX.all()[0]['state']") != "Open"
+    assert c("A.BOX.news('max')") == 1 and [m["side"] for m in c("A.BOX.all()")[0]["msgs"]] == ["asker", "admin"]
+    c("A.BOX.seen('max')")
+    assert c("A.BOX.news('max')") == 0
+    a(f"post('own', '/api/issues', action='answer', id={i['id']!r}, text='No, Friday.')")
+    a.sync(), c.sync()
+    assert c("A.BOX.news('max')") == 1
+
+
+def test_a_new_password_never_switches_a_login_on_again(team, monkeypatch):
+    import getpass
+    a, b = two(team, ("rev", "reviewer"))
+    time.sleep(1.1)
+    a("post('own', '/api/users', action='toggle', username='rev')")
+    a.sync(), b.sync()
+    b.close()
+    import reset_password
+    monkeypatch.setenv("SOLAR_DATA", str(b.data))
+    monkeypatch.setattr("builtins.input", lambda *_: "rev")
+    monkeypatch.setattr(getpass, "getpass", lambda *_: "brand-new-pass")
+    assert reset_password.main() == 0
+    b = team.lap("laptop-2")
+    b.sync(), a.sync(), b.sync()
+    assert b("login('rev', 'rev', 'brand-new-pass')") is None and a("A.U.get('rev')['active']") == b("A.U.get('rev')['active']") == 0
+
+
+def test_wiping_the_test_figures_takes_them_from_the_managers_too(team):
+    a, c = two(team, ("max", "manager"))
+    load(team, a)
+    assert a("post('own', '/api/publish')")["ok"]
+    a.sync(), c.sync()
+    assert "Figures as of" in c("page('max', '/m/dashboard')")[2]
+    a("A.golive.wipe(A.LIVE_S, A.DATA)")
+    a.sync(), c.sync()
+    assert "No figures published yet" in c("page('max', '/m/dashboard')")[2] and not list(c.data.glob("published/2*"))
+    load(team, a)
+    a("post('own', '/api/publish')"), a.sync(), c.sync()
+    assert "Figures as of" in c("page('max', '/m/dashboard')")[2]
+
+
+def test_a_new_laptop_asks_before_it_makes_an_admin(team):
+    b = team.lap("laptop-2")                                                  # the app is in the folder, no team yet
+    html = b("page('own', '/setup')")[2]
+    assert "Did someone share this folder with you?" in html and "Create account" not in html
+    assert "Joining your team" in b("page('own', '/setup?join=1')")[2] and "Create account" in b("page('own', '/setup?first=1')")[2]
+    a = admin(team, shared="")
+    a.sync()
+    assert "there is no login for you yet" in b("page('own', '/setup?join=1')")[2]            # a team with only its admin
+    add(a, "rev", "reviewer")
+    a.sync()
+    assert b("page('own', '/setup?join=1')")[1] == "/login"
+
+
+@pytest.mark.skipif(not OLD, reason="needs OLD_APP, a folder with version 1.9")
+def test_what_1_9_does_not_know_never_does_harm(team):
+    a, b = team.lap("admin-laptop", code=OLD), team.lap("laptop-2", code=OLD)
+    a("post('own', '/setup', display_name='Tola Ade', username='tola', password='pass-word-1', password2='pass-word-1')")
+    a(f"post('own', '/api/team/connect', folder={str(team.shared)!r}, device='admin-laptop')")
+    a("post('own', '/api/users', action='add', display_name='Rev', username='rev', role='reviewer', password='first-pass-1', password2='first-pass-1')")
+    load(team, a)
+    a.sync(), a.close()
+    a = team.lap("admin-laptop")
+    a("login('own', 'tola', 'pass-word-1')")
+    # before the choice: a manager who picks a password on a 1.9 laptop stays a manager
+    a("post('own', '/api/users', action='add', display_name='Max', username='max', roles=['manager'], password='first-pass-1', password2='first-pass-1')")
+    a.sync()
+    b("post('own', '/setup', display_name='Bea Two', username='bea', password='pass-word-3', password2='pass-word-3')")
+    b(f"post('own', '/api/team/connect', folder={str(team.shared)!r}, device='laptop-2')")
+    b.sync(), time.sleep(1.1)
+    assert b("login('max', 'max', 'first-pass-1')") == "/"
+    b.sync(), a.sync()
+    assert a("users()")["max"] == ["manager"] and a("login('max', 'max', 'first-pass-1-own')") == "/"
+    # a person with no role can do nothing on 1.9, and gets back in when a role is given
+    time.sleep(1.1)
+    a("A.U.update('rev', roles=[])")
+    a.sync(), b.sync(), b.sync(), a.sync()
+    assert b("[u['active'] for u in A.U.all() if u['username'] == 'rev']") == [0] and a("[A.U.get('rev')['roles'], A.U.get('rev')['active']]") == [[], 1]
+    time.sleep(1.1)
+    a("A.U.update('rev', roles=['reviewer'])")
+    a.sync(), b.sync(), a.sync()
+    assert b("[[u['active'], u['role']] for u in A.U.all() if u['username'] == 'rev']") == [[1, "reviewer"]] and a("users()")["rev"] == ["reviewer"]
+    # an answer corrected on 1.9 brings 1.9's word "stolen" along: here the lamp stays missing
+    v = a("A.LIVE_D.visits('solar')[0]")
+    for x, s in ((a, "missing"), (b, "stolen")):
+        x(f"{'A.LIVE_D' if x is a else 'A.D'}.run(\"update visits set state='{s}', still='gone', damage='' where lamp='{v['lamp']}' and round='{v['round']}'\")")
+    b(f"A.D.update_visit(A.D.one(\"select id from visits where lamp='{v['lamp']}' and round='{v['round']}'\")['id'], 'Bea', hours=4)")
+    b.sync(), a.sync()
+    assert a(f"sql(\"select state, hours from visits where lamp='{v['lamp']}' and round='{v['round']}'\")")[0][0] == "missing"
+    # a repair closed on 1.9 the day it was opened (1.9 writes only the date)
+    a(f"A.LIVE_D.add_missue('solar', '9', 'r1', 'faulty', 'Cable cut', 'Field team', 'Tola')")
+    a.sync(), b.sync()
+    b("A.D.move_missue(A.D.q(\"select id from missues where problem='Cable cut'\")[0]['id'], 'Closed', 'Bea')")
+    b.sync(), a.sync()
+    assert a("sql(\"select stage from missues where problem='Cable cut'\")") == [["Closed"]]
+
+
 # ------------------------------------------------------------------ old and new together
 @pytest.mark.skipif(not OLD, reason="needs OLD_APP, a folder with version 1.9")
 def test_a_team_from_1_9_moves_over_without_losing_anyone(team):

@@ -150,7 +150,7 @@ def build(W, user, more=None):
     kp["cov"] = round(100 * kp["covered"] / kp["alloc"]) if kp["alloc"] else 0
     kp["rv"] = sum(L["stage"] != "none" for L in cap)
     kp["ap"] = once(L for L in cap if L["stage"] == "approved")
-    kp["sub"] = sum(L["stage"] == "submitted" for L in cap)
+    kp["sub"] = once(L for L in cap if L["stage"] == "submitted")
     kp["ret"] = sum(L["stage"] == "returned" for L in cap)
     kp["hi"] = sum(L["risk"] >= 60 for L in cap)
     kp["md"] = sum(30 <= L["risk"] < 60 for L in cap)
@@ -250,7 +250,7 @@ def build(W, user, more=None):
         jemails.append(dict(e=e, n=len(caps), responded=sum(1 for j in caps if j["state"] in ("responded", "approved", "recaptured")),
                             waiting=len(waiting), days=max([j["days"] for j in waiting] or [0]),
                             reminders=max([j.get("reminders") or 0 for j in caps] or [0]),
-                            last=max([j.get("last_reminder") or "" for j in caps] or [""]), group=caps[0]["L"]["group"] if caps else ""))
+                            last=max([str(j.get("last_reminder") or "")[:10] for j in caps] or [""]), group=caps[0]["L"]["group"] if caps else ""))
     # upload check
     held = W.held("solar", items, S["exp_alerts"], w)
     # maps

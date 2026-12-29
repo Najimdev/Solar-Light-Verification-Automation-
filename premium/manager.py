@@ -23,6 +23,7 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
 PAGES = [("dashboard", "Dashboard", "home"), ("installation", "Installation", "lamp"), ("errors", "Errors", "alert"),
          ("monitoring", "Monitoring", "chart"), ("repairs", "Repairs", "flag")]
 OLD_DAYS = 14
+FAR = ("none", "draft", "returned", "submitted", "approved")
 
 
 # ------------------------------------------------------------------ written down when the admin publishes
@@ -53,6 +54,9 @@ def figures(W, D, info, project="solar"):
     for L in items:                         # a number typed in two communities: its other record belongs to the same lamp
         if L["id"] not in key_of and L["n"] is not None and str(L["n"]) in by_key:
             key_of[L["id"]] = by_key[str(L["n"])]["key"]
+        x = by_key.get(str(L["n"])) if L["n"] is not None else None
+        if x and FAR.index(L["stage"]) > FAR.index(x["stage"]):     # captured twice: the lamp is as far as its furthest record
+            x.update(stage=L["stage"], at=day((stages.get(L["id"]) or {}).get("at")))
     errors, seen = [], set()
     for L in items:
         if not L["released"] or L["id"] not in key_of:
@@ -95,15 +99,19 @@ def totals(fig):
 
 
 # ------------------------------------------------------------------ the filters at the top of every page
+def _num(s):
+    return s.isascii() and s.isdecimal() and len(s) <= 4
+
+
 class Filter:
     """Year, month, farmer group and community, from the page's address. They go along with every link."""
     def __init__(self, fig, args):
         pub = parse_day(fig["info"]["day"])
         self.year = args.get("year", str(pub.year))
         self.month = args.get("month", str(pub.month))
-        if not (self.year.isdigit() and 2000 <= int(self.year) <= 2100):
+        if not (_num(self.year) and 2000 <= int(self.year) <= 2100):
             self.year = ""
-        if not (self.month.isdigit() and 1 <= int(self.month) <= 12) or not self.year:
+        if not (_num(self.month) and 1 <= int(self.month) <= 12) or not self.year:
             self.month = ""
         groups = {x["group"] for x in fig["alloc"]} | {x["group"] for x in fig["lamps"]}
         comms = {x["comm"]: x["group"] for x in fig["lamps"]}

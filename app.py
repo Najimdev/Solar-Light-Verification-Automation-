@@ -220,8 +220,11 @@ def setup_page():
         team.KICK.set()
         if U.count():
             return redirect("/login")
-    if joining:
+        return auth_page("join", nobody=team.anyone_shared(LIVE_S))
+    if joining or request.args.get("join"):
         return auth_page("join")
+    if SHARED_DIR and request.method == "GET" and not request.args.get("first") and not LIVE_S.get("team_left"):
+        return auth_page("ask")                  # the app's folder is here but no team in it yet: only a person knows which of the two this is
     if request.method == "POST":
         f = request.form
         if f.get("password", "") != f.get("password2", ""):
@@ -619,7 +622,7 @@ def index():
                lazy_pages=[(k, v[0]) for k, v in LAZY.items() if k != "issues" or boxed],
                inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
                status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True),
-               pole_line=getattr(W, "pole_line", 0.35), pole_answers=len(D.q("select 1 from flagdec where code='photo_no_pole'")))
+               pole_line=getattr(W, "pole_line", 0.35), pole_answers=len(D.q("select 1 from flagdec where code='photo_no_pole' and state!='undone'")))
     mon = ctx["mon"]
     svisits = D.visits("solar")
     wcfg = S.get("warranty") or {}
@@ -804,6 +807,8 @@ def mphoto(vid):
 
 @app.route("/download/<path:name>")
 def download(name):
+    if getattr(CUR, "pub", None) is not None:                    # files made on this laptop are live work, not part of the published copy
+        abort(404)
     p = DATA / "exports" / Path(name).name
     if not p.exists():
         abort(404)
@@ -1246,14 +1251,14 @@ def api_just_email():
         eid = save_email(proj["key"], "Justification", g, "", "", subject, plain, rich, [str(xl)])
         for L in ls:
             D.set_just(L["id"], user(), project=L["proj"], lamp=L["num"], grp=L["group"], comm=L["comm"], kind="Justification required",
-                       what=L["issue"][2] if L["issue"] else "", state="waiting", email=eid, asked=date.today().isoformat())
+                       what=L["issue"][2] if L["issue"] else "", state="waiting", email=eid, asked=dbm.stamp())
     return ok(f"Email drafts made for {len(by_group)} group{'s' if len(by_group) > 1 else ''}, with the lamp sheet attached.", go="emails")
 
 
 @app.route("/api/just/answer", methods=["POST"])
 def api_just_answer():
     cap = request.form["cap"]
-    D.set_just(cap, user(), answer=request.form["answer"].strip(), answered=date.today().isoformat(), state="responded")
+    D.set_just(cap, user(), answer=request.form["answer"].strip(), answered=dbm.stamp(), state="responded")
     D.audit(user(), "justification answer added", f"{cap}: {request.form['answer'][:100]}")
     return ok("Answer saved.")
 
@@ -1287,7 +1292,7 @@ def api_just_remind():
     subject, plain, rich = mail.reminder(proj["name"], user(), g, [["Lamps to explain or recapture", len(js), oldest]], oldest, due_date(2))
     rid = save_email(proj["key"], "Reminder", g, "", "", subject, plain, rich)
     for j in js:
-        D.set_just(j["cap"], user(), reminders=(j.get("reminders") or 0) + 1, last_reminder=date.today().isoformat())
+        D.set_just(j["cap"], user(), reminders=(j.get("reminders") or 0) + 1, last_reminder=dbm.stamp())
     return ok(f"Reminder drafted for {g}.", go="emails", email=rid)
 
 
@@ -1311,7 +1316,7 @@ def api_answers():
         L = known.get(r["alert_id"])
         if L:
             D.set_just(L["id"], user(), project=L["proj"], lamp=L["num"], grp=L["group"], comm=L["comm"], answer=r["answer"],
-                       answered=date.today().isoformat(), state="recaptured" if r["recaptured"] else "responded")
+                       answered=dbm.stamp(), state="recaptured" if r["recaptured"] else "responded")
             n += 1
         else:
             miss += 1

@@ -146,12 +146,12 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 
 ## Team sharing (OneDrive)
 
-- [ ] Settings, Team sharing (admin): connect to a folder in your OneDrive; the app makes "Premium Project team" in it
-- [ ] Share that folder with a teammate in OneDrive; on their laptop, add it to their OneDrive, wait for it to sync, then connect to the same folder
+- [ ] Settings, Team sharing, Start sharing (admin): the folder that holds the app; the app makes "Premium Project team" in it
+- [ ] Add a person on Users, share that folder with them (Can edit); they double-click Premium Project in it once and get the sign-in page
 - [ ] Both laptops show in the list, with who is signed in and Online or Offline
 - [ ] An upload, a review or a flag decision on one laptop arrives on the other within a minute or two of OneDrive syncing (or press Share now on both)
-- [ ] When both change the same lamp, the later change wins; a user added on one laptop can sign in on the other
-- [ ] Email drafts, proof packs, check settings and a wipe stay on the laptop that made them
+- [ ] When both change the same lamp, the later change wins; a user added on the admin's laptop can sign in on the other
+- [ ] Email drafts, proof packs, the history and a wipe stay on the laptop that made them; the check settings come from the admin's laptop
 
 ## Backups
 
@@ -185,8 +185,7 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 
 - [ ] Settings, Troubleshooting shows the version, folders, sizes, Tesseract, team folder, the audit check and the last errors
 - [ ] Download details for support gives a text file with no farmer data; Check the database says whether it is whole
-- [ ] App updates: on the admin's laptop, Publish this version puts a signed copy in the team folder; on another laptop the page offers Install version ..., then close and reopen the app
-- [ ] A changed or unsigned update in the team folder is refused
+- [ ] App updates: put the new files in the shared folder; at its next start each laptop takes them once they are complete and load, else it stays on the version it has
 
 ## Speed and reliability (1.5)
 

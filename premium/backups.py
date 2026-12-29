@@ -12,13 +12,15 @@ them again.
   (the database can't be swapped while the app runs). The laptop keeps its own team link.
 """
 import json
+import secrets
 import shutil
+import socket
 import sqlite3
 import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from . import golive
+from . import golive, team
 
 KEEP_AUTO = 7
 PENDING = "restore_pending.zip"
@@ -142,7 +144,7 @@ def apply_pending(data_dir):
     if db.exists():
         try:
             con = sqlite3.connect(str(db))
-            keep = {k: v for k, v in con.execute("select key, value from settings where key in ('team_folder','team_device','team_seen')")}
+            keep = {k: v for k, v in con.execute("select key, value from settings where key in ('team_folder','team_device','team_seen','team_id')")}
             con.close()
         except sqlite3.Error:
             keep = {}
@@ -159,6 +161,17 @@ def apply_pending(data_dir):
     con = sqlite3.connect(str(db))
     for k, v in keep.items():
         con.execute("insert or replace into settings(key,value) values(?,?)", (k, v))
+    if "team_id" not in keep:
+        # another computer, or this one after it was emptied: a place of its own in the team folder, so the old laptop, if it
+        # still runs, never writes over this one's work
+        had = {k: json.loads(v) for k, v in con.execute("select key, value from settings where key in ('team_folder','team_device')")}
+        if had.get("team_folder"):
+            taken = {had.get("team_device")} | {p.name for p in (Path(had["team_folder"]) / "devices").glob("*")}
+            name, n = team.clean_name(socket.gethostname()), 1
+            while (name if n == 1 else f"{name[:36]}-{n}") in taken:
+                n += 1
+            con.execute("insert or replace into settings(key,value) values('team_device',?)", (json.dumps(name if n == 1 else f"{name[:36]}-{n}"),))
+            con.execute("insert or replace into settings(key,value) values('team_id',?)", (json.dumps(secrets.token_hex(8)),))
     # the admin's laptop put back on another computer: this one becomes the admin's laptop, and the old one gives way
     con.execute("update settings set value=? where key='team_lead_at'", (json.dumps(datetime.now().replace(microsecond=0).isoformat(sep=' ')),))
     # files are found where they were unpacked, even if the backup came from another laptop or data folder

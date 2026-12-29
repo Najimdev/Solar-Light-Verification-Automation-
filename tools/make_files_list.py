@@ -13,7 +13,7 @@ import launch  # noqa: E402
 
 
 def text():
-    return json.dumps(launch.app_files(ROOT), indent=0, sort_keys=True) + "\n"
+    return json.dumps(launch.app_files(ROOT, listed={}), indent=0, sort_keys=True) + "\n"
 
 
 if __name__ == "__main__":

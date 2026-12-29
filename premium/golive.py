@@ -87,7 +87,7 @@ def counts(store, keep_dbfiles=False):
                 continue
             out.append((label, db.execute(f"select count(*) from {table}").fetchone()[0]))
         if not keep_dbfiles:
-            out.append(("install dates", db.execute("select count(*) from install").fetchone()[0]))
+            out.append(("install dates", db.execute("select count(*) from install where coalesce(day,'')!=''").fetchone()[0]))
             out.append(("farmer names", db.execute("select count(*) from farmers").fetchone()[0]))
     return [(k, n) for k, n in out if n]
 

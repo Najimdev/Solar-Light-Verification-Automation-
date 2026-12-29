@@ -26,6 +26,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 NEEDED = ("app.py", "VERSION", "requirements.txt", "launch.py", "start.bat", "Premium Project.vbs", "premium/users.py", "solar/store.py",
           "templates/premium/index.html", "static/premium/premium.js")
+APP_DIRS = ("premium", "solar", "static", "templates", "tools")      # what belongs to the app. Anything else people keep in the folder is left alone.
+ROOT_FILES = {"VERSION", "requirements.txt", "README.md", "ACCEPTANCE.md", "Premium Project.vbs", "start.bat", "start.sh", "start_demo.bat", "start_demo.sh", "reset_password.bat", "make_review_pack.bat"}
+KINDS = {".py", ".html", ".css", ".js", ".json", ".png", ".jpg", ".svg", ".ico", ".woff", ".woff2", ".ttf", ".swmt"}
 SKIP_DIRS = {".git", ".github", "__pycache__", ".pytest_cache", "venv", ".venv", "data", "demo_files", "ui_shots", "tesseract", "tests", "docs", "Premium Project team"}
 ENTRY = ("start.bat", "Premium Project.vbs", "launch.py", "reset_password.bat")      # kept at a fixed place, so the desktop icon never breaks
 KEEP = 3                       # how many of the laptop's own copies stay
@@ -38,15 +41,28 @@ def root():
     return Path(base) if os.environ.get("SOLAR_ROOT") else Path(base) / "SolarLampVerification"
 
 
-def app_files(folder):
-    """{path: SHA-256} of the app's own files in a folder. Windows and Linux line ends count as the same."""
+def file_list(folder):
+    """The app's own list of files (FILES.json), or {} when it is not there or not whole."""
+    try:
+        want = json.loads((Path(folder) / "FILES.json").read_text(encoding="utf-8"))
+        return want if isinstance(want, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def app_files(folder, listed=None):
+    """{path: SHA-256} of the app's own files in a folder: never a spreadsheet or an export someone keeps beside them.
+    Windows and Linux line ends count as the same."""
     folder, out = Path(folder), {}
+    listed = file_list(folder) if listed is None else listed
     for d, dirs, names in os.walk(folder):
         dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS)
         for n in sorted(names):
             p = Path(d) / n
             rel = p.relative_to(folder).as_posix()
             if n.endswith((".pyc", ".db", ".part", ".tmp", ".log")) or n in ("desktop.ini", "FILES.json"):
+                continue
+            if rel not in listed and not (rel in ROOT_FILES or (p.suffix.lower() in KINDS and rel.split("/")[0] in APP_DIRS) or ("/" not in rel and p.suffix == ".py")):
                 continue
             data = p.read_bytes()
             if p.suffix.lower() in TEXT:
@@ -65,10 +81,7 @@ def whole(folder, files):
     miss = [n for n in NEEDED if n not in files]
     if miss:
         return f"{miss[0]} is missing"
-    try:
-        want = json.loads((Path(folder) / "FILES.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return ""
+    want = file_list(folder)
     miss = [n for n in want if n not in files]
     if miss:
         return f"{miss[0]} is missing"
@@ -76,20 +89,32 @@ def whole(folder, files):
     return f"{diff[0]} is not the version it should be" if diff else ""
 
 
-def write(path, text):
+def write(path, text, encoding="utf-8"):
     """Whole or not at all: a laptop switched off in the middle keeps the old file."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
+    tmp.write_text(text, encoding=encoding)
     os.replace(tmp, path)
 
 
 def read(path):
     try:
-        return Path(path).read_text(encoding="utf-8").strip()
-    except OSError:
+        data = Path(path).read_bytes()
+        return data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8").strip()
+    except (OSError, ValueError):
         return ""
+
+
+def move(src, dst, tries=10, wait=0.5):
+    """Rename a folder. On Windows a virus scanner can hold a new file for a moment, so it is tried a few times."""
+    for i in range(tries):
+        try:
+            return os.replace(src, dst)
+        except OSError:
+            if i == tries - 1:
+                raise
+            time.sleep(wait)
 
 
 def looks_like_app(folder):
@@ -101,7 +126,7 @@ def shared_folder(R):
     in OneDrive that holds the app beside a "Premium Project team" folder. "" when none can be found now."""
     if HERE != (R / "start").resolve():
         if looks_like_app(HERE):
-            write(R / "shared.txt", str(HERE))
+            write(R / "shared.txt", str(HERE), "utf-16")            # the encoding the desktop icon's script can read, whatever letters the path has
             return str(HERE)
         return ""
     last = read(R / "shared.txt")
@@ -115,7 +140,7 @@ def shared_folder(R):
             except OSError:
                 hit = None
             if hit:
-                write(R / "shared.txt", str(hit))
+                write(R / "shared.txt", str(hit), "utf-16")
                 return str(hit)
     return ""
 
@@ -198,13 +223,13 @@ def ready(R, shared, now=time.time):
         bad = loads(py, part)
         if bad:
             raise RuntimeError(bad)
+        (part / "ok").write_text("", encoding="utf-8")
+        shutil.rmtree(versions / bid, ignore_errors=True)
+        move(part, versions / bid)
     except Exception as e:                                           # noqa: BLE001
         shutil.rmtree(part, ignore_errors=True)
         note = f"The app in the shared folder could not be used ({e}). This laptop stays on the version it has." if have else f"The app could not be made ready: {e}"
         return have, cur, note
-    (part / "ok").write_text("", encoding="utf-8")
-    shutil.rmtree(versions / bid, ignore_errors=True)
-    os.replace(part, versions / bid)
     write(R / "current.txt", bid)
     (R / "waiting.txt").unlink(missing_ok=True)
     return versions / bid, bid, ""
@@ -248,8 +273,16 @@ def main(argv):
     if "--check" in argv:
         print(json.dumps({"app": str(app), "version": version, "build": bid, "shared": shared, "note": note}))
         return 0
+    try:
+        py = python_for(R, app, lambda t: say(R, t))
+    except (OSError, subprocess.SubprocessError) as e:               # no internet to fetch a package this version wants
+        py = R / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        if not py.exists():
+            say(R, f"The app could not be made ready: {e}")
+            return 1
+        note = note or "What the app needs could not be checked, because there is no internet. It started with what this laptop has."
+        py = str(py)
     env = dict(os.environ, SOLAR_SHARED=shared, SOLAR_BUILD=bid, SOLAR_NOTE=note)
-    py = python_for(R, app, lambda t: say(R, t))
     return subprocess.call([py, "app.py"], cwd=str(app), env=env)
 
 

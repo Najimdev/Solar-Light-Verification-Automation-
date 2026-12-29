@@ -150,3 +150,39 @@ def test_old_copies_are_cleared(pc):
         r = pc.start()
         time.sleep(0.02)
     assert r["version"] == "2.5" and len([d for d in (pc.root / "versions").iterdir() if d.is_dir()]) == launch.KEEP
+
+
+def test_a_file_someone_keeps_in_the_folder_is_never_part_of_the_app(pc):
+    one = pc.start()
+    (pc.shared / "Farmer payments 2026.xlsx").write_bytes(b"x")
+    (pc.shared / "exports").mkdir()
+    (pc.shared / "exports" / "all.zip").write_bytes(b"x")
+    (pc.shared / "premium" / "list.xlsx").write_bytes(b"x")
+    two = pc.start(pc.root / "start")
+    assert two["build"] == one["build"] and not two["note"] and not list((pc.root / "versions").rglob("*.xlsx")) and not list((pc.root / "versions").rglob("*.zip"))
+
+
+def test_a_folder_windows_holds_on_to_does_not_stop_the_start(pc, monkeypatch):
+    one = pc.start()
+    pc.release("2.1")
+    monkeypatch.setenv("SOLAR_PYTHON", sys.executable)
+    real, tries = os.replace, []
+
+    def held(src, dst):
+        if str(src).endswith(".part"):
+            tries.append(1)
+            raise PermissionError("Access is denied")
+        return real(src, dst)
+    monkeypatch.setattr(launch.os, "replace", held)
+    monkeypatch.setattr(launch.time, "sleep", lambda s: None)
+    app, bid, note = launch.ready(pc.root, str(pc.shared))
+    assert bid == one["build"] and "Access is denied" in note and len(tries) == 10
+    monkeypatch.setattr(launch.os, "replace", real)
+    assert launch.ready(pc.root, str(pc.shared))[1].startswith("2.1-")
+
+
+def test_a_folder_name_with_any_letters_is_read_back(pc, tmp_path):
+    assert launch.read(pc.root / "shared.txt") == ""
+    launch.write(pc.root / "shared.txt", "C:\\Users\\Adébáyọ̀\\OneDrive\\Premium Project", "utf-16")
+    assert launch.read(pc.root / "shared.txt").endswith("Premium Project") and "ọ̀" in launch.read(pc.root / "shared.txt")
+    assert (pc.root / "shared.txt").read_bytes()[:2] == b"\xff\xfe"         # what the .vbs opens as Unicode

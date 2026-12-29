@@ -42,6 +42,11 @@ STAGE_LABEL = {"none": "Not reviewed", "draft": "Reviewed", "submitted": "Awaiti
 BOARD = ["Open", "Repair booked", "Fixed", "Closed"]
 
 
+def stamp():
+    """Now, to the second. Team sharing keeps the later change, so a date alone would lose two changes on one day."""
+    return datetime.now().replace(microsecond=0).isoformat(sep=" ")
+
+
 def today():
     return date.today()
 
@@ -94,6 +99,8 @@ class DB:
         self.s = store
         self.db = store.db
         self.db.executescript(SCHEMA)
+        if "changed" not in [r[1] for r in self.db.execute("pragma table_info(just)")]:       # when a justification last changed, in any way
+            self.db.execute("alter table just add column changed text")
         if not self.db.execute("select 1 from projects where key='solar'").fetchone():
             self.db.execute("insert into projects(key,name,item,area,created) values('solar','Solar Light','lamp','Osun',?)", (iso(today()),))
         self.db.commit()
@@ -156,11 +163,12 @@ class DB:
 
     # ---- flag decisions (confirm = the issue stands; clear = not a problem)
     def flagdecs(self):
-        return {r["alert"]: r for r in self.q("select * from flagdec")}
+        return {r["alert"]: r for r in self.q("select * from flagdec where state!='undone'")}
 
     def decide_flag(self, alert, cap, code, state, by, lamp=""):
         if state == "undo":
-            self.run("delete from flagdec where alert=?", alert)
+            # kept as "undone", not deleted: otherwise the next round would bring the old decision back from a teammate
+            self.run("update flagdec set state='undone', by=?, at=? where alert=?", by, datetime.now().isoformat(timespec="seconds"), alert)
         else:
             assert state in ("confirmed", "cleared")
             self.run("insert or replace into flagdec(alert,cap,code,state,by,at) values(?,?,?,?,?,?)", alert, cap, code, state, by,
@@ -170,7 +178,7 @@ class DB:
     def learned(self):
         """Per check: (confirmed, cleared) counts from past decisions, used to weigh the risk score."""
         out = {}
-        for r in self.q("select code, state, count(*) n from flagdec group by code, state"):
+        for r in self.q("select code, state, count(*) n from flagdec where state!='undone' group by code, state"):
             c = out.setdefault(r["code"], [0, 0])
             c[0 if r["state"] == "confirmed" else 1] += r["n"]
         return out
@@ -178,14 +186,15 @@ class DB:
     # ---- install dates
     def install_dates(self, project="solar"):
         """Dates installed by lamp. One that can't be right (saved before the app refused them) counts as not set."""
-        return {r["lamp"]: r for r in self.q("select * from install where project=?", project) if not impossible_install(parse_day(r["day"]))}
+        return {r["lamp"]: r for r in self.q("select * from install where project=? and coalesce(day,'')!=''", project) if not impossible_install(parse_day(r["day"]))}
 
     def set_install(self, project, lamp, day, by, how="typed"):
         if day:
             self.run("insert or replace into install(project,lamp,day,by,at,how) values(?,?,?,?,?,?)", project, lamp, iso(day), by,
                      datetime.now().isoformat(timespec="seconds"), how)
         else:
-            self.run("delete from install where project=? and lamp=?", project, lamp)
+            # an empty date, not a deleted row: otherwise the next round would bring the old date back from a teammate
+            self.run("update install set day='', by=?, at=?, how=? where project=? and lamp=?", by, datetime.now().isoformat(timespec="seconds"), how, project, lamp)
         self.audit(by, "date installed set" if day else "date installed removed", f"lamp {lamp} {iso(day) if day else ''} ({how})")
 
     # ---- monitoring
@@ -246,13 +255,13 @@ class DB:
 
     def add_missue(self, project, lamp, rnd, state, problem, owner, by, visit=None, stage="Open"):
         i = self.run("insert into missues(project,lamp,round,state,problem,stage,owner,opened,updated,visit) values(?,?,?,?,?,?,?,?,?,?)",
-                     project, lamp, rnd, state, problem, stage, owner, iso(today()), iso(today()), visit)
+                     project, lamp, rnd, state, problem, stage, owner, iso(today()), stamp(), visit)
         self.audit(by, "monitoring issue opened", f"#{i} lamp {lamp}: {problem}")
         return i
 
     def move_missue(self, iid, stage, by):
         assert stage in BOARD
-        self.run("update missues set stage=?, updated=? where id=?", stage, iso(today()), iid)
+        self.run("update missues set stage=?, updated=? where id=?", stage, stamp(), iid)
         self.audit(by, "monitoring issue moved", f"#{iid} to {stage}")
 
     def followplan(self, project="solar"):
@@ -343,6 +352,7 @@ class DB:
         old = self.one("select * from just where cap=?", cap) or {"cap": cap}
         old.update(kw)
         old["by"] = by
+        old["changed"] = stamp()
         keys = [k for k in old if k != "cap"]
         self.run(f"insert or replace into just(cap,{','.join(keys)}) values(?{',?' * len(keys)})", cap, *[old[k] for k in keys])
 

@@ -419,3 +419,33 @@ def test_a_role_in_capitals_still_works(app):
     app.S.db.execute("update users set roles=null, role=' Admin '")
     app.S.db.commit()
     assert app.c.get("/").status_code == 200 and app.U.count(active_admins=True) == 1
+
+
+def test_two_lamps_on_one_spot_and_a_lamp_that_never_worked_are_flagged(app):
+    app.up("1_allocation_SAMPLE.xlsx")
+
+    def same(t):
+        rows = list(csv.reader(io.StringIO(t)))
+        h = rows[0]
+        la, lo, cond = h.index("Latitude"), h.index("Longitude"), h.index("Lamp current condition - Farmer feedback and self evaluation")
+        rows[2][la], rows[2][lo] = rows[1][la], rows[1][lo]
+        rows[3][cond] = "Bad - Not working"
+        b = io.StringIO()
+        csv.writer(b, lineterminator="\r\n").writerows(rows)
+        return b.getvalue()
+    app.up("s.zip", edited(app, INSTALL, same))
+    codes = Counter(a["code"] for L in app.W.items("solar")[0] for a in L["alerts"])
+    assert codes["pin_same_spot"] >= 2 and codes["lamp_condition_bad"] >= 1
+
+
+def test_final_approval_needs_the_flags_decided_and_the_lamp_submitted(app):
+    app.up("1_allocation_SAMPLE.xlsx")
+    app.up(INSTALL)
+    items = app.W.items("solar")[0]
+    flagged, clean = next(L for L in items if L["alerts"]), next(L for L in items if not L["alerts"])
+    for L, stage in ((flagged, "submitted"), (flagged, "approved"), (clean, "approved")):
+        r = app.c.post("/api/stage", data={"cap": L["id"], "stage": stage}).get_json()
+        assert not r["ok"], (L["num"], stage)
+    assert not app.D.stages()
+    assert app.c.post("/api/stage", data={"cap": clean["id"], "stage": "submitted"}).get_json()["ok"]
+    assert app.c.post("/api/stage", data={"cap": clean["id"], "stage": "approved"}).get_json()["ok"]

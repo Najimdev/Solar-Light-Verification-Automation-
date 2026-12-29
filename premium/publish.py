@@ -11,7 +11,7 @@ One copy is a folder  published/<id>/  in the data folder:
     templates.zip      the SW Maps templates of the projects, so the same checks can be read
 
 What clean() takes out: password hashes, sign-ins, every key and folder path, the history, email drafts. Names stay.
-Phone numbers become a code plus the last 4 digits; the same number gets the same code.
+Phone numbers become a code plus the last 4 digits; the same number gets the same code, also inside a remark or an answer.
 
 In the team folder the copy travels from the admin's laptop only, as two files with their SHA-256 in <id>.json:
 <id>-figures.gz for managers and <id>-full.zip for super admins. A laptop fetches them only when such a person signed in.
@@ -52,6 +52,27 @@ def phone_code(salt, phone):
     return "P-" + hmac.new(salt.encode(), digits.encode(), hashlib.sha256).hexdigest()[:6].upper() + " …" + digits[-4:]
 
 
+PHONE = re.compile(r"(?<![\w.])(?:(?:\+|00)?234[\s().-]{0,3}(?:0[\s().-]{0,3})?|0)[789](?:[\s().-]{0,3}\d){9}(?![\w-])|(?<![\w.])\+\d(?:[\s().-]{0,3}\d){8,13}(?![\w-])|(?<![\w.-])\d{10,16}(?![\w-])")
+# where people type freely; the names of the columns, in any table
+TYPED = {"comment", "sb_text", "answer", "note", "what", "problem", "owner", "damage", "feedback", "battery", "farmer", "household", "value", "uses", "name", "text"}
+SKIP = {"id", "key", "lamp", "num", "capture", "export", "row", "feature", "time", "day", "at", "lamp_typed", "photos", "ocr", "evidence"}
+
+
+def mask_phones(salt, text):
+    """A phone or account number someone typed inside a sentence becomes its code, the rest of the sentence stays. With no
+    salt (a SW Maps file read on a super admin's laptop, which never gets the salt) only the last 4 digits stay."""
+    return PHONE.sub(lambda m: phone_code(salt, m.group()) if salt else "…" + re.sub(r"\D", "", m.group())[-4:], text) if isinstance(text, str) else text
+
+
+def mask_all(salt, v):
+    """The same for everything inside a list or a dictionary, but for the numbers of lamps, records and dates."""
+    if isinstance(v, dict):
+        return {k: x if k in SKIP else mask_all(salt, x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return type(v)(mask_all(salt, x) for x in v)
+    return mask_phones(salt, v)
+
+
 def clean(db, salt):
     """Take everything private out of a copy of the database. Works on the copy only."""
     db.row_factory = sqlite3.Row
@@ -70,6 +91,13 @@ def clean(db, salt):
     if "contacts" in have:
         for r in db.execute("select email, phone from contacts").fetchall():
             db.execute("update contacts set phone=? where email=?", (phone_code(salt, r["phone"]), r["email"]))
+    for t in sorted(have & keep - {"uploads", "templates", "settings", "kept"}):
+        cols = [r[1] for r in db.execute(f"pragma table_info({t})") if r[1] in TYPED]
+        for r in db.execute(f"select rowid as rid, {', '.join(cols)} from {t}").fetchall() if cols else []:
+            for c in cols:
+                m = mask_phones(salt, r[c])
+                if m != r[c]:
+                    db.execute(f"update {t} set {c}=? where rowid=?", (m, r["rid"]))
     for t, col in (("uploads", "path"), ("templates", "path"), ("visits", "photo")):
         for r in db.execute(f"select id, {col} p from {t}").fetchall():
             name = re.split(r"[\\/]", r["p"] or "")[-1]                # the file's own name, never a folder of this laptop
@@ -134,10 +162,20 @@ class CopyWork(Work):
 
     def workspace(self, project="solar", progress=None):
         c = self.cache.get(project)
-        return c if c else super().workspace(project, progress)
+        if not c:
+            c = self.cache[project] = masked(super().workspace(project, progress))
+        return c
 
     def no_wait(self, on=True):
         self._tl.nowait = False
+
+
+def masked(w):
+    """What the checks read from the SW Maps files themselves, without the phone numbers typed in it. A new dictionary:
+    the figures of the moment may share the old one."""
+    def one(d):
+        return {k: v if k in SKIP or not isinstance(v, str) else mask_phones("", v) for k, v in d.items()}
+    return dict(w, res=dict(w["res"], captures=[one(c) for c in w["res"]["captures"]], alerts=[one(a) for a in w["res"]["alerts"]]))
 
 
 class Copy:
@@ -205,7 +243,7 @@ class Published:
                 # the figures are worked out from the copy itself, so what is published is what the copy holds
                 live = {p["key"]: W.workspace(p["key"]) for p in D.projects()}
                 cp = self._open(tmp, info, live)
-                fig = manager.figures(cp.W, cp.D, info)
+                fig = mask_all(salt, manager.figures(cp.W, cp.D, info))
                 info.update(manager.totals(fig))
                 # what the place list answered was kept while the copy was opened: write it into the copy
                 cp.S.db.close()
@@ -322,7 +360,7 @@ class Published:
         W.places = KeptPlaces(self.places if live is not None else None, KeptCache(S, "place")) if on else _NoPlaces()
         for k, c in (live or {}).items():
             # the checks just ran on these very files with these settings: keep their result instead of running them twice
-            W.cache[k] = dict(c, settings=W.settings(k))
+            W.cache[k] = masked(dict(c, settings=W.settings(k)))
             if on:
                 for cap in c["res"]["captures"]:
                     if cap["community_typed"].strip():
@@ -383,6 +421,10 @@ class Published:
         """The admin's laptop puts its newest copies in its own part of the team folder."""
         out = Path(mine) / "published"
         ids = [i["id"] for i in self.all()][:TEAM_KEEP]
+        if not ids and out.exists() and any(out.glob("*.json")) and not (out / "none.json").exists():
+            for f in out.glob("*"):                              # wiped before going live: the test figures must not stay with the managers
+                f.unlink(missing_ok=True)
+            (out / "none.json").write_text(json.dumps({"at": datetime.now().replace(microsecond=0).isoformat(sep=" ")}), encoding="utf-8")
         for i in ids:
             if (out / f"{i}.json").exists():
                 continue
@@ -409,6 +451,15 @@ class Published:
         if not src or not src.is_dir():
             return False
         names = sorted((f for f in src.glob("*.json") if ID.match(f.stem)), reverse=True)
+        if not names and (src / "none.json").exists():
+            with self.lock:
+                for i in self.all():
+                    self.figs.pop(i["id"], None)
+                    cp = self.open_.pop(i["id"], None)
+                    if cp:
+                        cp.S.db.close()                          # Windows can't delete a file that is still open
+                    shutil.rmtree(self.dir / i["id"], ignore_errors=True)
+            return False
         for f in names[:1]:
             pid, d = f.stem, self.dir / f.stem
             want = [f"{pid}-figures.gz"] + ([f"{pid}-full.zip"] if full else [])

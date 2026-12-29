@@ -8,7 +8,7 @@ link back is checked here: only this app's own pages, never an address from some
 """
 import re
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 
 KINDS = {"question": "Question", "problem": "Flag a problem", "request": "Request"}
 STATES = ("Open", "Answered", "Closed")
@@ -27,6 +27,18 @@ SHARED = [("issues", ("id",), ("updated",), (), True), ("issue_msgs", ("id",), N
 
 def now():
     return datetime.now().replace(microsecond=0).isoformat(sep=" ")
+
+
+def after(*times):
+    """Now, or one second after the latest of these times: another laptop's clock may be ahead, and an answer must still
+    come after the question it answers."""
+    best = datetime.now().replace(microsecond=0)
+    for t in times:
+        try:
+            best = max(best, datetime.fromisoformat(str(t)) + timedelta(seconds=1))
+        except ValueError:
+            pass
+    return best.isoformat(sep=" ")
 
 
 def safe_link(link):
@@ -52,7 +64,7 @@ class Issues:
 
     def _say(self, iid, u, side, text):
         self._x("insert into issue_msgs(id,issue,username,name,side,text,at) values(?,?,?,?,?,?,?)",
-                (secrets.token_hex(8), iid, u["username"], u.get("display_name") or u["username"], side, text, now()))
+                (secrets.token_hex(8), iid, u["username"], u.get("display_name") or u["username"], side, text, after(*[m["at"] for m in self._q("select at from issue_msgs where issue=?", (iid,))])))
 
     @staticmethod
     def _text(t):
@@ -81,7 +93,7 @@ class Issues:
         return iid
 
     def _state(self, iid, state):
-        self._x("update issues set state=?, updated=? where id=?", (state, now(), iid))
+        self._x("update issues set state=?, updated=? where id=?", (state, after(*[r["updated"] for r in self._q("select updated from issues where id=?", (iid,))]), iid))
 
     def reply(self, iid, u, text):
         self._say(iid, u, "asker", self._text(text))
@@ -105,7 +117,8 @@ class Issues:
         for m in self._q("select * from issue_msgs order by at, rowid"):
             msgs.setdefault(m["issue"], []).append(m)
         for r in rows:
-            r["msgs"] = msgs.get(r["id"], [])
+            r.update({k: str(v or "") for k, v in r.items()})      # it may have come from another laptop: a missing part is empty, never an error
+            r["msgs"] = [{k: str(v or "") for k, v in m.items()} for m in msgs.get(r["id"], [])]
             r["kind_name"] = KINDS.get(r["kind"], r["kind"])
             r["link"] = safe_link(r["link"])                       # checked again: it may have come from another laptop
             r["back"] = r["link"] + (("&" if "?" in r["link"] else "?") + "copy=" + r["copy"] if r["link"].startswith("/m/") and re.fullmatch(r"[\d-]+", r["copy"] or "") and "copy=" not in r["link"] else "")
@@ -121,4 +134,5 @@ class Issues:
                        "and m.at > coalesce((select s.at from issue_seen s where s.username=i.username and s.issue=i.id),''))", (username,))[0]["n"]
 
     def seen(self, username):
-        self._x("insert or replace into issue_seen(username,issue,at) select ?, id, ? from issues where username=?", (username, now(), username))
+        # seen up to the newest message that is here, not up to this laptop's clock
+        self._x("insert or replace into issue_seen(username,issue,at) select ?, i.id, coalesce((select max(m.at) from issue_msgs m where m.issue=i.id),'') from issues i where username=?", (username, username))

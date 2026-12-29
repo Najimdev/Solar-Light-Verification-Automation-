@@ -105,8 +105,9 @@ def roles_of(row):
 
 
 def role_for_old(roles):
-    """The one role a 1.9 laptop gets for this person: never more than what they hold."""
-    return next((k for k in ("admin", "reviewer") if k in roles), "viewer" if roles else "")
+    """The one role a 1.9 laptop gets for this person: never more than what they hold. With no role it is viewer too, because
+    1.9 lets a blank role change reviews; such a person also reaches 1.9 as switched off (premium/team.py)."""
+    return next((k for k in ("admin", "reviewer") if k in roles), "viewer")
 
 
 class Users:

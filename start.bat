@@ -13,7 +13,7 @@ if not defined PY (
   if /i not "%~1"=="--quiet" pause
   exit /b 1
 )
-!PY! launch.py
+!PY! launch.py %~2
 if errorlevel 1 if /i not "%~1"=="--quiet" pause
 exit /b
 )

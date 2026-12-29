@@ -37,7 +37,7 @@
 <table class="tbl small"><tr><th>What</th><th>This laptop</th><th>Other laptop</th><th></th></tr>
 {% for c in team_clashes %}<tr><td><b>{{ c.what }}</b><div class="muted">{{ c.key }}</div></td><td>{{ c.mine or '—' }}<div class="muted">{{ c.mine_by }}</div></td><td>{{ c.theirs or '—' }}<div class="muted">{{ c.theirs_by }} · {{ c.device }}</div></td>
 <td class="acts"><button type="button" class="small ghost" data-api="/api/team/clash" data-f-id="{{ c.id }}" data-f-keep="mine">Keep mine</button><button type="button" class="small ghost" data-api="/api/team/clash" data-f-id="{{ c.id }}" data-f-keep="theirs">Keep theirs</button></td></tr>{% endfor %}</table></section>{% endif %}
-<section class="card"><h2>{{ icon('info') }} What is shared</h2><p class="small muted">SW Maps files, reviews, approvals, monitoring answers, repairs, work lists, users, questions, published figures, check settings and who is online.</p></section>
+<section class="card"><h2>{{ icon('info') }} What is shared</h2><p class="small muted">SW Maps files, reviews, approvals, monitoring answers, repairs, work lists, users, questions, published figures, check settings and who is online.</p><p class="small muted">Whoever can open the shared folder can open these files, farmers' names and phone numbers too. Share it with the team only.</p></section>
 <section class="card"><h2>{{ icon('lock') }} What never leaves this laptop</h2><p class="small muted">Admin rights and password, keys, check results, history, backups, email drafts. Admin can only be given or removed on the admin's laptop.</p></section>
 </div>
 </section>

@@ -26,6 +26,8 @@ New here to check the code or the figures? Start with [docs/START-HERE-for-revie
 5. Optional but wanted: **Tesseract OCR**, so the lamp number is read from the photos (**Settings → Engines**), and the place list for the community check.
 6. Tried it out? **Settings → Before going live** wipes the test run after saving a backup zip; logins, projects, templates and settings stay.
 
+For a reviewer's own AI, double-click `make_review_pack.bat` after Publish to managers: it writes one zip in Documents with the code, the guide and the figures with made-up codes instead of names, lamp numbers and places. It makes no zip when a real value is left in it, and sends nothing.
+
 Forgot the admin password? On the admin's laptop, close the app and run `reset_password.bat`. Keep a backup of the admin's laptop on a USB disk (**Backups**): it is the only place Admin exists, and putting that backup back on another computer makes that one the admin's laptop.
 
 To try it with made-up data first, double-click `start_demo.bat`: it runs a separate sample copy on
@@ -40,7 +42,8 @@ One OneDrive folder holds the app and, beside it, `Premium Project team` with ev
 OneDrive: `launch.py` keeps a copy of its own on each laptop. At every start it takes whatever version is in the shared folder,
 newer or older, checks that it opens first, and stays on the version it has when it doesn't, when a file is still on its way or
 when the folder can't be found. To update everyone, replace the app's files in the shared folder; to go back, put the older ones
-there. Anyone who can edit the folder can change the app, so share it with the team only.
+there. Only the app's own files are taken; anything else kept in the folder is left alone. Anyone who can edit the folder can change
+the app, so share it with the team only.
 
 Each laptop keeps its own database and works offline. Every 20 seconds it writes its own work into its own folder there (only when
 something changed) and reads the others'; the later change wins. SW Maps files, reviews, monitoring answers, repairs, users,
@@ -61,6 +64,9 @@ A person can hold several roles and uses one at a time (switch under the name in
 makes a fixed copy of the figures; managers and super admins see that copy until the next one. It has no passwords, keys, folder
 paths or history, and phone numbers show as a code and the last 4 digits. Managers and super admins can Ask or flag from any page;
 the admin answers in the **Issue box**.
+
+The roles protect the screens, not the shared folder. Anyone who can open that folder can open the SW Maps files, with farmers' names
+and phone numbers, and the team's work, with scrambled passwords. Share it only with people who may see those.
 
 ## Acceptance
 

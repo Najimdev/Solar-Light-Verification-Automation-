@@ -46,7 +46,11 @@ def main():
     except ValueError as e:
         print(e, "Nothing was changed.")
         return 1
-    U.update(name, active=1)
+    if not U.get(name)["active"]:
+        if team.may_give_access(S):
+            U.update(name, active=1)
+        else:                                        # switched off by the admin: only the admin's laptop switches it on again
+            print(f"This login is switched off. Ask the admin to switch it on, on the admin's laptop, {team.lead(S)}.")
     if not U.count(active_admins=True):              # there must always be one admin, or nobody can get in
         if team.may_give_access(S):
             U.update(name, roles=["admin", *U.get(name)["roles"]])
@@ -55,7 +59,7 @@ def main():
         else:
             print(f"This laptop has no admin. That is right: access is given on the admin's laptop, {team.lead(S)}.")
     S.audit("reset_password.py", "password reset on this laptop", name)
-    print(f"Done. {name} can sign in with the new password.")
+    print(f"Done. {name} can sign in with the new password." if U.get(name)["active"] else "The new password is saved, for when the login is switched on again.")
     return 0
 
 

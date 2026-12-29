@@ -18,8 +18,9 @@ Ids are the same on every laptop because they come from the files' contents, and
 fingerprint (SHA-256), never by the laptop's own number. Something that can't be taken yet, because its file has
 not arrived, is tried again every round until it can.
 
-Admin never travels. A person who holds the Admin role is not written to the folder at all, and an admin found in
-someone else's share arrives without that role. Who may use the app, and in which roles, is taken from the admin's
+Admin never travels. A person who holds the Admin role is not written to the folder, and an admin found in someone
+else's share arrives without that role. The other way round it does work: when the admin's laptop takes Admin away or
+switches such a login off, that reaches every laptop (a line without password or role, only "off"). Who may use the app, and in which roles, is taken from the admin's
 laptop only; from any other laptop only a person's own new password counts.
 
 Not shared: email drafts (each person drafts and sends from their own Outlook), proof packs, the history, backups,
@@ -34,10 +35,11 @@ import shutil
 import socket
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from .monitor import FAULT
+from .db import BOARD
+from .monitor import FAULT, STATE_WORDS, said
 
 TEAM_DIR = "Premium Project team"
 MARKER = "PremiumProject-team.json"
@@ -55,7 +57,7 @@ SHARED = [
     ("install", ("project", "lamp"), ("at",), (), True),
     ("corrections", ("cap", "field"), ("at",), (), True),
     ("seals", ("cap",), ("at",), (), True),
-    ("just", ("cap",), ("asked", "answered", "last_reminder"), ("email",), True),
+    ("just", ("cap",), ("changed", "asked", "answered", "last_reminder"), ("email",), True),
     ("followplan", ("project", "round", "comm"), None, (), True),
     ("farmers", ("project", "lamp"), None, (), True),
     ("fieldmap", ("project", "template", "field"), None, (), True),
@@ -145,6 +147,11 @@ def choose_admins(S, U, keep, me_, who):
     if not ch:
         return False, "The team folder can't be found. Is OneDrive running?"
     keep = sorted(({x["username"] for x in ch["admins"]} & set(keep)) | {me_})
+    for un in keep:                                              # this laptop's list must show who is admin, wherever they work
+        u = U.get(un)
+        if u and "admin" not in u["roles"]:
+            U.update(un, roles=["admin", *u["roles"]])
+            U.log_role(un, who, "Stays Admin: chosen when the app was updated to 2.0")
     S.put("team_lead_at", now())
     S.put("team_lead", 1)
     _write_marker(S, admin_laptop=settings(S)["device"], admin_since=S.get("team_lead_at"), admins=keep, chosen_by=me_, admins_at=now())
@@ -201,6 +208,11 @@ def shared_version(shared):
         return (Path(shared) / "VERSION").read_text(encoding="utf-8").strip() if shared else ""
     except OSError:
         return ""
+
+
+def anyone_shared(S):
+    """Has another laptop's work arrived whole? Then there is nobody to sign in as yet, and waiting for OneDrive won't help."""
+    return any(_read(d) is not None for d in _others(S))
 
 
 def find_team(shared):
@@ -311,15 +323,30 @@ def _rows(S, table, keys, upload_sha):
 
 
 def _user_rows(S):
-    """The people as they travel. Anyone holding Admin stays home, with the password; "role" is what 1.9 understands."""
+    """The people as they travel: (rows, admins switched on again). Anyone holding Admin stays home, with the password.
+    "role" and "active" are what 1.9 understands (someone with no role is switched off there); "on" is the real switch.
+    An admin whose login was switched off goes as "off" only, so it stops on laptops that know them, too."""
     from .users import role_for_old, roles_of
-    out = []
-    for r in S.db.execute("select * from users"):
+    out, back, off = [], [], list(S.get("team_off") or [])
+    for r in S.db.execute("select * from users").fetchall():
         r = dict(r)
         roles = roles_of(r)
         if "admin" not in roles:
-            out.append({**{k: r.get(k) for k in USER_COLS}, "roles": json.dumps(roles), "role": role_for_old(roles)})
-    return out
+            out.append({**{k: r.get(k) for k in USER_COLS}, "roles": json.dumps(roles), "role": role_for_old(roles), "on": r.get("active"), "active": 1 if r.get("active") and roles else 0})
+            continue
+        if not is_lead(S):
+            continue
+        line = dict(username=r["username"], display_name=r["display_name"], created_at=r["created_at"], role="viewer", active=1 if r["active"] else 0, off_only=1,
+                    role_at=r.get("role_at"), changed_at=r.get("changed_at"))
+        if not r["active"]:
+            out.append(line)
+            if r["username"] not in off:
+                off.append(r["username"])
+        elif r["username"] in off:
+            back.append(line)
+    if off != (S.get("team_off") or []):
+        S.put("team_off", off)
+    return out, back
 
 
 def _write_if_new(path, data):
@@ -359,7 +386,7 @@ def write_share(S, D, data_dir, who="", version="", role=""):
         upx = {r["upload"]: dict(r) for r in S.db.execute("select * from uploadx")}
         dbf = {r["upload"]: r["kind"] for r in S.db.execute("select * from dbfiles")}
         tables = {t: _rows(S, t, k, upload_sha) for t, k, *_ in SHARED + EXTRA}
-        tables["users"] = _user_rows(S)
+        tables["users"], tables["users_back"] = _user_rows(S)
         checks = {r["key"]: json.loads(r["value"]) for r in S.db.execute("select key, value from settings") if r["key"] in CHECK_SETTINGS or r["key"].startswith("settings:")} \
             if is_lead(S) else {}
         admins = {} if lead(S) else {r["username"]: r["display_name"] for r in S.db.execute("select * from users") if "admin" in _roles(dict(r))}
@@ -408,12 +435,13 @@ def _roles(row):
 
 
 def merge_users(S, rows, device, lead_name):
-    """Take the people in another laptop's share. Admin never arrives, and nothing here changes a person who is admin on
-    this laptop. Roles, the name and on or off come from the admin's laptop only (from anyone while a team from 1.9 has
+    """Take the people in another laptop's share. Admin never arrives, and only the admin's laptop can take Admin away
+    from someone here or switch them off. Roles, the name and on or off come from the admin's laptop only (from anyone while a team from 1.9 has
     not chosen it yet); a new password counts from any laptop, because people choose their own where they sign in."""
     from .users import clean_roles, clean_username, role_for_old
     n = 0
     trusted = not lead_name or device == lead_name
+    from_lead = bool(lead_name) and device == lead_name
     dupes = [d for d in (S.get("team_dupes") or []) if d.get("device") != device]
     seen_admins = dict(S.get("team_admins_seen") or {})
     for r in rows:
@@ -426,11 +454,20 @@ def merge_users(S, rows, device, lead_name):
         roles = [x for x in raw if x != "admin"] or (["reviewer"] if "admin" in raw else [])
         cur = S.db.execute("select * from users where username=?", (un,)).fetchone()
         role_at, pw_at = r.get("role_at") or r.get("changed_at") or "", r.get("pw_at") or r.get("changed_at") or ""
+        on = 1 if (r["on"] if "on" in r else r.get("active")) else 0
+        plain = r.get("roles") is None                           # written by 1.9, which knows one role and one time per person
+        if r.get("off_only"):
+            if from_lead and cur is not None and (cur["created_at"] or "") == (r.get("created_at") or "") and _later(role_at, cur["role_at"] or cur["changed_at"]) and cur["active"] != on:
+                S.db.execute("update users set active=?, role_at=?, changed_at=? where username=?", (on, role_at, max(str(cur["changed_at"] or ""), str(r.get("changed_at") or "")), un))
+                if not on:
+                    S.db.execute("delete from sessions where username=?", (un,))
+                n += 1
+            continue
         if cur is None:
             if not trusted:
                 roles = []                                       # a person only that laptop knows: no access until the admin gives it
             S.db.execute(f"insert into users({','.join(USER_COLS)}) values({','.join('?' * len(USER_COLS))})",
-                         (un, r.get("display_name") or un, json.dumps(roles), role_for_old(roles), r.get("password_hash"), 1 if r.get("active") else 0, r.get("created_at"),
+                         (un, r.get("display_name") or un, json.dumps(roles), role_for_old(roles), r.get("password_hash"), on, r.get("created_at"),
                           r.get("must_change") or 0, r.get("last_login"), r.get("changed_at"), role_at, pw_at))
             n += 1
             continue
@@ -440,17 +477,22 @@ def merge_users(S, rows, device, lead_name):
             continue
         if _later(r.get("last_login"), cur.get("last_login")):
             S.db.execute("update users set last_login=? where username=?", (r["last_login"], un))
-        if "admin" in _roles(cur):
+        if "admin" in _roles(cur) and not from_lead:
             continue
         sets = {}
         was = cur.get("role_at") or cur.get("changed_at") or ""
-        if trusted and (_later(role_at, was) or (cur.get("roles") is None and role_at >= was)):       # this laptop ran 1.9, which kept one plain role
+        if plain and cur.get("roles") is not None and r.get("role") == cur.get("role") and on == (1 if cur["active"] and _roles(cur) else 0):
+            pass                                                 # 1.9 shows a manager as viewer: the same as it was sent, so nothing was changed there
+        elif trusted and (_later(role_at, was) or (cur.get("roles") is None and role_at >= was)):       # this laptop ran 1.9, which kept one plain role
             roles = clean_roles(roles)
-            sets.update(roles=json.dumps(roles), role=role_for_old(roles), active=1 if r.get("active") else 0, display_name=r.get("display_name") or un, role_at=role_at)
-        if r.get("password_hash") and _later(pw_at, cur.get("pw_at") or cur.get("changed_at")):
+            sets.update(roles=json.dumps(roles), role=role_for_old(roles), active=on, display_name=r.get("display_name") or un, role_at=role_at)
+        newer = _later(pw_at, cur.get("changed_at") if plain else cur.get("pw_at") or cur.get("changed_at"))       # 1.9 has one time for both parts
+        if r.get("password_hash") and newer and "admin" not in _roles(cur):
             sets.update(password_hash=r["password_hash"], must_change=r.get("must_change") or 0, pw_at=pw_at)
         if sets:
             sets["changed_at"] = max(str(cur.get("changed_at") or ""), str(r.get("changed_at") or ""))
+            if "password_hash" in sets and (cur.get("changed_at") or "") >= (r.get("changed_at") or ""):
+                sets["changed_at"] = _next_second(sets["changed_at"])              # so a 1.9 laptop takes the two parts put together
             S.db.execute(f"update users set {', '.join(k + '=?' for k in sets)} where username=?", (*sets.values(), un))
             if sets.get("active") == 0 or ("password_hash" in sets and sets["password_hash"] != cur["password_hash"]):
                 S.db.execute("delete from sessions where username=?", (un,))
@@ -472,6 +514,35 @@ def _clash_schema(S):
                  "kept text, device text, at text, state text default 'open')")
 
 
+def _next_second(t):
+    try:
+        return (datetime.fromisoformat(str(t)) + timedelta(seconds=1)).isoformat(sep=" ")
+    except ValueError:
+        return t
+
+
+def _wins(table, r, mine, keys, tcols):
+    """Is the other laptop's row the one to keep? The later change wins. Two changes in one second: every laptop picks the
+    same one, by comparing what they say. 1.9 wrote only the day for repairs and answers, so there a repair that is
+    further along, or an answer where this laptop has none, counts as later than a change of the same day."""
+    a, b = _when(r, tcols), _when(mine, tcols)
+    if _later(a, b):
+        return True
+    if len(a) == 10 and b[:10] == a:
+        if table == "missues":
+            return _step(r) > _step(mine)
+        if table == "just":
+            return bool(r.get("answer")) and not mine.get("answer")
+    if a and a == b and (table in CLASH_TABLES or table == "issues"):
+        what = [k for k in sorted(r) if k not in keys and k not in QUIET and k != UPLOAD_COLS.get(table)]
+        return [str(r[k] if r[k] is not None else "") for k in what] > [str(mine.get(k) if mine.get(k) is not None else "") for k in what]
+    return False
+
+
+def _step(r):
+    return BOARD.index(r.get("stage")) if r.get("stage") in BOARD else -1
+
+
 def _minutes_apart(a, b):
     try:
         return abs((datetime.fromisoformat(str(a).replace("T", " ")) - datetime.fromisoformat(str(b).replace("T", " "))).total_seconds()) / 60
@@ -479,7 +550,7 @@ def _minutes_apart(a, b):
         return 1e9
 
 
-def merge_table(S, table, keys, tcols, skip, insert, rows, sha_upload, since="", device="", left=None):
+def merge_table(S, table, keys, tcols, skip, insert, rows, sha_upload, since="", device="", left=None, old=False):
     """Take one table's rows. When this laptop changed the same row since it last shared, and the other change is
     within half an hour and says something different, the later change is kept (so every laptop agrees) and both
     are written down as a clash for a person to choose on the Team sharing page."""
@@ -509,6 +580,8 @@ def merge_table(S, table, keys, tcols, skip, insert, rows, sha_upload, since="",
                 r.update(state="missing", problem=FAULT["missing"])
         where = " and ".join(f"{k} is ?" for k in keys)
         cur = S.db.execute(f"select * from {table} where {where}", [r[k] for k in keys]).fetchone()
+        if table == "visits" and old and cur is not None and cur["state"] == "missing" and r.get("state") == "stolen" and not said(dict(STATE_WORDS)["stolen"], str(r.get("damage") or "").lower())[0]:
+            r["state"] = "missing"                               # 1.9 sends its own word for it along with every answer
         if cur is None:
             if not insert:
                 if left is not None and _when(r, tcols or ()):
@@ -516,7 +589,7 @@ def merge_table(S, table, keys, tcols, skip, insert, rows, sha_upload, since="",
                 continue
             S.db.execute(f"insert into {table}({','.join(r)}) values({','.join('?' * len(r))})", list(r.values()))
             n += 1
-        elif tcols and _later(_when(r, tcols), _when(dict(cur), tcols)):
+        elif tcols and _wins(table, r, dict(cur), keys, tcols):
             mine = dict(cur)
             sets = {k: v for k, v in r.items() if k not in keys}
             differs = [k for k, v in sets.items() if k not in QUIET and str(mine.get(k) or "") != str(v or "")]
@@ -531,12 +604,27 @@ def merge_table(S, table, keys, tcols, skip, insert, rows, sha_upload, since="",
     return n
 
 
+def _sound(pay):
+    """The share with anything of the wrong kind left out, so one damaged line never stops the rest."""
+    def lines(v, *text):
+        plain = (str, int, float, type(None))
+        return [r for r in (v if isinstance(v, list) else []) if isinstance(r, dict) and all(isinstance(x, plain) for x in r.values()) and all(isinstance(r.get(k), str) and r[k] for k in text)]
+    tables = pay.get("tables") if isinstance(pay.get("tables"), dict) else {}
+    need = {"issues": ("id", "username", "at"), "issue_msgs": ("id", "issue", "at"), "users": ("username",), "users_back": ("username",)}
+    out = dict(pay, tables={str(k): lines(v, *need.get(k, ())) for k, v in tables.items()})
+    out["uploads"] = [u for u in lines(pay.get("uploads"), "sha", "name", "kind") if re.fullmatch(r"[0-9a-f]{64}", u["sha"])]
+    out["templates"] = lines(pay.get("templates"), "project", "name", "file")
+    for k in ("checks", "admins"):
+        out[k] = pay[k] if isinstance(pay.get(k), dict) else {}
+    return out
+
+
 def _read(d):
     """A laptop's share, or None while OneDrive is still bringing it in."""
     try:
         with gzip.open(d / "work.json.gz", "rt", encoding="utf-8") as f:
             pay = json.load(f)
-        return pay if isinstance(pay, dict) else None
+        return _sound(pay) if isinstance(pay, dict) else None
     except (OSError, ValueError, EOFError):
         return None
 
@@ -554,8 +642,11 @@ def take_users(S):
             pay = _read(d)
             if pay:
                 with S.lock:
-                    n += merge_users(S, (pay.get("tables") or {}).get("users") or [], d.name, lead(S))
-                    S.db.commit()
+                    try:
+                        n += merge_users(S, (pay.get("tables") or {}).get("users") or [], d.name, lead(S))
+                        S.db.commit()
+                    except Exception:                            # noqa: BLE001  (one laptop's damaged list never stops a sign-in)
+                        S.db.rollback()
     return n
 
 
@@ -563,22 +654,36 @@ def take(S, D, W, data_dir, who=""):
     """Read every other laptop's share and take what is new. Returns a list of (laptop, changes)."""
     seen = S.get("team_seen") or {}
     works = _works_here(S)
+    bad, now_bad = S.get("team_bad") or {}, {}
     report = []
     for d in _others(S):
         st = (d / "work.json.gz").stat()
-        stamp = f"{st.st_mtime}-{st.st_size}" + ("" if works else "-people")
+        stamp = f"2.0-{st.st_mtime}-{st.st_size}" + ("" if works else "-people")       # a share 1.9 already read is read once more: it left things out
         if seen.get(d.name) == stamp:
             continue
         pay = _read(d)
         if pay is None:
             continue                       # OneDrive is still bringing it in: try again next time
         left = []
-        n = _take_one(S, D, W, data_dir, d, pay, who, works, left)
+        try:
+            n = _take_one(S, D, W, data_dir, d, pay, who, works, left)
+        except OSError:
+            raise
+        except Exception:                  # noqa: BLE001  (one laptop's damaged work never stops the others, or this one's own share)
+            with S.lock:
+                S.db.rollback()
+            if bad.get(d.name) != stamp:
+                import logging
+                logging.getLogger("premium").exception("the work of %s could not be read", d.name)
+            now_bad[d.name] = stamp
+            continue
         if not left:                       # everything in it was taken; otherwise it is read again next round
             seen[d.name] = stamp
         if n:
             report.append((d.name, n))
     S.put("team_seen", seen)
+    if now_bad != bad:
+        S.put("team_bad", now_bad)
     return report
 
 
@@ -588,9 +693,10 @@ PEOPLE_TABLES = ("rolelog", "issues", "issue_msgs")              # all a manager
 def _take_one(S, D, W, data_dir, d, pay, who, works=True, left=None):
     n = 0
     left = [] if left is None else left
+    old = str(pay.get("version") or "1").startswith("1")
     tables = pay.get("tables") or {}
     with S.lock:
-        n += merge_users(S, tables.get("users") or [], d.name, lead(S))
+        n += merge_users(S, [*(tables.get("users") or []), *(tables.get("users_back") or [])], d.name, lead(S))
         for un, name in (pay.get("admins") or {}).items():
             sa = S.get("team_admins_seen") or {}
             if not lead(S) and sa.get(un) != name:
@@ -604,7 +710,7 @@ def _take_one(S, D, W, data_dir, d, pay, who, works=True, left=None):
     new_monitoring = []
     if d.name == lead(S):                  # the limits of the checks are the admin's, so every laptop counts the same
         for k, v in (pay.get("checks") or {}).items():
-            if (k in CHECK_SETTINGS or re.fullmatch(r"settings:[a-z0-9-]{1,40}", k)) and S.get(k) != v:
+            if (k in CHECK_SETTINGS or re.fullmatch(r"settings:[a-z0-9-]{1,40}", k)) and S.get(k) != v and (S.get(k) is None or type(S.get(k)) is type(v)):
                 S.put(k, v)
                 n += 1
     # files first: uploads matched by fingerprint
@@ -674,7 +780,7 @@ def _take_one(S, D, W, data_dir, d, pay, who, works=True, left=None):
         since = S.get("team_last") or ""
         for table, keys, tcols, skip, insert in SHARED + EXTRA:
             if table not in PEOPLE_TABLES:
-                n += merge_table(S, table, keys, tcols, skip, insert, tables.get(table, []), sha_upload, since, d.name, left)
+                n += merge_table(S, table, keys, tcols, skip, insert, tables.get(table, []), sha_upload, since, d.name, left, old)
         S.db.commit()
     if n:
         W.invalidate()
@@ -767,7 +873,8 @@ def _sync(S, D, W, data_dir, who, version, role, pub):
         S.put("team_error", f"Could not reach the team folder ({e}).")
         return False, S.get("team_error")
     S.put("team_last", now())
-    S.put("team_error", "")
+    stuck = ", ".join(sorted(S.get("team_bad") or {}))
+    S.put("team_error", f"The work of {stuck} can't be read. Everything else is shared. On that laptop, close the app and start it again." if stuck else "")
     import logging
     if got:
         logging.getLogger("premium").info("team sharing: %s", ", ".join(f"{n} changes from {name}" for name, n in got))
