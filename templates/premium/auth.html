@@ -1,11 +1,13 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>{{ {'login': 'Log in', 'setup': 'Welcome', 'password': 'Choose your password'}[mode] }} · {{ app_name }} · ofi</title>
+<title>{{ {'login': 'Log in', 'setup': 'Welcome', 'password': 'Choose your password', 'none': 'No access yet', 'join': 'Joining your team', 'ask': 'Welcome'}[mode] }} · {{ app_name }} · ofi</title>
 <link rel="icon" href="/static/brand/logo.png">
 <link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
-<style>.authcard h1{margin:0 0 4px}.authcard .authsub{margin:0 0 14px}.authmsg{background:var(--bad-l);color:var(--bad);border-radius:10px;padding:9px 12px;font-size:13px;margin:0 0 12px}</style>
+<style>.button.wide{width:100%;justify-content:center;padding:11px;box-sizing:border-box}.authcard h1{margin:0 0 4px}.authcard .authsub{margin:0 0 14px}.authmsg{background:var(--bad-l);color:var(--bad);border-radius:10px;padding:9px 12px;font-size:13px;margin:0 0 12px}
+.joinbar{height:5px;border-radius:4px;background:var(--line);overflow:hidden;margin:6px 0 14px}.joinbar i{display:block;height:100%;width:38%;border-radius:4px;background:linear-gradient(90deg,var(--plum),var(--orange));animation:joinrun 1.8s ease-in-out infinite alternate}@keyframes joinrun{from{transform:translateX(0)}to{transform:translateX(163%)}}
+.joinhelp{background:var(--orange-l);color:#7A3F0C;border-radius:12px;padding:12px 16px;font-size:13px;margin:14px 0;text-align:left}.joinhelp ol{margin:6px 0 0;padding-left:18px}@media (prefers-reduced-motion:reduce){.joinbar i{animation:none}}</style>
 </head>
 {# The card app's log-in page: ofi logo, the app's name, a white card on the ofi purple. #}
 <body class="public">
@@ -34,6 +36,27 @@
 <button class="primary wide">Create account and open</button>
 </form>
 <p class="muted small">Data stays on this computer.</p>
+<p class="muted small">Was this app's folder shared with you? Then don't create an account. Wait for the green tick on the folder in OneDrive, and <a href="/setup">try again</a>.</p>
+{% elif mode == 'ask' %}
+<h1>Welcome to {{ app_name }}</h1>
+<p class="muted authsub">Did someone share this folder with you?</p>
+<a class="button primary wide" href="/setup?join=1">Yes, join my team</a>
+<a class="button wide" style="margin-top:10px" href="/setup?first=1">No, I am the first person and the admin</a>
+<p class="muted small">Not sure? Choose Yes. Nothing is made until you say you are the first.</p>
+{% elif mode == 'join' %}
+<h1>Joining your team…</h1>
+{% if nobody %}<p class="muted authsub">This laptop is in the team folder, but there is no login for you yet. Ask your admin to add you under Users. The sign-in page then opens by itself.</p>
+{% else %}<p class="muted authsub">OneDrive is still bringing the team folder to this laptop. Keep this tab open. The sign-in page opens by itself.</p>{% endif %}
+<div class="joinbar" aria-hidden="true"><i></i></div>
+<p class="small" role="status">Trying again in <b data-joinsec>8</b> seconds…</p>
+<div class="joinhelp"{{ " hidden" if nobody }}><b>Taking long?</b><ol><li>Is OneDrive signed in on this laptop?</li><li>Does the shared folder show a green tick?</li><li>Was the folder shared with Can edit?</li></ol></div>
+<p class="muted small"><a href="/setup">Start again</a></p>
+<p class="muted small">Version {{ version }}</p>
+<script>var n = 8; setInterval(function () { n--; if (n <= 0) { n = 0; location.replace(location.pathname + location.search); } document.querySelector("[data-joinsec]").textContent = Math.max(n, 0); }, 1000);</script>
+{% elif mode == 'none' %}
+<h1>No access yet</h1>
+<p class="muted authsub">Your login works, but no access is set for it. Ask an admin to choose one for you.</p>
+<p class="muted small">Signed in as {{ u.display_name if u else '' }} · <a href="/logout">Log out</a></p>
 {% else %}
 <h1>Choose your password</h1>
 <p class="muted authsub">{% if u and u.must_change %}An admin set a password for you. Choose your own before you carry on.{% else %}Change your password.{% endif %}</p>

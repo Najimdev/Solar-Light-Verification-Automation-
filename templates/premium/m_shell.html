@@ -1,0 +1,44 @@
+{% from "premium/_icons.html" import icon %}{% from "premium/sicons.html" import si %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title or 'Dashboard' }} · {{ app_name }}</title>
+<link rel="icon" href="/static/brand/logo.png">
+<link rel="stylesheet" href="/static/premium/style.css?v={{ version }}">
+<link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
+<link rel="stylesheet" href="/static/premium/premium.css?v={{ version }}">
+<link rel="stylesheet" href="/static/premium/layout.css?v={{ version }}">
+<link rel="stylesheet" href="/static/premium/access.css?v={{ version }}">
+{% block head %}{% endblock %}</head>
+<body class="app mapp" data-me="{{ me.username }}">
+<a class="skiplink" href="#content">Skip to the page</a>
+{% set SI = ['lamp','chart','chat','eye'] %}
+<aside class="side" id="side" aria-label="Main menu"><script>try { if (localStorage.getItem("pp-side-pin") === "1") { document.currentScript.parentNode.classList.add("pinned"); document.body.classList.add("side-pinned"); } } catch (e) {}</script><div class="side-inner">
+  <div class="brandrow"><a class="brand" href="/" title="Solar Light home"><span class="logo"><img src="/static/brand/logo.png" alt="ofi"></span><span class="brandtext lbl"><b>{{ app_name }}</b><small>Solar Light</small></span></a>
+  <button type="button" class="iconbtn sidepin" data-side-pin title="Keep the menu open" aria-label="Keep the menu open" aria-pressed="false">{{ icon('pin', 16) }}</button>
+  <button type="button" class="iconbtn sideclose" data-side-close title="Close the menu" aria-label="Close the menu">{{ icon('x', 16) }}</button></div>
+  <nav aria-label="Pages">{% for k, t, ic in pages %}<a href="{{ f.url(k) if f else '/m/' ~ k }}" title="{{ t }}" class="{{ 'on' if k == page }}"{% if k == page %} aria-current="page"{% endif %}>{{ si(ic) if ic in SI else icon(ic) }}<span class="lbl">{{ t }}</span></a>
+  {% endfor %}{% if view_only and real_role == 'manager' %}<a href="/m/questions" title="My questions" class="{{ 'on' if page == 'questions' }}"{% if page == 'questions' %} aria-current="page"{% endif %}>{{ si('chat') }}<span class="lbl">My questions</span>{% if news %}<span class="pill">{{ news }}</span>{% endif %}</a>
+  {% else %}<a href="/" title="Back to the app">{{ icon('left') }}<span class="lbl">Back to the app</span></a>{% endif %}</nav>
+  {% include "premium/_me.html" %}
+</div></aside>
+<div class="sidescrim" data-side-close hidden></div>
+<div class="shell">
+{% if real_role != 'manager' %}<div class="viewbar">{{ si('eye',16) }}<b>{{ 'Super admin · view only' if real_role == 'superadmin' else 'A manager page, as managers see it' }}</b><span>As last published. Nothing can be changed.</span></div>{% endif %}
+<header class="topbar">
+  <button type="button" class="iconbtn menubtn" data-side-open aria-controls="side" aria-expanded="false" aria-label="Open the menu">{{ icon('menu') }}</button>
+  <nav class="crumbs" aria-label="You are here"><ol><li><a href="/">{{ icon('home',16) }}<span>Solar Light</span></a></li><li><span aria-current="page" class="here">{{ title or 'Dashboard' }}</span></li></ol></nav>
+  <div class="topacts">
+    {% if f %}<form class="mfind" action="/m/find" role="search">{% for k, v in f.args().items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% if copy %}<input type="hidden" name="copy" value="{{ copy }}">{% endif %}{{ icon('search',16) }}<input type="search" name="q" value="{{ q or '' }}" placeholder="Find a lamp or page" aria-label="Find a lamp or page"></form>{% endif %}
+    {% if view_only %}<button type="button" class="askbtn" data-ask>{{ si('chat',16) }}<span>Ask or flag</span></button>{% endif %}
+    {% if figures %}<span class="syncchip ok figchip" title="Published by {{ figures.by }}"><i></i><span>Figures as of {{ figures.at|nicedate }}, {{ figures.at[11:16] }}</span></span>{% endif %}
+    {% if view_only and real_role == 'manager' %}<div class="notif"><button type="button" class="iconbtn bell" data-mbell aria-expanded="false" title="What is new">{{ icon('bell') }}{% if news %}<span class="pill">{{ news }}</span>{% endif %}</button>
+      <div class="notifpanel" data-mbell-panel hidden><div class="nphead"><b>What is new</b></div>{% if news %}<ul class="nplist"><li><a href="/m/questions">{{ si('chat',16) }}<span><b>{{ news }} answer{{ 's' if news != 1 }}</b> to your questions</span></a></li></ul>{% else %}<div class="npempty">{{ icon('check',22) }}<b>You're all caught up</b><small>Answers to your questions show here.</small></div>{% endif %}</div></div>{% endif %}
+  </div>
+</header>
+<main class="main" id="content" tabindex="-1">{% block main %}{% endblock %}</main>
+</div>
+<div class="loadbar" aria-hidden="true"></div>
+<div class="toasts" role="status" aria-live="polite" data-toasts></div>
+{% if view_only %}{% include "premium/_ask.html" %}{% endif %}
+<script src="/static/premium/side.js?v={{ version }}"></script>
+<script src="/static/premium/access.js?v={{ version }}"></script>
+</body></html>

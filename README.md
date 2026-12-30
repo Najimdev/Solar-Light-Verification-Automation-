@@ -15,14 +15,20 @@ listens on `127.0.0.1`, so nothing leaves the laptop. It covers the whole projec
 Emails are drafted in the premium mail design of the prepaid card app and opened in Outlook as unsent
 drafts. Nothing is ever sent by the app.
 
+New here to check the code or the figures? Start with [docs/START-HERE-for-reviewers.md](docs/START-HERE-for-reviewers.md).
+
 ## Run it
 
-1. Install **Python 3.10+** (tick "Add Python to PATH" on Windows).
-2. Optional but wanted: **Tesseract OCR**, so the lamp number is read from the photos. Install it from the app's **Settings → Engines** page (official installer link, a zip of a Tesseract-OCR folder, or a shared folder).
-3. Double-click `start.bat` once. It puts a **Premium Project** icon on the desktop and in the Start menu, which opens the app from then on with no black window. The first run installs the packages (two are new in this version: reportlab for the PDFs and pyzipper for the locked archive).
-4. The first start asks for the first **admin login**. Add the other users under **Settings → Users** (Admin, Reviewer, Viewer). Logins stay on this laptop. Forgot the admin password? Close the app and run `reset_password.bat`.
-5. **Settings → Engines → Place list**: download the list of Nigerian places once for the community check.
+1. Install **Python 3.10+** on each laptop (tick "Add Python to PATH" on Windows).
+2. Put this whole folder in one OneDrive folder, for example `OneDrive\Premium Project`, and double-click **Premium Project** (`Premium Project.vbs`) there once. It makes the laptop's own copy of the app, checks that it opens, and puts a **Premium Project** icon on the desktop. The first start installs the packages and takes a few minutes; after that it also starts without internet.
+3. The first start asks whether someone shared the folder with you. Choose **No, I am the first person and the admin** and make the login. That laptop becomes the admin's laptop.
+4. **Settings → Team sharing → Start sharing**, then add people under **Users** and share the OneDrive folder with them (Can edit). They double-click **Premium Project** in it once: their laptop joins by itself and opens the sign-in page.
+5. Optional but wanted: **Tesseract OCR**, so the lamp number is read from the photos (**Settings → Engines**), and the place list for the community check.
 6. Tried it out? **Settings → Before going live** wipes the test run after saving a backup zip; logins, projects, templates and settings stay.
+
+For a reviewer's own AI, double-click `make_review_pack.bat` after Publish to managers: it writes one zip in Documents with the code, the guide and the figures with made-up codes instead of names, lamp numbers and places. Anything in the figures that is not a code, a date, a count or one of the app's own words stops it, and it sends nothing.
+
+Forgot the admin password? On the admin's laptop, close the app and run `reset_password.bat`. Keep a backup of the admin's laptop on a USB disk (**Backups**): it is the only place Admin exists, and putting that backup back on another computer makes that one the admin's laptop.
 
 To try it with made-up data first, double-click `start_demo.bat`: it runs a separate sample copy on
 port 5058 with its own data folder, and writes six sample files into `demo_files` to upload in order.
@@ -32,11 +38,35 @@ to move it. Keep it off OneDrive. Data from the earlier Solar Lamp Verification 
 
 ## Working as a team
 
-Settings, Team sharing connects each laptop to one shared OneDrive folder. Each laptop keeps its own database and works
-offline; every minute it writes its own work into its own folder there and reads the others' (the later change wins).
-Uploads, templates, reviews, flags, dates, answers, users, assignments and contacts are shared. Email drafts, proof
-packs, check settings and a wipe are not. App updates go through the same folder, signed by the admin's laptop
-(Ed25519), so only that laptop can push code to the others. Keep the folder private to the team.
+One OneDrive folder holds the app and, beside it, `Premium Project team` with everyone's work. No laptop runs the app from
+OneDrive: `launch.py` keeps a copy of its own on each laptop. At every start it takes whatever version is in the shared folder,
+newer or older, checks that it opens first, and stays on the version it has when it doesn't, when a file is still on its way or
+when the folder can't be found. To update everyone, replace the app's files in the shared folder; to go back, put the older ones
+there. Only the app's own files are taken; anything else kept in the folder is left alone. Anyone who can edit the folder can change
+the app, so share it with the team only.
+
+Each laptop keeps its own database and works offline. Every 20 seconds it writes its own work into its own folder there (only when
+something changed) and reads the others'; the later change wins. SW Maps files, reviews, monitoring answers, repairs, users,
+questions, check limits and the published figures travel. Admin never does: access is given, and figures are published, on the
+admin's laptop only. Email drafts, proof packs, the history, backups and a wipe stay on the laptop.
+
+## Who sees what
+
+| Role | Sees | Changes |
+| --- | --- | --- |
+| Admin | everything, live | everything; on the admin's laptop also access and publishing |
+| Reviewer | the working pages, live | reviews, emails, monitoring |
+| Viewer | the working pages, live | nothing |
+| Super admin | every page, as last published | nothing |
+| Manager | five report pages, as last published | nothing |
+
+A person can hold several roles and uses one at a time (switch under the name in the side menu). **Settings → Publish to managers**
+makes a fixed copy of the figures; managers and super admins see that copy until the next one. It has no passwords, keys, folder
+paths or history, and phone numbers show as a code and the last 4 digits. Managers and super admins can Ask or flag from any page;
+the admin answers in the **Issue box**.
+
+The roles protect the screens, not the shared folder. Anyone who can open that folder can open the SW Maps files, with farmers' names
+and phone numbers, and the team's work, with scrambled passwords. Share it only with people who may see those.
 
 ## Acceptance
 
@@ -62,8 +92,8 @@ each round's export under SW Maps uploads with the round picked. `start_demo.bat
 * **Allocation.** Lamps are allocated per community. The target is the column "Lamps Allocated Based on Total Assigned Premium" (confirmed). Columns are found by their words, not their position.
 * **Community.** The typed community is matched to an allocated one by exact name, old name or close spelling; unknown or blank communities and a farmer group that differs from the allocation are alerts. Each pin is compared with the community's other lamps (default 500 m), with the nearest other community, and, once the place list is loaded, with real villages near the pin.
 * **Lamp numbers.** Blank, outside 1 to 322, used twice (with the distance between the two pins), and the number read from the photo against the typed one (match, mismatch, or unreadable, never guessed; the cut-out is shown).
-* **Pins.** Missing, weak GPS (over 10 m), few satellites, no fix, two lamps on the same spot, captures too quick, impossible travel speed.
-* **Photos.** Both template photos present; the same picture reused for another lamp or twice for one lamp; blurred or dark.
+* **Pins.** Missing, weak GPS (over 10 m), few satellites, no fix, two lamps on the same spot, captures too quick, impossible travel speed. Weak GPS, satellites, fix, speed and the place list are off until switched on in Settings.
+* **Photos.** Both template photos present; the same picture reused for another lamp or twice for one lamp; blurred or dark (off until the tamper check is switched on in Settings).
 * **Progress.** Allocated, captured, clean, pending and extra per community and group; first and last capture; minutes in the field; who captured.
 
 ## Tamper checks: what metadata can and cannot prove

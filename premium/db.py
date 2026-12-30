@@ -42,6 +42,11 @@ STAGE_LABEL = {"none": "Not reviewed", "draft": "Reviewed", "submitted": "Awaiti
 BOARD = ["Open", "Repair booked", "Fixed", "Closed"]
 
 
+def stamp():
+    """Now, to the second. Team sharing keeps the later change, so a date alone would lose two changes on one day."""
+    return datetime.now().replace(microsecond=0).isoformat(sep=" ")
+
+
 def today():
     return date.today()
 
@@ -73,11 +78,30 @@ def parse_day(v):
         return None
 
 
+FIRST_DAY = date(2020, 1, 1)               # no lamp of these projects was installed before this
+
+
+def impossible_install(d):
+    """A date installed that can't be right: before the projects began, or still to come."""
+    return bool(d) and not (FIRST_DAY <= d <= today())
+
+
+def visit_key(v):
+    """What makes two rows the same visit: the lamp, the time and who went. With no time, the round and every answer."""
+    if v["at"]:
+        return v["lamp"], v["at"], v["fa"]
+    uses = v["uses"] if isinstance(v["uses"], str) else json.dumps(v["uses"] or [])
+    return tuple(str(v[k]) for k in ("round", "lamp", "fa", "still", "state", "hours", "battery", "damage", "feedback")) + (uses or "[]",)
+
+
 class DB:
     def __init__(self, store):
         self.s = store
         self.db = store.db
         self.db.executescript(SCHEMA)
+        for t in ("just", "missues"):         # when a row last changed, to the second. The other dates stay plain days, as 1.9 reads and writes them
+            if "changed" not in [r[1] for r in self.db.execute(f"pragma table_info({t})")]:
+                self.db.execute(f"alter table {t} add column changed text")
         if not self.db.execute("select 1 from projects where key='solar'").fetchone():
             self.db.execute("insert into projects(key,name,item,area,created) values('solar','Solar Light','lamp','Osun',?)", (iso(today()),))
         self.db.commit()
@@ -140,11 +164,12 @@ class DB:
 
     # ---- flag decisions (confirm = the issue stands; clear = not a problem)
     def flagdecs(self):
-        return {r["alert"]: r for r in self.q("select * from flagdec")}
+        return {r["alert"]: r for r in self.q("select * from flagdec where state!='undone'")}
 
     def decide_flag(self, alert, cap, code, state, by, lamp=""):
         if state == "undo":
-            self.run("delete from flagdec where alert=?", alert)
+            # kept as "undone", not deleted: otherwise the next round would bring the old decision back from a teammate
+            self.run("update flagdec set state='undone', by=?, at=? where alert=?", by, datetime.now().isoformat(timespec="seconds"), alert)
         else:
             assert state in ("confirmed", "cleared")
             self.run("insert or replace into flagdec(alert,cap,code,state,by,at) values(?,?,?,?,?,?)", alert, cap, code, state, by,
@@ -154,27 +179,43 @@ class DB:
     def learned(self):
         """Per check: (confirmed, cleared) counts from past decisions, used to weigh the risk score."""
         out = {}
-        for r in self.q("select code, state, count(*) n from flagdec group by code, state"):
+        for r in self.q("select code, state, count(*) n from flagdec where state!='undone' group by code, state"):
             c = out.setdefault(r["code"], [0, 0])
             c[0 if r["state"] == "confirmed" else 1] += r["n"]
         return out
 
     # ---- install dates
     def install_dates(self, project="solar"):
-        return {r["lamp"]: r for r in self.q("select * from install where project=?", project)}
+        """Dates installed by lamp. One that can't be right (saved before the app refused them) counts as not set."""
+        return {r["lamp"]: r for r in self.q("select * from install where project=? and coalesce(day,'')!=''", project) if not impossible_install(parse_day(r["day"]))}
 
     def set_install(self, project, lamp, day, by, how="typed"):
         if day:
             self.run("insert or replace into install(project,lamp,day,by,at,how) values(?,?,?,?,?,?)", project, lamp, iso(day), by,
                      datetime.now().isoformat(timespec="seconds"), how)
         else:
-            self.run("delete from install where project=? and lamp=?", project, lamp)
+            # an empty date, not a deleted row: otherwise the next round would bring the old date back from a teammate
+            self.run("update install set day='', by=?, at=?, how=? where project=? and lamp=?", by, datetime.now().isoformat(timespec="seconds"), how, project, lamp)
         self.audit(by, "date installed set" if day else "date installed removed", f"lamp {lamp} {iso(day) if day else ''} ({how})")
 
     # ---- monitoring
     def visits(self, project="solar"):
-        out = self.q("select * from visits where project=? order by at", project)
+        """Visits from the files still in the checks (not set aside). The same visit in two files counts once: the copy
+        a reviewer accepted or changed is kept, else the first, in the round of the newest file (a file sent again under
+        another round corrects the round)."""
+        rows = self.q("select v.* from visits v left join uploads u on u.id=v.upload where v.project=? and coalesce(u.active,1)=1 "
+                      "order by v.at, v.id", project)
+        kept = {}
+        for v in rows:
+            k = visit_key(v)
+            newest = max(v, kept.get(k, v), key=lambda x: x.get("_from", x["id"]))
+            rnd, at = newest["round"], newest.get("_from", newest["id"])
+            if k not in kept or ((v["accepted"] or v["edited"]) and not (kept[k]["accepted"] or kept[k]["edited"])):
+                kept[k] = v
+            kept[k]["round"], kept[k]["_from"] = rnd, at
+        out = list(kept.values())
         for v in out:
+            v.pop("_from", None)
             v["uses"] = json.loads(v["uses"] or "[]")
             v["pr"] = json.loads(v["pr"] or "{}")
         return out
@@ -202,17 +243,26 @@ class DB:
         self.run(f"update visits set {sets}, edited=? where id=?", *kw.values(), datetime.now().isoformat(timespec="seconds"), vid)
 
     def missues(self, project="solar"):
-        return self.q("select * from missues where project=? order by id", project)
+        """Repairs, without those whose survey file was set aside (unless another file holds the same visit)."""
+        live = {visit_key(v) for v in self.visits(project)}
+        seen = {v["id"]: visit_key(v) for v in self.q("select * from visits where project=?", project)}
+        return [i for i in self.q("select * from missues where project=? order by id", project)
+                if i["visit"] not in seen or seen[i["visit"]] in live]
+
+    def repair_known(self, project, vid):
+        """Has this visit already opened a repair, open or closed, from this or an earlier copy of its file?"""
+        k = visit_key(self.one("select * from visits where id=?", vid))
+        return any(visit_key(v) == k for v in self.q("select v.* from visits v join missues i on i.visit=v.id where v.project=?", project))
 
     def add_missue(self, project, lamp, rnd, state, problem, owner, by, visit=None, stage="Open"):
-        i = self.run("insert into missues(project,lamp,round,state,problem,stage,owner,opened,updated,visit) values(?,?,?,?,?,?,?,?,?,?)",
-                     project, lamp, rnd, state, problem, stage, owner, iso(today()), iso(today()), visit)
+        i = self.run("insert into missues(project,lamp,round,state,problem,stage,owner,opened,updated,visit,changed) values(?,?,?,?,?,?,?,?,?,?,?)",
+                     project, lamp, rnd, state, problem, stage, owner, iso(today()), iso(today()), visit, stamp())
         self.audit(by, "monitoring issue opened", f"#{i} lamp {lamp}: {problem}")
         return i
 
     def move_missue(self, iid, stage, by):
         assert stage in BOARD
-        self.run("update missues set stage=?, updated=? where id=?", stage, iso(today()), iid)
+        self.run("update missues set stage=?, updated=?, changed=? where id=?", stage, iso(today()), stamp(), iid)
         self.audit(by, "monitoring issue moved", f"#{iid} to {stage}")
 
     def followplan(self, project="solar"):
@@ -303,6 +353,7 @@ class DB:
         old = self.one("select * from just where cap=?", cap) or {"cap": cap}
         old.update(kw)
         old["by"] = by
+        old["changed"] = stamp()
         keys = [k for k in old if k != "cap"]
         self.run(f"insert or replace into just(cap,{','.join(keys)}) values(?{',?' * len(keys)})", cap, *[old[k] for k in keys])
 

@@ -24,9 +24,9 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from solar import allocation, analysis, ingest, ocr, reports, store, template  # noqa: E402
 from solar.places import Places  # noqa: E402
-from premium import backups, db as dbm, engines, field, golive, insight, updates, mail, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
+from premium import backups, db as dbm, engines, field, golive, insight, issues as issues_mod, mail, manager, publish, monitor as mon_mod, packs, team, users as users_mod, view  # noqa: E402
 from premium import people, preview  # noqa: E402
-from premium.work import CHECKS, Work, lamp_neighbour, safe_name  # noqa: E402
+from premium.work import CHECKS, Work, lamp_neighbour, lamps, once, safe_name  # noqa: E402
 
 APP_NAME = "Premium Project"
 VERSION = (Path(__file__).resolve().parent / "VERSION").read_text().strip() if (Path(__file__).resolve().parent / "VERSION").exists() else "1.2"
@@ -52,6 +52,7 @@ def nicedate(v):
 
 
 app.jinja_env.filters["nicedate"] = nicedate
+app.jinja_env.filters.update(lamps=lamps, once=once)      # each lamp counted once (premium/work.py)
 DATA = data_dir()
 DATA.mkdir(parents=True, exist_ok=True)
 (DATA / "exports").mkdir(exist_ok=True)
@@ -66,28 +67,61 @@ if not log.handlers:
     log.addHandler(_h)
     log.setLevel(logging.INFO)
 RESTORED = backups.apply_pending(DATA)   # a backup chosen on the Backups page goes back before the database opens
-S = store.Store(DATA)
+LIVE_S = store.Store(DATA)
 if RESTORED:
     log.info("start: %s", RESTORED)
-D = dbm.DB(S)
+LIVE_D = dbm.DB(LIVE_S)
 PLACES = Places(DATA)
-insight.init(S)
-team.EXTRA[:] = [("assign", ("project", "grp"), ("at",), (), True), ("contacts", ("email",), ("at",), (), True)]
+insight.init(LIVE_S)
+team.EXTRA[:] = [("assign", ("project", "grp"), ("at",), (), True), ("contacts", ("email",), ("at",), (), True)] + issues_mod.SHARED
 engines.find(DATA)                      # also looks at the app's own Tesseract copy in the data folder
-W = Work(S, D, PLACES, DATA, os.environ.get("SOLAR_USER") or "")
+LIVE_W = Work(LIVE_S, LIVE_D, PLACES, DATA, os.environ.get("SOLAR_USER") or "")
+
+CUR = threading.local()                 # who is signed in, for this request, and the published copy it reads
 
 
-U = users_mod.Users(S)
-CUR = threading.local()                 # who is signed in, for this request
-LAST_WHO = [""]                         # the last person who used the app (shown to teammates)
+class _Now:
+    """S, D and W as a page uses them: the live work for the people who do the work, and the last published copy for a
+    super admin. One switch in one place, so no page can mix the two."""
+    def __init__(self, live, part):
+        object.__setattr__(self, "_live", live)
+        object.__setattr__(self, "_part", part)
+
+    def _it(self):
+        pub = getattr(CUR, "pub", None)
+        return getattr(pub, self._part) if pub is not None else self._live
+
+    def __getattr__(self, name):
+        return getattr(self._it(), name)
+
+    def __setattr__(self, name, value):
+        setattr(self._it(), name, value)
+
+
+S, D, W = _Now(LIVE_S, "S"), _Now(LIVE_D, "D"), _Now(LIVE_W, "W")
+U = users_mod.Users(LIVE_S)
+PUB = publish.Published(LIVE_S, DATA, PLACES)          # the copies "Publish to managers" made
+BOX = issues_mod.Issues(LIVE_S)
+LAST_WHO = ["", ""]                     # the last person who used the app and the role in use (shown to teammates)
+SHARED_DIR = os.environ.get("SOLAR_SHARED") or ""       # the OneDrive folder this copy was started from (launch.py)
 COOKIE = "pp_session"
 PUBLIC = ("/login", "/setup", "/health", "/version.js", "/api/quit", "/favicon.ico", "/app/close/status")
+NO_ROLE_OK = ("/logout", "/password", "/close", "/app/close", "/app/close/now")
 ADMIN_ONLY = ("/api/assign", "/api/statusnames", "/api/settings", "/api/places", "/api/template", "/api/fieldmap", "/api/project", "/api/users", "/api/golive", "/api/engines",
-              "/api/team/connect", "/api/team/leave", "/api/backup", "/api/restore", "/api/update/publish", "/api/update/install")
+              "/api/team/connect", "/api/team/admins", "/api/backup", "/api/restore", "/api/publish", "/download/backup", "/download/log")
+# What a view-only role may send: nothing but its own questions, its own password, which role it uses, and leaving.
+# Everything else is refused here, before the page's own code runs, so a new button is refused without anyone thinking of it.
+VIEW_POST = ("/api/issues", "/api/role", "/password", "/logout", "/app/close", "/app/close/now")
+VIEW_NOT = ("/download/backup", "/download/log", "/download/diagnostics.txt", "/download/audit.xlsx")
+VIEW_ONLY = "View only. Nothing was changed."
 
 
 def me():
     return getattr(CUR, "u", None)
+
+
+def role():
+    return (me() or {}).get("role") or ""
 
 
 def user():
@@ -99,26 +133,71 @@ def user():
 def sign_in_guard():
     """Every page and action needs a signed-in user; what a user may change depends on the role."""
     path = request.path
-    CUR.u = None
-    W.no_wait(request.method == "GET" and (path == "/" or path.startswith("/frag/")))   # pages never wait for the checks
+    CUR.u = CUR.pub = None
+    LIVE_W.no_wait(request.method == "GET" and (path == "/" or path.startswith("/frag/")))   # pages never wait for the checks
     if path.startswith("/static/") or path in PUBLIC:
         return None
     wants_json = path.startswith(("/api/", "/frag/"))
     if not U.count():
         return (jsonify(ok=False, login=True, toast="Create the first admin login first."), 401) if wants_json else redirect("/setup")
     u = U.from_token(request.cookies.get(COOKIE))
-    if not u:
-        return (jsonify(ok=False, login=True, toast="Please sign in again."), 401) if wants_json else redirect("/login")
+    if not u or u.get("ended"):
+        why = "?why=role" if u else ""
+        return (jsonify(ok=False, login=True, go="/login" + why, toast="Please sign in again."), 401) if wants_json else redirect("/login" + why)
     CUR.u = u
-    LAST_WHO[0] = u.get("display_name") or u["username"]
+    LAST_WHO[:] = [u.get("display_name") or u["username"], u["role"]]
+    if u["role"] not in users_mod.ROLES and path not in NO_ROLE_OK:        # missing or unknown: no access, never a default
+        return (jsonify(ok=False, toast="Your login has no access yet. Ask an admin."), 403) if wants_json else (auth_page("none", u=u), 403)
     if u.get("must_change") and path not in ("/password", "/logout"):
         return (jsonify(ok=False, login=True, toast="Choose your own password first."), 401) if wants_json else redirect("/password")
-    if request.method == "POST" and path.startswith("/api/"):
+    if u["role"] in users_mod.PUBLISHED:
+        return view_only_guard(u, path, wants_json)
+    if path.startswith("/m/") and u["role"] != "admin":                   # the admin may open a manager page someone asked about
+        return redirect("/")
+    if request.method != "GET" and path.startswith("/api/") and path != "/api/role":
         if u["role"] == "viewer":
             return jsonify(ok=False, toast="Your login can look but not change anything. Ask an admin if you need more."), 403
         if u["role"] != "admin" and path.startswith(ADMIN_ONLY):
             return jsonify(ok=False, toast="Only an admin can change this."), 403
     return None
+
+
+def view_only_guard(u, path, wants_json):
+    """Super admin and Manager: reading the last published copy, and nothing else but the short list in VIEW_POST."""
+    if request.method not in ("GET", "HEAD"):
+        if path in VIEW_POST:
+            return None
+        log.info("%s %s: view only, refused", user(), path)
+        return jsonify(ok=False, viewonly=True, toast=VIEW_ONLY), 403
+    if path in NO_ROLE_OK:
+        return None
+    if u["role"] == "manager":
+        if path.startswith("/m/"):
+            return None
+        return (jsonify(ok=False, toast="Your login opens the report pages only."), 403) if wants_json or path != "/" else redirect("/m/dashboard")
+    if path.startswith(VIEW_NOT):
+        return Response("This stays on the admin's laptop.", 403, mimetype="text/plain")
+    if path.startswith("/m/") or path in ("/api/job", "/frag/page/issues"):
+        return None
+    cp, why = PUB.get()
+    if cp is None:
+        return (jsonify(ok=False, toast="The published figures are not ready yet."), 503) if path != "/" else no_figures(why)
+    CUR.pub = cp
+    return None
+
+
+def shell_ctx():
+    """What the shell shows to everyone: who is signed in, the role in use, the other roles, and the date of the figures."""
+    u = me() or {}
+    pub = u.get("role") in users_mod.PUBLISHED
+    return dict(app_name=APP_NAME, version=VERSION, user=user(), me=u, real_role=u.get("role", ""), role_short=users_mod.ROLE_SHORT, view_only=pub,
+                figures=PUB.info() if pub else None, news=BOX.news(u.get("username", "")) if pub else 0)
+
+
+def no_figures(why):
+    """Before the first publish, or while this laptop is still getting the copy ready. The page looks again by itself."""
+    return render_template("premium/nofigures.html", unpublished=why == "none", why="" if why in ("none", "opening") else why, checked=datetime.now().strftime("%Y-%m-%d %H:%M"),
+                           page="dashboard", pages=manager.PAGES if role() == "manager" else [], **shell_ctx())
 
 
 def auth_page(mode, msg="", **kw):
@@ -135,6 +214,17 @@ def signed_in(token, go="/"):
 def setup_page():
     if U.count():
         return redirect("/login")
+    joining = team.auto_join(LIVE_S, SHARED_DIR)
+    if joining == "joined":                      # a new laptop in the shared folder: the people come from the admin's laptop
+        team.take_users(LIVE_S)
+        team.KICK.set()
+        if U.count():
+            return redirect("/login")
+        return auth_page("join", nobody=team.anyone_shared(LIVE_S))
+    if joining or request.args.get("join"):
+        return auth_page("join")
+    if SHARED_DIR and request.method == "GET" and not request.args.get("first") and not LIVE_S.get("team_left"):
+        return auth_page("ask")                  # the app's folder is here but no team in it yet: only a person knows which of the two this is
     if request.method == "POST":
         f = request.form
         if f.get("password", "") != f.get("password2", ""):
@@ -154,12 +244,19 @@ def login_page():
         return redirect("/setup")
     if request.method == "POST":
         tok = U.login(request.form.get("username", ""), request.form.get("password", ""))
+        if not tok and team.settings(LIVE_S)["folder"]:         # a login or password the admin just made may still be in the team folder
+            team.take_users(LIVE_S)
+            tok = U.login(request.form.get("username", ""), request.form.get("password", ""))
         if not tok:
             return auth_page("login", "That username and password don't match, or the login is switched off.", form=request.form)
         u = U.from_token(tok)
-        S.audit(u["display_name"], "signed in", u["username"])
+        if u["role"] not in users_mod.PUBLISHED:
+            LIVE_S.audit(u["display_name"], "signed in", u["username"])
+        team.used_as(LIVE_S, u["role"])
+        LAST_WHO[:] = [u["display_name"], u["role"]]
+        team.KICK.set()                                          # share at once, so teammates see who is online
         return signed_in(tok, "/password" if u.get("must_change") else "/")
-    return auth_page("login")
+    return auth_page("login", "The admin changed your role. Sign in again to go on." if request.args.get("why") == "role" else "")
 
 
 @app.route("/password", methods=["GET", "POST"])
@@ -178,7 +275,8 @@ def password_page():
             U.set_password(u["username"], f.get("new", ""))
         except ValueError as e:
             return auth_page("password", str(e), u=u)
-        S.audit(user(), "changed own password", u["username"])
+        if u["role"] not in users_mod.PUBLISHED:
+            LIVE_S.audit(user(), "changed own password", u["username"])
         return signed_in(U.login(u["username"], f["new"]))
     return auth_page("password", u=u)
 
@@ -186,52 +284,143 @@ def password_page():
 @app.route("/logout", methods=["POST", "GET"])
 def logout_page():
     U.logout(request.cookies.get(COOKIE))
+    LAST_WHO[:] = ["", ""]
+    team.KICK.set()
     r = redirect("/login")
     r.delete_cookie(COOKIE)
     return r
 
 
+@app.route("/api/role", methods=["POST"])
+def api_role():
+    """Use another of your own roles. Nothing is changed but the role in use."""
+    to, was = request.form.get("role", ""), role()
+    if not U.switch(request.cookies.get(COOKIE), to):
+        return bad("That role is not one of yours.")
+    if to != was:
+        U.log_role(me()["username"], user(), f"Switched from {users_mod.ROLE_SHORT.get(was, was)} to {users_mod.ROLE_SHORT[to]}")
+        team.used_as(LIVE_S, to)
+        LAST_WHO[:] = [user(), to]
+        team.KICK.set()
+    return jsonify(ok=True, toast=f"You are using the app as {users_mod.ROLE_SHORT[to]}.", home="/")
+
+
+def role_words(roles):
+    names = [users_mod.ROLE_SHORT[r] for r in roles]
+    return " and ".join([", ".join(names[:-1])] * bool(names[:-1]) + names[-1:])
+
+
+def note_roles(un, before, after):
+    """What was given and taken away, in the person's history (it travels to the team)."""
+    given, gone = [r for r in after if r not in before], [r for r in before if r not in after]
+    if given:
+        U.log_role(un, user(), f"{role_words(given)} given by {user()}")
+    if gone:
+        U.log_role(un, user(), f"{role_words(gone)} removed by {user()}")
+
+
 @app.route("/api/users", methods=["POST"])
 def api_users():
     f = request.form
-    a, un = f.get("action", ""), f.get("username", "")
+    a, un = f.get("action", ""), users_mod.clean_username(f.get("username", ""))
+    roles = users_mod.clean_roles(f.getlist("roles"))
+    if a in ("add", "save") and len(roles) != len(set(f.getlist("roles"))):
+        return bad("Pick a role from the list.")
+    if a != "reset" and not team.may_give_access(LIVE_S) and (a != "save" or (U.get(un) or {}).get("roles") != roles):
+        return bad(f"Only the admin's laptop ({team.lead(LIVE_S)}) can give or remove access.")
     try:
         if a == "add":
             if f.get("password", "") != f.get("password2", ""):
                 return bad("The two passwords are not the same.")
-            un = U.add(un, f.get("display_name", ""), f.get("role", ""), f.get("password", ""), must_change=1)
-            S.audit(user(), "added a login", f"{un} ({f.get('role')})")
+            un = U.add(f.get("username", ""), f.get("display_name", ""), roles, f.get("password", ""), must_change=1)
+            note_roles(un, [], roles)
+            LIVE_S.audit(user(), "added a login", f"{un} ({role_words(roles)})")
+            team.KICK.set()
             return ok(f"{un} can sign in now. They choose their own password the first time.", go="users")
         t = U.get(un)
         if not t:
             return bad("That login is not on this laptop.")
-        last_admin = t["role"] == "admin" and t["active"] and U.count(active_admins=True) <= 1
-        if a == "role":
-            role = f.get("role", "")
-            if role not in users_mod.ROLES:
-                return bad("Pick a role.")
-            if last_admin and role != "admin":
+        last_admin = "admin" in t["roles"] and t["active"] and U.count(active_admins=True) <= 1
+        if a == "save":
+            if last_admin and "admin" not in roles:
                 return bad("This is the only admin. Make someone else an admin first.")
-            U.update(un, role=role, display_name=(f.get("display_name") or t["display_name"]).strip())
-            S.audit(user(), "changed a login", f"{un}: {role}")
-            return ok(f"{un} saved.", go="users")
+            U.update(un, roles=roles, display_name=(f.get("display_name") or t["display_name"]).strip())
+            note_roles(un, t["roles"], roles)
+            LIVE_S.audit(user(), "changed a login", f"{un}: {role_words(roles) or 'no role'}")
+            team.KICK.set()
+            return ok(f"{un} saved." + ("" if roles else " With no role ticked, this login opens nothing."), go="users")
         if a == "toggle":
             if un == me()["username"]:
                 return bad("You can't switch off your own login.")
             if last_admin:
                 return bad("This is the only admin. Make someone else an admin first.")
             U.update(un, active=0 if t["active"] else 1)
-            S.audit(user(), "switched a login " + ("off" if t["active"] else "on"), un)
+            U.log_role(un, user(), f"Switched {'off' if t['active'] else 'on'} by {user()}")
+            LIVE_S.audit(user(), "switched a login " + ("off" if t["active"] else "on"), un)
+            team.KICK.set()
             return ok(f"{un} is switched {'off' if t['active'] else 'on'}.", go="users")
         if a == "reset":
             if f.get("password", "") != f.get("password2", ""):
                 return bad("The two passwords are not the same.")
             U.set_password(un, f.get("password", ""), must_change=0 if un == me()["username"] else 1)
-            S.audit(user(), "set a new password for a login", un)
+            LIVE_S.audit(user(), "set a new password for a login", un)
+            team.KICK.set()
             return ok(f"New password set for {un}." + ("" if un == me()["username"] else " They choose their own when they next sign in."), go="users")
     except ValueError as e:
         return bad(str(e))
     return bad("Unknown action.")
+
+
+@app.route("/api/issues", methods=["POST"])
+def api_issues():
+    """Ask or flag, reply and reopen (the person who asked); answer, close and reopen (an admin)."""
+    f, u = request.form, me()
+    a, asker, admin = f.get("action", ""), role() in users_mod.PUBLISHED, role() == "admin"
+    if not asker and not admin:
+        return bad("Only the admin answers here.", 403)
+    try:
+        if a == "new":
+            if not asker:
+                return bad("Ask or flag is for managers and the super admin.")
+            i = PUB.info() or {}
+            BOX.new(u, users_mod.ROLE_SHORT[role()], f.get("kind", ""), f.get("text", ""), figures=i.get("at", ""), copy=i.get("id", ""),
+                    **{k: f.get(k, "") for k in ("title", "page", "link", "filters", "numbers", "record")})
+            team.KICK.set()
+            return ok("Sent to the admin. The answer shows on My questions.")
+        t = BOX.get(f.get("id"))
+        if not t or (asker and t["username"] != u["username"]):
+            return bad("That question is not here any more.")
+        if a == "reply" and asker:
+            BOX.reply(t["id"], u, f.get("text", ""))
+            said = "Your reply is sent."
+        elif a == "reopen":
+            BOX.reopen(t["id"])
+            said = "Opened again."
+        elif a in ("answer", "answerclose") and admin:
+            BOX.answer(t["id"], u, f.get("text", ""), close=a == "answerclose")
+            said = "Answered" + (" and closed." if a == "answerclose" else ".")
+        elif a == "close" and admin:
+            BOX.close(t["id"])
+            said = "Closed."
+        else:
+            return bad("Unknown action.")
+    except ValueError as e:
+        return bad(str(e))
+    team.KICK.set()
+    return ok(said, go="issues")
+
+
+@app.route("/api/publish", methods=["POST"])
+def api_publish():
+    if not team.may_give_access(LIVE_S):
+        return bad(f"Publish from the admin's laptop ({team.lead(LIVE_S)}).")
+    try:
+        i = PUB.publish(LIVE_D, LIVE_W, user(), VERSION)
+    except ValueError as e:
+        return bad(str(e))
+    LIVE_S.audit(user(), "published to managers", f"{i['captured']} captured, {i['approved']} final approved, {i['errors']} open errors, {i['visited']} visited")
+    team.KICK.set()
+    return ok(f"Published. Managers now see the figures of {nicedate(i['at'])}, {i['at'][11:16]}.", go="settings")
 
 
 def ok(msg, **kw):
@@ -295,32 +484,48 @@ def save_email(project, kind, key, to, cc, subject, plain, rich, attach=(), stat
 # ------------------------------------------------------------------ pages made only when opened (heavy Setup and report pages)
 LAZY = {"users": ("Users", "p_admin.html"), "engines": ("Engines", "p_admin.html"), "golive": ("Before going live", "p_admin.html"),
         "team": ("Team sharing", "p_team.html"), "backups": ("Backups", "p_team.html"), "trouble": ("Troubleshooting", "p_team.html"),
-        "workload": ("Workload", "p_insight.html"), "mistakes": ("Repeat mistakes", "p_insight.html"),
+        "workload": ("Workload", "p_insight.html"), "issues": ("Issue box", "p_issues.html"), "mistakes": ("Repeat mistakes", "p_insight.html"),
         "learning": ("Learning", "p_insight.html"), "contacts": ("Contact directory", "p_insight.html"),
         "scorecard": ("Enumerator scorecard", "p_people.html"), "teams": ("Trainers and groups", "p_people.html")}
 
 
+HIDDEN = "Kept on the admin's laptop"             # what a view-only role reads where the admin sees a folder or a file name
+
+
 def lazy_ctx(file):
     u = me() or {}
-    admin = u.get("role") == "admin"
-    ctx = dict(me=u, role=u.get("role", "viewer"), roles=users_mod.ROLES, role_short=users_mod.ROLE_SHORT, file=file)
-    if file == "p_admin.html":
-        ctx.update(logins=U.all() if admin else [], tess=engines.tesseract_status(DATA), pkgs=engines.packages(),
-                   installer_page=engines.INSTALLER_PAGE, engines_dir=str(engines.local_dir(DATA)), wipe_counts=golive.counts(S),
-                   data_path=str(DATA), places_ok=PLACES.ready)
+    sup = role() == "superadmin"                        # sees the admin's pages; every button is refused by the guard
+    admin = role() == "admin" or sup
+    ctx = dict(me=u, role="admin" if sup else role(), real_role=role(), view_only=sup, roles=users_mod.ROLES, role_short=users_mod.ROLE_SHORT, file=file)
+    if file == "p_issues.html":
+        mine = BOX.all(u["username"]) if sup else []
+        if sup:
+            BOX.seen(u["username"])
+        ctx.update(asker=sup, issues=mine if sup else BOX.all() if admin else [])
+    elif file == "p_admin.html":
+        ctx.update(logins=[dict(x, log=U.role_log(x["username"], 8)) for x in U.all()] if admin else [], team_choice=None if sup else team.admin_choice(LIVE_S, U, user()),
+                   may_give=team.may_give_access(LIVE_S), lead=team.lead(LIVE_S), online=team.online(LIVE_S), dupes=LIVE_S.get("team_dupes") or [], tess=engines.tesseract_status(DATA), pkgs=engines.packages(),
+                   installer_page=engines.INSTALLER_PAGE, engines_dir=HIDDEN if sup else str(engines.local_dir(DATA)), wipe_counts=golive.counts(S),
+                   data_path=HIDDEN if sup else str(DATA), places_ok=PLACES.ready)
+        if sup and ctx["tess"].get("path"):
+            ctx["tess"] = dict(ctx["tess"], path=HIDDEN)
     elif file == "p_team.html":
-        ctx.update(team_cfg=team.settings(S), team_devices=team.devices(S), team_clashes=team.clashes(S),
-                   backup_list=backups.listing(S, DATA) if admin else [], backup_dir=str(backups.folder(S, DATA)),
-                   backup_auto=S.get("backup_auto") or False, backup_hour=S.get("backup_hour") or 12, restored=RESTORED,
-                   trouble=trouble_info(), selfcheck=self_check(),
-                   log_files=sorted([f.name for f in (DATA / "logs").glob("app.log*")], reverse=True)[:10])
+        cfg = team.settings(LIVE_S)
+        ctx.update(team_cfg=dict(cfg, folder=HIDDEN if cfg["folder"] else "", error="") if sup else cfg, team_devices=team.devices(LIVE_S),
+                   team_clashes=[] if sup else team.clashes(LIVE_S), folder_name="" if sup else team.shared_name(LIVE_S, SHARED_DIR), shared_version=team.shared_version(SHARED_DIR),
+                   app_elsewhere="" if sup or not team.is_lead(LIVE_S) else team.app_elsewhere(LIVE_S, SHARED_DIR),
+                   shared_dir="" if sup else SHARED_DIR, team_choice=None if sup else team.admin_choice(LIVE_S, U, user()), lead=team.lead(LIVE_S),
+                   backup_list=[] if sup or not admin else backups.listing(LIVE_S, DATA), backup_dir=HIDDEN if sup else str(backups.folder(LIVE_S, DATA)),
+                   backup_auto=LIVE_S.get("backup_auto") or False, backup_hour=LIVE_S.get("backup_hour") or 12, restored="" if sup else RESTORED,
+                   trouble=trouble_info(hide=sup), selfcheck=None if sup else self_check(),
+                   log_files=[] if sup else sorted([f.name for f in (DATA / "logs").glob("app.log*")], reverse=True)[:10])
     elif file == "p_people.html":
         its = all_items()
         everything = []
         for p in D.projects():
             ls, _ = W.items(p["key"])
             everything += [dict(L, pname=p["name"]) for L in ls]
-        m = insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3))
+        m = insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3), today=W.today())
         ctx.update(card=people.scorecard(its, m, insight.contacts(D)), grows=people.groups(everything, W.workspace("solar")["comms"]),
                    trows=people.trainers(everything))
     else:
@@ -328,8 +533,8 @@ def lazy_ctx(file):
         its = all_items()
         learned = D.learned()
         codes = insight.sure_codes(learned)
-        wrows, wpeople = insight.workload(its, insight.assignments(D), [x for x in U.all() if x["active"] and x["role"] != "viewer"])
-        ctx.update(mistakes=insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3)),
+        wrows, wpeople = insight.workload(its, insight.assignments(D), [x for x in U.all() if x["active"] and {"admin", "reviewer"} & set(x["roles"])])
+        ctx.update(mistakes=insight.mistakes(its, bool(S.get("mistakes_confirmed")), int(S.get("mistakes_min") or 3), today=W.today()),
                    learning=insight.learning_rows(learned, check_title), sure_n=sum(1 for L in its if insight.is_sure(L, codes)),
                    wrows=wrows, wpeople=wpeople, contacts=insight.contacts(D), contact_roles=insight.ROLES)
     return ctx
@@ -342,29 +547,87 @@ def frag_page(pid):
     return render_template("premium/lazy.html", **lazy_ctx(LAZY[pid][1]))
 
 
+# ------------------------------------------------------------------ the manager's report pages (premium/manager.py)
+def m_figures():
+    """The copy a report page counts from: the newest, or an older one the admin opens from a question."""
+    want = request.args.get("copy", "")
+    if want and publish.ID.match(want):
+        i, fig = PUB.figures(want)
+        if fig:
+            return i, fig, ""
+        i, fig = PUB.figures()
+        return i, fig, "That copy is not on this laptop. These are the latest figures."
+    return *PUB.figures(), ""
+
+
+@app.route("/m/questions")
+def m_questions():
+    u = me()
+    mine = BOX.all(u["username"])
+    BOX.seen(u["username"])
+    return render_template("premium/m.html", page="questions", title="My questions", pages=manager.PAGES, asker=True, issues=mine, f=None, **dict(shell_ctx(), role=""))
+
+
+@app.route("/m/<page>")
+@app.route("/m/<page>.xlsx", defaults={"xl": True})
+def m_page(page, xl=False):
+    names = {k: t for k, t, _ in manager.PAGES}
+    if page not in names and page not in ("find", "lamp"):
+        abort(404)
+    info, fig, note = m_figures()
+    if not fig:
+        return no_figures("none" if not info else "opening")
+    f = manager.Filter(fig, request.args)
+    args, base = request.args, dict(shell_ctx(), role="", pages=manager.PAGES, f=f, months=manager.MONTHS, note=note, copy=request.args.get("copy", ""), fig_info=info)
+    base["figures"] = info
+    if page == "find":
+        q = args.get("q", "")[:80]
+        hits, go = manager.find(fig, q)
+        return render_template("premium/m.html", page="find", title="Find", q=q, hits=hits, go=go, **base)
+    if page == "lamp":
+        L = manager.lamp(fig, args.get("id", ""))
+        if not L:
+            abort(404)
+        return render_template("premium/m.html", page="lamp", title=f"Lamp {L['num']}", L=L, **base)
+    op = None
+    if args.get("open"):
+        op = manager.opened(fig, f, args["open"][:200], args.get("todate") == "1", args.get("oc", ""), args.get("og", ""))
+    p = manager.build(fig, f, page)
+    if xl:
+        name = safe_name(f"{names[page]}_{op['title'] if op else f.words()}_{info['day']}")
+        return send_file(io.BytesIO(manager.excel(p, op)), as_attachment=True, download_name=f"{name}.xlsx",
+                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return render_template("premium/m.html", page=page, title=names[page], p=p, op=op, **base)
+
+
 # ------------------------------------------------------------------ the app page
 @app.route("/")
 def index():
-    sc = self_check()
-    if backups.auto_due(S):
+    sup = role() == "superadmin"
+    sc = None if sup else self_check()
+    if not sup and backups.auto_due(LIVE_S):
         try:
-            backups.make(S, DATA, "auto")
+            backups.make(LIVE_S, DATA, "auto")
         except Exception:      # noqa: BLE001  (a missing USB disk must not stop the page)
             pass
-    ctx = view.build(W, user())
+    boxed = dict(issues=BOX.news(me()["username"]) or None, issues_label="My questions") if sup else dict(issues=BOX.open_count() or None, issues_label="Issue box") if role() == "admin" else {}
+    ctx = view.build(W, user(), boxed)
     ctx["checks_js"] = [[name, key] for name, key, _ in CHECKS]
     ctx["rounds_js"] = [[r["key"], r["short"]] for r in ctx["mon"]["rounds"]]
-    u = me() or {}
-    ctx.update(me=u, role=u.get("role", "viewer"), role_short=users_mod.ROLE_SHORT, selfcheck=sc, job=W.job(),
-               lazy_pages=[(k, v[0]) for k, v in LAZY.items()],
+    ctx.update(shell_ctx())
+    ctx.update(role="admin" if sup else role(), selfcheck=sc, job=W.job(), team_on=bool(team.settings(LIVE_S)["folder"]), team_last=team.settings(LIVE_S)["last"],
+               team_choice=None if sup or role() != "admin" else team.admin_choice(LIVE_S, U, user()),
+               published=[] if sup or role() != "admin" else PUB.all(), changed_since="" if sup or role() != "admin" else publish.changed_since(LIVE_S, LIVE_D, PUB.info()),
+               may_give=team.may_give_access(LIVE_S), lead=team.lead(LIVE_S),
+               lazy_pages=[(k, v[0]) for k, v in LAZY.items() if k != "issues" or boxed],
                inactive=[dict(L, pname=p["name"]) for p in D.projects() for L in W.inactive(p["key"])],
                status_names=dict(insight.STATUS_DEFAULT, **(S.get("status_names") or {})), open_outlook=S.get("open_outlook", True),
-               pole_line=getattr(W, "pole_line", 0.35), pole_answers=len(D.q("select 1 from flagdec where code='photo_no_pole'")))
+               pole_line=getattr(W, "pole_line", 0.35), pole_answers=len(D.q("select 1 from flagdec where code='photo_no_pole' and state!='undone'")))
     mon = ctx["mon"]
     svisits = D.visits("solar")
     wcfg = S.get("warranty") or {}
     crow, cskip = field.claims(mon["issues"], D.install_dates("solar"), int(wcfg.get("months") or 12))
-    today = date.today()
+    today = W.today()
     ctx.update(reminders=field.reminders(mon["fus"], insight.contacts(D)), fsum=field.feedback_summary(svisits, mon["by_num"]),
                claims=crow, claims_skipped=cskip, warranty=wcfg,
                months=[(date(today.year - (today.month - k <= 0), (today.month - k - 1) % 12 + 1, 1)).strftime("%Y-%m") for k in range(12)])
@@ -373,7 +636,7 @@ def index():
     for L in ctx["qrows"]:
         L["who"] = assign.get((L["proj"], L["group"]), "")
         L["sure"] = insight.is_sure(L, codes)
-    return render_template("premium/index.html", app_name=APP_NAME, version=VERSION, icons=icons(), **ctx)
+    return render_template("premium/index.html", icons=icons(), **ctx)
 
 
 _ICONS = {}
@@ -386,7 +649,7 @@ def icons():
         for n in ["download", "print", "clock", "archive", "camera", "right", "doc", "calendar", "list", "check", "refresh", "upload", "flag",
                   "left", "gear", "home", "map", "mail", "shield", "search", "external", "x", "alert", "users", "info", "lock", "book", "brain", "save"]:
             _ICONS[n] = render_template_string('{% from "premium/_icons.html" import icon %}{{ icon(n, 16) }}', n=n)
-        for n in ["lamp", "layers", "plus", "eye", "play", "seal", "chart", "route", "hash"]:
+        for n in ["lamp", "layers", "plus", "eye", "play", "seal", "chart", "route", "hash", "chat"]:
             _ICONS[n] = render_template_string('{% from "premium/sicons.html" import si %}{{ si(n, 16) }}', n=n)
     return _ICONS
 
@@ -413,7 +676,7 @@ def frag_lamp(cid):
                            next_id=q[pos + 1]["id"] if 0 <= pos < len(q) - 1 else "", nb=nb, mon=mon, comm=comm, comm_caps=comm_caps, used=used,
                            prev=prev, near=near, hist=hist, settings=W.settings(p["key"]), **lamp_map(L, items),
                            stage_label=dbm.STAGE_LABEL, slabel=mon_mod.SLABEL, just=D.justs().get(cid), ocr_ok=ocr.available(),
-                           is_admin=(me() or {}).get("role") == "admin", fas=sorted({x["fa"] for x in items if x["fa"]}))
+                           is_admin=role() in ("admin", "superadmin"), fas=sorted({x["fa"] for x in items if x["fa"]}))
 
 
 def lamp_map(L, items):
@@ -470,7 +733,7 @@ def frag_seal(cap):
     if not s:
         abort(404)
     L, _, _ = item(cap)
-    ok_, why = packs.check_seal(DATA, cap, s["sha"])
+    ok_, why = packs.check_seal(DATA, cap, s["sha"]) if getattr(CUR, "pub", None) is None else (True, "Checked on the admin's laptop, where the archive is kept")
     return render_template("premium/seal.html", s=s, L=L, m=json.loads(s["manifest"]), ok=ok_, why=why)
 
 
@@ -496,7 +759,8 @@ def make_thumb(raw):
 @app.route("/photo/<cid>/<slot>")
 def photo(cid, slot):
     small = request.args.get("s") == "1"
-    if small:
+    kept = getattr(CUR, "pub", None) is None               # a published copy is only read: no small copies are saved for it
+    if small and kept:
         tp = thumb_path(cid, slot)
         if tp.exists():
             return send_file(tp, mimetype="image/jpeg", max_age=86400)
@@ -509,6 +773,8 @@ def photo(cid, slot):
     if small:
         try:
             t = make_thumb(b)
+            if not kept:
+                return Response(t, mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
             tp.parent.mkdir(parents=True, exist_ok=True)
             tmp = tp.with_suffix(".part")
             tmp.write_bytes(t)
@@ -531,6 +797,9 @@ def ocrcrop(cid):
 @app.route("/mphoto/<int:vid>")
 def mphoto(vid):
     v = D.visit(vid)
+    if v and getattr(CUR, "pub", None) is not None:
+        b = PUB.visit_photo(CUR.pub, v)
+        return Response(b, mimetype="image/jpeg", headers={"Cache-Control": "no-store"}) if b else abort(404)
     if not v or not v["photo"] or not Path(v["photo"]).exists():
         abort(404)
     return send_file(v["photo"], mimetype="image/jpeg", max_age=3600)
@@ -538,6 +807,8 @@ def mphoto(vid):
 
 @app.route("/download/<path:name>")
 def download(name):
+    if getattr(CUR, "pub", None) is not None:                    # files made on this laptop are live work, not part of the published copy
+        abort(404)
     p = DATA / "exports" / Path(name).name
     if not p.exists():
         abort(404)
@@ -626,7 +897,9 @@ def api_upload():
             uid, new = S.add_upload(f.filename, data, "allocation", user())
             S.set_active(uid, True, user())
             D.set_upx(uid, project=project, purpose="allocation", released=1)
-            msgs.append(f"Allocation read: {info['communities']} communities, {info['lamps']} lamps.")
+            msgs.append(f"Allocation read: {info['communities']} communities, {info['lamps']} lamps."
+                        + (f" {info['total_rows']} total row{'s' if info['total_rows'] != 1 else ''} left out." if info["total_rows"] else "")
+                        + (" " + " ".join(info["notes"]) if info["notes"] else ""))
         elif k == "dbfile":
             uid, new = S.add_upload(f.filename, data, "dbfile", user())
             D.set_upx(uid, project=project, purpose="dbfile", released=1)
@@ -636,11 +909,12 @@ def api_upload():
             msgs.append(f"{f.filename} saved" + (f": farmer names for {n} lamps." if n else "."))
         elif k == "install_dates":
             try:
-                n, miss = read_install_dates(project, f.filename, data, "bulk upload")
+                n, miss, wrong = read_install_dates(project, f.filename, data, "bulk upload")
             except Exception as e:     # noqa: BLE001
                 msgs.append(f"{f.filename}: {e}.")
                 continue
-            msgs.append(f"Date installed set for {n} lamps" + (f"; {miss} rows had no lamp number or date." if miss else "."))
+            msgs.append(f"Date installed set for {n} lamps" + (f"; {miss} rows had no lamp number or date" if miss else "")
+                        + (f"; {wrong} impossible date{'s' if wrong != 1 else ''} left out (still to come, or before {dbm.FIRST_DAY.year})" if wrong else "") + ".")
         else:
             purpose = "monitoring" if k == "monitoring" else detect_purpose(f.filename, data, project)
             tpls = (W.templates(project, "monitoring") + W.templates(project, "installation")) if purpose == "monitoring" else W.templates(project)
@@ -658,8 +932,11 @@ def api_upload():
             D.set_upx(uid, project=project, purpose=purpose, round=rnd, released=1 if purpose == "monitoring" else 0)
             if purpose == "monitoring":
                 u = next(x for x in S.uploads() if x["id"] == uid)
+                before = len(D.visits(project))
                 n, pr = W.ingest_monitoring(project, u, rnd, user())
-                msgs.append(f"{f.filename}: {n} monitoring visits read" + (f" ({pr[0]})" if pr else "") + ".")
+                again = n - (len(D.visits(project)) - before)
+                msgs.append(f"{f.filename}: {n} monitoring visits read" + (f", {again} already in the app and counted once" if again else "")
+                            + (f" ({pr[0]})" if pr else "") + ".")
             else:
                 acc = [e for e in ex if e.accepted]
                 made.append((uid, f.filename, acc))
@@ -715,7 +992,7 @@ def read_install_dates(project, name, data, how):
             dn = next((i for i, h in enumerate(heads) if "date" in h or "installed" in h), None)
             if ln is None or dn is None:
                 continue
-            n = miss = 0
+            n = miss = wrong = 0
             for row2 in rows[r_i + 1:]:
                 row2 = list(row2) + [None] * 10
                 lamp, day = analysis.lamp_int(row2[ln]), dbm.parse_day(row2[dn])
@@ -723,9 +1000,12 @@ def read_install_dates(project, name, data, how):
                     if any(x not in (None, "") for x in row2[:5]):
                         miss += 1
                     continue
+                if dbm.impossible_install(day):
+                    wrong += 1
+                    continue
                 D.set_install(project, str(lamp), day, user(), how)
                 n += 1
-            return n, miss
+            return n, miss, wrong
     raise ValueError("no sheet has a lamp number column and a date column")
 
 
@@ -1217,6 +1497,8 @@ def api_install():
     day = dbm.parse_day(raw)
     if raw and not day:
         return bad("Give the date as day, month and year.")
+    if dbm.impossible_install(day):
+        return bad(f"That date can't be right: it is still to come, or before {dbm.FIRST_DAY.year}. Nothing was changed.")
     lamps = [x for x in request.form.getlist("lamp") if x]
     for lamp in lamps:
         D.set_install(request.form.get("project", "solar"), lamp, day, user())
@@ -1252,16 +1534,16 @@ def api_vpack():
             out.append((f"{vs[-1]['round']}_monitoring.jpg", Path(vs[-1]["photo"]).read_bytes()))
         return out
     comm_obj = next((c for c in W.workspace(proj)["comms"] if c.name == comm), None)
-    lga = (comm_obj.lba or comm_obj.area) if comm_obj else ""
+    lga = comm_obj.lga if comm_obj else ""
     pname = D.project(proj)["name"]
     data, fname, manifest = packs.proof_pack(DATA, pname, comm, who, ls, choices, photo_of, visits_of, lga=lga, group=ls[0]["group"], fa=ls[0]["fa"])
     D.run("insert into packs(project,comm,who,file,sha,at,by) values(?,?,?,?,?,?,?)", proj, comm, who, fname, packs.sha(data),
           datetime.now().isoformat(timespec="seconds"), user())
-    D.audit(user(), "community proof pack made", f"{fname} for {who}: {len(ls)} lamps, sha256 {packs.sha(data)}")
+    D.audit(user(), "community proof pack made", f"{fname} for {who}: {once(ls)} lamps, sha256 {packs.sha(data)}")
     if f.get("email"):
         last = {v["lamp"]: v for v in visits}
         rows = [[L["num"], L.get("farmer") or "", mon_mod.SLABEL.get((last.get(str(L["n"])) or {}).get("state"), "Installed")] for L in ls[:5]]
-        subject, plain, rich = mail.proofpack(pname, user(), who, comm, lga, ls[0]["group"], rows, len(ls), ls[0]["fa"],
+        subject, plain, rich = mail.proofpack(pname, user(), who, comm, lga, ls[0]["group"], rows, once(ls), ls[0]["fa"],
                                               f"{fname}: checklist (PDF), map, offline map file (KML), latest photos")
         eid = save_email(proj, "Proof pack", comm, "", "", subject, plain, rich, [str(DATA / "exports" / fname)])
         return ok(f"{comm} pack made and an email drafted.", go="emails", email=eid)
@@ -1333,9 +1615,8 @@ def api_team_connect():
     good, msg = team.connect(S, request.form.get("folder", ""), request.form.get("device", ""), user())
     if not good:
         return bad(msg)
-    updates.trust_on_join(S, team.settings(S)["folder"])
     S.audit(user(), "connected to the team folder", team.settings(S)["folder"])
-    good2, msg2 = team.sync(S, D, W, DATA, user(), VERSION)
+    good2, msg2 = team.sync(LIVE_S, LIVE_D, LIVE_W, DATA, user(), VERSION, role(), PUB)
     return ok(msg + " " + msg2, go="team")
 
 
@@ -1344,6 +1625,17 @@ def api_team_leave():
     team.disconnect(S)
     S.audit(user(), "left the team folder", "")
     return ok("This laptop no longer shares. Its work stays here, and what it shared stays with the team.", go="team")
+
+
+@app.route("/api/team/admins", methods=["POST"])
+def api_team_admins():
+    """Once, after the update from 1.9: the admin chooses who stays admin. Nobody loses Admin without this."""
+    good, msg = team.choose_admins(LIVE_S, U, request.form.getlist("keep"), me()["username"], user())
+    if not good:
+        return bad(msg)
+    LIVE_S.audit(user(), "chose who stays admin", ", ".join(request.form.getlist("keep")) or me()["username"])
+    team.KICK.set()
+    return ok(msg, go="users")
 
 
 @app.route("/api/team/clash", methods=["POST"])
@@ -1361,7 +1653,7 @@ def api_team_clash():
 
 @app.route("/api/team/sync", methods=["POST"])
 def api_team_sync():
-    good, msg = team.sync(S, D, W, DATA, user(), VERSION)
+    good, msg = team.sync(LIVE_S, LIVE_D, LIVE_W, DATA, user(), VERSION, role(), PUB)
     return ok(msg, go="team") if good else bad(msg)
 
 
@@ -1532,7 +1824,7 @@ def api_sure_send():
 def api_assign():
     f = request.form
     if f.get("action") == "even":
-        reviewers = [u["username"] for u in U.all() if u["active"] and u["role"] in ("reviewer", "admin")]
+        reviewers = [u["username"] for u in U.all() if u["active"] and {"reviewer", "admin"} & set(u["roles"])]
         rows, _ = insight.workload(all_items(), insight.assignments(D), U.all())
         moves = insight.even_out(rows, reviewers)
         for p, g, un in moves:
@@ -1762,7 +2054,7 @@ def api_selfcheck():
     return ok("Self-check: all good." if r["ok"] else "Self-check found: " + " ".join(r["problems"]), warn=not r["ok"], go="dash")
 
 
-def trouble_info():
+def trouble_info(hide=False):
     import platform
 
     def size(p):
@@ -1775,11 +2067,14 @@ def trouble_info():
         text = LOG.read_text(encoding="utf-8", errors="replace")
         errs = [b.strip() for b in text.split("--- ") if b.strip()][-10:][::-1]
     t = engines.tesseract_status(DATA)
+    tcfg = team.settings(LIVE_S)
+    if hide:                                        # a view-only role: no folder, file or error of this laptop
+        return dict(version=VERSION, python="", system="", app_dir=HIDDEN, data_dir=HIDDEN, data_mb="", db_mb="", uploads=len(S.uploads(active=False)),
+                    tesseract=HIDDEN, team=dict(folder=HIDDEN if tcfg["folder"] else "", error=""), errors=[], audit_ok=True, shared=HIDDEN, shared_version="", note="", hidden=True)
     return dict(version=VERSION, python=platform.python_version(), system=f"{platform.system()} {platform.release()}",
                 app_dir=str(ROOT), data_dir=str(DATA), data_mb=f"{size(DATA) / 1e6:.1f}", db_mb=f"{(DATA / 'solar.db').stat().st_size / 1e6:.1f}" if (DATA / 'solar.db').exists() else "0",
-                uploads=len(S.uploads(active=False)), tesseract=t["path"] or "not installed", team=team.settings(S), errors=errs,
-                audit_ok=S.audit_check()[0], update=updates.check(S, team.settings(S)["folder"], VERSION) if team.settings(S)["folder"] else None,
-                signs=bool(S.get("update_private")))
+                uploads=len(S.uploads(active=False)), tesseract=t["path"] or "not installed", team=tcfg, errors=errs, hidden=False,
+                audit_ok=S.audit_check()[0], shared=SHARED_DIR, shared_version=team.shared_version(SHARED_DIR), note=os.environ.get("SOLAR_NOTE") or "")
 
 
 @app.route("/api/trouble", methods=["POST"])
@@ -1820,26 +2115,6 @@ def download_log(name):
     if not p.exists():
         abort(404)
     return send_file(p, as_attachment=True, download_name=f"PremiumProject_{p.name}.txt", mimetype="text/plain")
-
-
-@app.route("/api/update/publish", methods=["POST"])
-def api_update_publish():
-    folder = team.settings(S)["folder"]
-    if not folder:
-        return bad("Connect to the team folder first (Settings, Team sharing).")
-    good, msg = updates.publish(S, folder, ROOT, VERSION, user())
-    if good:
-        S.audit(user(), "published an app update to the team", VERSION)
-    return ok(msg, go="trouble") if good else bad(msg)
-
-
-@app.route("/api/update/install", methods=["POST"])
-def api_update_install():
-    folder = team.settings(S)["folder"]
-    good, msg = updates.install(S, folder, ROOT, VERSION)
-    if good:
-        S.audit(user(), "installed an app update from the team", msg)
-    return ok(msg, go="trouble") if good else bad(msg)
 
 
 # ------------------------------------------------------------------ setup: settings, templates, projects
@@ -1996,7 +2271,7 @@ def version_js():
 
 @app.route("/health")
 def health():
-    return jsonify(ok=True, app=APP_NAME, version=VERSION)
+    return jsonify(ok=True, app=APP_NAME, version=VERSION, build=os.environ.get("SOLAR_BUILD") or "")
 
 
 CLOSING = {"on": False, "steps": [], "now": "", "done": False, "skip": False}
@@ -2011,7 +2286,7 @@ def close_page():
                            team=bool(team.settings(S)["folder"]), user=user())
 
 
-def _close_run(who):
+def _close_run(who, quiet=False):
     st = CLOSING
     try:
         st["now"] = "Finishing the photo and number checks"
@@ -2023,12 +2298,14 @@ def _close_run(who):
         if team.settings(S)["folder"] and not st["skip"]:
             st["now"] = "Sending your work to the team folder"
             try:
-                good, msg = team.sync(S, D, W, DATA, who, VERSION)
+                good, msg = team.sync(LIVE_S, LIVE_D, LIVE_W, DATA, "", VERSION, "", PUB)
+                team.write_presence(LIVE_S, "", "", VERSION, is_open=False)
                 st["steps"].append("Work sent to the team folder" if good else "Team folder: " + str(msg))
             except Exception as e:                 # noqa: BLE001
                 st["steps"].append("Team folder not reached: " + str(e))
         st["now"] = "Saving everything on this laptop"
-        S.audit(who, "app closed", "from the browser")
+        if not quiet:
+            LIVE_S.audit(who, "app closed", "from the browser")
         st["steps"].append("Everything saved on this laptop")
     finally:
         st["now"], st["done"] = "Stopped", True
@@ -2040,7 +2317,7 @@ def _close_run(who):
 def app_close():
     if not CLOSING["on"]:
         CLOSING.update(on=True, steps=[], now="Starting to close", done=False, skip=False)
-        threading.Thread(target=_close_run, args=(user(),), daemon=True).start()
+        threading.Thread(target=_close_run, args=(user(), role() in users_mod.PUBLISHED), daemon=True).start()
     return render_template("premium/closing.html", app_name=APP_NAME, version=VERSION)
 
 
@@ -2062,15 +2339,17 @@ def api_quit():
     return ok("Closing.")
 
 
-def running_version(port):
-    """The version of a Premium Project copy already running on this laptop, or None."""
+def running_version(port, build=False):
+    """The version of a Premium Project copy already running on this laptop, or None. build=True: (version, build)."""
     import urllib.request
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as r:
             j = json.loads(r.read())
     except Exception:          # noqa: BLE001
         return None
-    return (j.get("version") or "?") if j.get("app") in (APP_NAME, "Solar Lamp Verification") else None
+    if j.get("app") not in (APP_NAME, "Solar Lamp Verification"):
+        return None
+    return ((j.get("version") or "?"), j.get("build") or "") if build else (j.get("version") or "?")
 
 
 def stop_listener(port):
@@ -2091,15 +2370,15 @@ def stop_listener(port):
 def main():
     port = int(os.environ.get("SOLAR_PORT", "5057"))
     url = f"http://127.0.0.1:{port}/"
-    old = running_version(port)
-    if old == VERSION:          # already running: just open it
+    old = running_version(port, build=True)
+    if old == (VERSION, os.environ.get("SOLAR_BUILD") or ""):          # already running: just open it
         print(f"{APP_NAME} is already running: {url}")
         if not os.environ.get("SOLAR_NO_BROWSER"):
             webbrowser.open(url)
         return
     if old:                     # an older copy is still running from before an update: stop it first
         import urllib.request
-        print(f"Closing the older copy ({old}) that is still running...")
+        print(f"Closing the older copy ({old[0]}) that is still running...")
         try:
             urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/quit", data=b"", method="POST"), timeout=3)
         except Exception:      # noqa: BLE001  (copies before 1.2 have no /api/quit)
@@ -2115,7 +2394,8 @@ def main():
     print(f"{APP_NAME} {VERSION}: {url}  (data in {DATA})")
     if not os.environ.get("SOLAR_NO_BROWSER"):
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
-    team.start_background(S, D, W, DATA, lambda: LAST_WHO[0], VERSION)
+    LIVE_W.missing_once()
+    team.start_background(LIVE_S, LIVE_D, LIVE_W, DATA, lambda: LAST_WHO, VERSION, PUB)
     from waitress import serve
     serve(app, host="127.0.0.1", port=port, threads=6)
 

@@ -35,7 +35,7 @@
 <aside class="card mapside">
 <h2>{{ icon('users') }} Communities</h2>
 <p class="small muted">Click one to zoom to it.</p>
-<ul class="commlist">{% for c in comms if c.cap %}<li data-comm="{{ c.comm }}" tabindex="0" role="button"><b>{{ c.comm }}</b> <span class="small muted">{{ c.cap }}/{{ c.alloc }}</span>{% if c.flag %}<span class="badge Critical">{{ c.flag }}</span>{% endif %}<span class="stack grow"><span class="s-ap" style="width: {{ [100*c.cap/c.alloc,100]|min if c.alloc else 0 }}%"></span></span></li>{% endfor %}</ul>
+<ul class="commlist">{% for c in comms if c.cap %}<li data-comm="{{ c.comm }}" tabindex="0" role="button"><b>{{ c.comm }}</b> <span class="small muted">{{ c.cap }}{% if not c.out %}/{{ c.alloc }}{% endif %}</span>{% if c.flag %}<span class="badge Critical">{{ c.flag }}</span>{% endif %}<span class="stack grow"><span class="s-ap" style="width: {{ [100*c.cap/c.alloc,100]|min if c.alloc else 0 }}%"></span></span></li>{% endfor %}</ul>
 <h2 style="margin-top:14px">{{ icon('alert') }} Not captured yet <span class="muted">{{ pending|length }}</span></h2>
 <p class="small muted">No pin yet. Turn on "Not captured yet" to see faint pins at their community.</p>
 <ul class="pendlist">{% for c in comms if c.pend %}<li><b>{{ c.pend|length }} lamp{{ 's' if c.pend|length != 1 }}</b><span class="small muted">{{ c.comm }} · {{ c.group }}</span></li>{% endfor %}</ul>

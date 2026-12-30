@@ -1,27 +1,44 @@
 {# Settings: users, engines and Before going live #}
+{% macro rolepick(ticked, un) %}<div class="rolepick" data-rolepick><button type="button" class="rpface" data-rpopen aria-expanded="false" aria-haspopup="true" aria-label="Roles{{ ' of ' ~ un if un }}"><span class="rpnames" data-rpface>{% for r in ticked %}<span class="rpchip">{{ role_short[r] }}<i data-rpoff="{{ r }}" title="Take off {{ role_short[r] }}">×</i></span>{% else %}<span class="muted">Tick one or more</span>{% endfor %}</span>{{ icon('down',15) }}</button>
+<div class="rplist" data-rplist hidden>{% for k, v in roles.items() %}<label class="{{ 'on' if k in ticked }}"><input type="checkbox" name="roles" value="{{ k }}" data-name="{{ role_short[k] }}"{{ ' checked' if k in ticked }}><span><b>{{ role_short[k] }}</b> <small>{{ {'admin':'Everything. Works on this laptop only','reviewer':'Checks, reviews, emails and monitoring','viewer':'Looks at the working pages, changes nothing','superadmin':'Sees every page as published, changes nothing','manager':'Report pages only, as published'}[k] }}</small></span></label>{% endfor %}</div></div>{% endmacro %}
 <section class="pg" id="p-users" data-title="Users">
-<div class="pagehead"><div><h1>Users</h1><p class="muted">Who can sign in on this laptop, and what each person may do. Logins are kept on this laptop only: they are not shared with other laptops or with the prepaid card app.</p></div></div>
+<div class="pagehead"><div><h1>Users</h1><p class="muted">Who can sign in, and what each person may do.</p></div></div>
 {% if role != 'admin' %}
-<div class="card"><p>{{ icon('lock') }} Only an admin can add or change users. You are signed in as <b>{{ me.display_name }}</b> ({{ role_short[role] }}).</p><a class="button small ghost" href="/password">Change my password</a></div>
+<div class="card"><p>{{ icon('lock') }} Only an admin can add or change users. You are signed in as <b>{{ me.display_name }}</b> ({{ role_short[real_role] }}).</p><a class="button small ghost" href="/password">Change my password</a></div>
 {% else %}
-<div class="cols">
+{% if team_choice %}<form class="card choosebox" data-apiform="/api/team/admins"><h2>{{ icon('users') }} Who stays admin?</h2>
+<p class="small">From this version Admin works on one laptop only, and it never travels to the others. Tick who stays admin. Everyone else becomes Reviewer. Nothing changes until you press Save.</p>
+{% if not team_choice.mine %}<p class="small"><b>{{ team_choice.by }} made this team, so {{ team_choice.by }} should choose, on their own laptop.</b> Choose here only if they no longer use the app: this laptop then becomes the admin's laptop.</p>{% endif %}
+{% for x in team_choice.admins %}<label class="check"><input type="checkbox" name="keep" value="{{ x.username }}"{{ ' checked disabled' if x.username == me.username }}> {{ x.name }} <span class="muted small">{{ x.username }}{{ ' · you' if x.username == me.username }}{{ ' · on another laptop' if not x.here }}</span></label>{% endfor %}
+<p class="small muted">This becomes the admin's laptop: only here can access be given and figures be published. On other laptops you sign in as Reviewer. Keep a backup on your own USB disk (Backups).</p>
+<div class="btnrow"><button type="submit" class="primary">{{ icon('check',14) }} Save</button></div></form>{% endif %}
+{% if not may_give and not view_only %}<div class="banner info">{{ icon('lock',16) }} <span>Access is given on the admin's laptop, <b>{{ lead }}</b>. Here you can only set a new password.</span></div>{% endif %}
+{% for d in dupes %}<div class="banner warn">{{ icon('alert',16) }} <span>The username <b>{{ d.username }}</b> was made twice: here, and on the laptop <b>{{ d.device }}</b>. They are kept apart. Give one of the two people another username.</span></div>{% endfor %}
+<div class="cols" data-useradd>
 <form class="card" data-apiform="/api/users" autocomplete="off"><h2>{{ icon('users') }} Add a user</h2>
 <input type="hidden" name="action" value="add">
 <div class="formrow"><label>Name on decisions<input name="display_name" placeholder="for example Aisha Bello" required></label><label>Username<input name="username" placeholder="a.bello" autocapitalize="none" required></label></div>
-<div class="formrow"><label>Role<select name="role">{% for k, v in roles.items() %}<option value="{{ k }}"{{ ' selected' if k == 'reviewer' }}>{{ v }}</option>{% endfor %}</select></label></div>
 <div class="formrow"><label>First password<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><label>Again<input name="password2" type="password" autocomplete="new-password" minlength="8" required></label></div>
+<div class="field"><b class="small">Role</b>{{ rolepick(['reviewer'], '') }}</div>
 <p class="small muted">Give them this password yourself. They choose their own the first time they sign in.</p>
 <div class="btnrow"><button type="submit" class="primary">{{ si('plus',14) }} Add user</button></div></form>
-<section class="card"><h2>{{ icon('shield') }} What each role can do</h2>
-<ul class="small rolelist">{% for k, v in roles.items() %}<li><b>{{ role_short[k] }}</b>: {{ v.split(': ', 1)[1] }}</li>{% endfor %}</ul>
-<p class="small muted">The name of whoever is signed in goes on every decision, email and audit entry. A sign-in ends after 12 hours without use.</p></section>
+<section class="card"><h2>{{ icon('shield') }} How roles work</h2>
+<dl class="howroles"><dt>One at a time</dt><dd>The rights are those of the role in use, never added together.</dd><dt>Switching</dt><dd>The person picks it under their name. No new sign-in.</dd><dt>No role</dt><dd>A login with none ticked opens nothing.</dd><dt>Always one admin</dt><dd>The last active admin cannot be removed.</dd></dl></section>
 </div>
+{% for x in logins %}<section class="card" data-useredits="{{ x.username }}" hidden><div class="cardhead"><h2>{{ icon('users') }} Edit {{ x.display_name }}</h2><span class="small muted">{% if x.display_name in online %}Signed in now{% if online[x.display_name] %}, as {{ online[x.display_name] }}{% endif %}{% endif %}</span></div>
+<div class="useredit"><div><form data-apiform="/api/users" autocomplete="off"><input type="hidden" name="action" value="save"><input type="hidden" name="username" value="{{ x.username }}">
+<div class="formrow"><label>Name on decisions<input name="display_name" value="{{ x.display_name }}" required></label><label class="lockin">Username<input value="{{ x.username }}" disabled>{{ icon('lock',15) }}</label></div>
+<div class="field"><b class="small">Role</b>{{ rolepick(x.roles, x.username) }}</div>
+<p class="small muted">After Save, a new role can be used once their laptop shares. A role you take off stops on their next click after that.</p>
+<div class="btnrow"><button type="submit" class="primary">{{ icon('check',14) }} Save</button><button type="button" class="ghost" data-useredit="">Cancel</button></div></form>
+<details class="pwreset"><summary class="button small ghost">{{ icon('lock',14) }} Set a new password</summary><form data-apiform="/api/users" autocomplete="off"><input type="hidden" name="action" value="reset"><input type="hidden" name="username" value="{{ x.username }}"><input name="password" type="password" placeholder="New password" minlength="8" autocomplete="new-password" required aria-label="New password"><input name="password2" type="password" placeholder="Again" minlength="8" autocomplete="new-password" required aria-label="New password again"><button type="submit" class="small primary">Set</button></form></details></div>
+<div class="rolehist"><h3>History</h3>{% for l in x.log %}<p><b>{{ l.text }}</b><small>{{ l.at|nicedate }}, {{ l.at[11:16] }}</small></p>{% else %}<p class="muted">No changes written down yet.</p>{% endfor %}</div></div></section>{% endfor %}
 <div class="card flush"><div class="tblwrap"><table class="tbl rows" data-userlist><tr><th>User</th><th>Role</th><th>Last signed in</th><th>State</th><th></th></tr>
 {% for x in logins %}<tr data-user="{{ x.username }}"><td><b>{{ x.display_name }}</b><br><span class="small muted">{{ x.username }}{{ ' · you' if x.username == me.username }}</span></td>
-<td><form class="inlineform" data-apiform="/api/users"><input type="hidden" name="action" value="role"><input type="hidden" name="username" value="{{ x.username }}"><select name="role" aria-label="Role for {{ x.username }}">{% for k in roles %}<option value="{{ k }}"{{ ' selected' if k == x.role }}>{{ role_short[k] }}</option>{% endfor %}</select><button type="submit" class="small ghost">Save</button></form></td>
+<td>{% for r in x.roles %}{{ role_short[r] }}{{ ', ' if not loop.last }}{% else %}<span class="muted">No role</span>{% endfor %}</td>
 <td class="small">{{ x.last_login|nicedate if x.last_login else 'Not yet' }}</td>
 <td>{% if not x.active %}<span class="chip bad">Switched off</span>{% elif x.must_change %}<span class="chip warn">Must choose a password</span>{% else %}<span class="chip ok">Active</span>{% endif %}</td>
-<td class="acts"><details class="pwreset"><summary class="button small ghost">New password</summary><form data-apiform="/api/users" autocomplete="off"><input type="hidden" name="action" value="reset"><input type="hidden" name="username" value="{{ x.username }}"><input name="password" type="password" placeholder="New password" minlength="8" autocomplete="new-password" required aria-label="New password"><input name="password2" type="password" placeholder="Again" minlength="8" autocomplete="new-password" required aria-label="New password again"><button type="submit" class="small primary">Set</button></form></details>
+<td class="acts"><button type="button" class="small ghost" data-useredit="{{ x.username }}">Edit</button>
 {% if x.username != me.username %}<button type="button" class="small ghost" data-api="/api/users" data-f-action="toggle" data-f-username="{{ x.username }}">{{ 'Switch on' if not x.active else 'Switch off' }}</button>{% endif %}</td></tr>{% endfor %}
 </table></div></div>
 {% endif %}

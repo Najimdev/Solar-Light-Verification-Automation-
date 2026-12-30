@@ -19,10 +19,13 @@ from solar.places import haversine_km
 from solar.template import norm
 
 STATES = [("working", "Working", "good"), ("dim", "Dim", "warn"), ("faulty", "Faulty", "warn"),
-          ("damaged", "Damaged", "bad"), ("removed", "Removed", "bad"), ("stolen", "Stolen", "bad")]
+          ("damaged", "Damaged", "bad"), ("removed", "Removed", "bad"), ("stolen", "Stolen", "bad"),
+          ("missing", "Missing", "bad")]        # not in place and nobody said why: to be checked, never called stolen by the app
 SLABEL = {k: lbl for k, lbl, _ in STATES}
 FAULT = {"dim": "Battery weak", "faulty": "Not working or on and off", "damaged": "Broken panel or pole",
-         "removed": "Lamp taken down by the household", "stolen": "Lamp reported stolen"}
+         "removed": "Lamp taken down by the household", "stolen": "Lamp reported stolen",
+         "missing": "Not in place, no reason given"}
+GONE_STATES = ("stolen", "removed", "missing")
 USES = ["Home lighting", "Children studying", "Shop or trade", "Farm work or processing", "Security outside"]
 
 # app field name (as on the Templates and fields page) -> role
@@ -66,47 +69,96 @@ def app_field_of(label, data_type="TEXT"):
     return "Note only"
 
 
+# A word counts only when it stands on its own and nothing just before it turns it round: "not broken" is not broken,
+# "no sign of theft" is not a theft. Only small joining words may stand between: "not working, stolen" is still stolen.
+_BETWEEN = r"(?:been|being|be|is|was|are|were|has|have|having|a|an|any|the|very|so|too|really|quite|sign|signs|of|to|longer|even|yet|see|seen|all|that|in|dey)"
+_NEG = re.compile(r"(?:\b(?:no|not|never|without|cannot|cant|dont|doesnt|didnt|isnt|wasnt|wont|hardly|barely|nothing|nobody|no one|"
+                  r"refus\w+ to|fail\w* to|stopped)|n['\u2019`]t)\s+(?:" + _BETWEEN + r"\s+){0,4}(?:\w+\s+(?:or|nor)\s+)?(?:" + _BETWEEN + r"\s+)?$")
+STATE_WORDS = [("stolen", r"\b(?:stolen|stole|theft|thieves|thief)\b"), ("removed", r"\b(?:removed|taken (?:down|away))\b"),
+               ("damaged", r"\b(?:damag\w*|broken?|crack\w*|smashed|vandali\w*|burnt)\b"), ("dim", r"\b(?:dim\w*|weak\w*)\b"),
+               ("faulty", r"\b(?:poor|bad|fault\w*|on and off|one day on|stopped|spoil\w*|needs? (?:repair\w*|fixing)|no light|not lighting|dead|blink\w*|sometimes|"
+                          r"off(?! (?:in the |by |every )?(?:morning|day|dawn)))\b")]
+WORKING = r"\b(?:good|fine|ok|okay|well|works|working|lights? up)\b"
+WORKS_NOT = WORKING[:-3] + r"|worked|work|bright|light|charg\w*|com(?:e|ing) on|shine|on)\b"          # "work" alone says nothing; "does not work" does
+
+
+def said(pattern, text):
+    """(said, denied): the words are there as they stand, or only with a "no" or "not" before them."""
+    yes = no = False
+    for m in re.finditer(pattern, text):
+        if _NEG.search(text[:m.start()]):
+            no = True
+        else:
+            yes = True
+    return yes, no
+
+
 def state_of(text):
     t = (text or "").lower()
-    if not t.strip():
-        return ""
-    for k, words in (("stolen", ["stolen", "theft"]), ("removed", ["removed", "taken down"]), ("damaged", ["damag", "broken"]),
-                     ("dim", ["dim", "weak"]), ("faulty", ["poor", "on and off", "one day on", "faulty", "not working", "bad", "off"]),
-                     ("working", ["good", "working", "lights up", "fine", "ok"])):
-        if any(w in t for w in words):
+    now = re.search(r"\bnow\b(.+)$", t)                     # "it was not working, now it is good": the last state counts
+    if now and state_of(now.group(1)):
+        return state_of(now.group(1))
+    for k, words in STATE_WORDS[:4]:
+        if said(words, t)[0]:
             return k
-    return ""
+    if re.search(STATE_WORDS[4][1], re.sub(r"\b(?:no|not|never) (?:\w+ )?(?=poor|bad|fault|spoil)[a-z]+", "", t)) or said(WORKS_NOT, t)[1]:
+        return "faulty"
+    return "working" if said(WORKING, t)[0] else ""
+
+
+GONE = r"\b(?:gone|missing|stolen|stole|removed|taken (?:down|away))\b"
+LAMP_GONE = re.compile(r"\b(?:lamp|light|pole|it|all|everything)\s+(?:(?:is|was|has|have|been|now|got)\s+)*" + GONE)
 
 
 def still_of(text):
+    """Is the lamp still in its place: "yes", "moved" or "gone". A part that is missing ("yes, but the battery is stolen") is not the lamp."""
     t = (text or "").lower().strip()
     if not t:
         return ""
-    if t.startswith(("y", "still")):
-        return "yes"
-    if "moved" in t:
+    moved, not_moved = said(r"\b(?:moved|relocated)\b", t)
+    if re.match(r"y(?:es|eah|ep|ea)?\b", t):
+        if moved:
+            return "moved"
+        lost = LAMP_GONE.search(t)
+        return "gone" if (lost and said(GONE, t)[0]) or re.match(r"y\w*\W+(?:but\s+)?" + GONE + r"\W*$", t) else "yes"
+    rest = re.sub(r"^no(?=\s*[,.;:-]|\s+(?:it|they|the|he|she|was|has|lamp|light|someone|gone|missing|stolen|removed|moved)\b)", "", t)
+    gone, still_here = said(GONE, rest)
+    here, not_here = said(r"\b(?:there|in place|intact|present|available|standing)\b", rest)
+    moved, not_moved = said(r"\b(?:moved|relocated)\b", rest)
+    if gone:
+        return "gone"
+    if moved:
         return "moved"
-    if t.startswith(("n", "gone")) or "gone" in t:
+    if not_here:
+        return "gone"
+    if still_here or not_moved or here or re.match(r"still\b", t):
+        return "yes"
+    if re.match(r"(?:no|not|none|nope|n)\b", t):
         return "gone"
     return t
 
 
+USE_WORDS = {"Home lighting": r"\bhomes?\b", "Children studying": r"\b(?:child\w*|stud(?:y|ies|ying)|read(?:s|ing)?)\b",
+             "Shop or trade": r"\b(?:shops?|trad\w*|business)\b", "Farm work or processing": r"\b(?:farm|farming|process\w*)\b",
+             "Security outside": r"\b(?:security|outside)\b"}
+
+
 def uses_of(text):
     t = (text or "").lower()
-    out = []
-    for u in USES:
-        key = u.split()[0].lower()
-        if key in t or (u == "Children studying" and ("child" in t or "study" in t or "read" in t)) or \
-                (u == "Shop or trade" and ("shop" in t or "trade" in t or "business" in t)) or \
-                (u == "Farm work or processing" and ("farm" in t or "process" in t)) or \
-                (u == "Security outside" and ("security" in t or "outside" in t)) or (u == "Home lighting" and "home" in t):
-            out.append(u)
-    return out
+    return [u for u in USES if said(USE_WORDS[u], t)[0]]
 
 
 def hours_of(text):
-    m = re.search(r"\d+(?:\.\d+)?", str(text or ""))
-    return float(m.group(0)) if m else None
+    """Hours of light a night. A clock time ("6pm to 6am", "19:00"), a minus or more than 24 is not a number of hours: left blank."""
+    t = str(text or "").strip().lower()
+    if t.startswith("-"):
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b", t)
+    if not m:
+        if re.search(r"\d\s*[ap]\.?m\b|\d:\d\d|\d\s*o.?clock", t):
+            return None
+        m = re.search(r"(\d+(?:\.\d+)?)", t)
+    return float(m.group(1)) if m and float(m.group(1)) <= 24 else None
 
 
 # Columns SW Maps adds to every export by itself; they are never survey questions.
@@ -159,7 +211,7 @@ def read_visits(name, data, templates, fieldmap):
             state = state_of(g("state")) or state_of(g("damage"))
             still = still_of(g("still"))
             if not state and still == "gone":
-                state = "stolen"
+                state = next((k for k in ("stolen", "removed") if said(dict(STATE_WORDS)[k], g("still").lower())[0]), "missing")
             out.append({"lamp": str(num), "at": when.isoformat(timespec="minutes") if when else "", "fa": g("captured_by").strip(),
                         "lat": analysis._f(r.get("Latitude")), "lon": analysis._f(r.get("Longitude")),
                         "acc": analysis._f(r.get("Horizontal Accuracy")), "still": still, "state": state,
@@ -222,7 +274,7 @@ def photo_checks(visit, photo_bytes, inst_cap, inst_photos):
         ok = d <= 100
         checks.append({"tone": "ok" if ok else "warn", "text": f"Same spot: {d} m from the installation pin" if ok
                        else f"{d} m from the installation pin", "val": "GPS"})
-        if not ok and visit.get("still") in ("yes", "") and visit.get("state") not in ("stolen", "removed"):
+        if not ok and visit.get("still") in ("yes", "") and visit.get("state") not in GONE_STATES:
             disagree.append(f"The survey says the lamp is in place, but the survey pin is {d} m from the installation pin.")
         visit["dist_m"] = d
     elif inst_cap is None:

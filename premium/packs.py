@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import monitor as mon_mod
-from .work import safe_name
+from .work import at_home, lamps, once, safe_name
 
 PURPLE = "#851C66"
 
@@ -210,9 +210,10 @@ def round_report(project_name, rnd, mon, items):
     ws.append([])
     if rnd["key"] == "inst":
         header(ws, ["Community", "Farmer group", "Lamps captured", "Final approved", "Flagged", "To check", "Clean"])
+        homed = at_home(items)
         for comm in sorted({L["comm"] for L in items}):
             ls = [L for L in items if L["comm"] == comm]
-            ws.append([comm, ls[0]["group"], len(ls), sum(L["stage"] == "approved" for L in ls), sum(L["st"] == "flag" for L in ls),
+            ws.append([comm, ls[0]["group"], lamps(L for L in homed if L["comm"] == comm), once(L for L in ls if L["stage"] == "approved"), sum(L["st"] == "flag" for L in ls),
                        sum(L["st"] == "check" for L in ls), sum(L["st"] == "ok" for L in ls)])
     else:
         header(ws, ["Community", "Installed", "Visited", "Working", "Dim", "Faulty", "Damaged", "Removed", "Stolen", "Not visited"])
@@ -252,9 +253,10 @@ def round_report_pdf(project_name, rnd, mon, items):
     el = [Paragraph(html.escape(f"{project_name}: {rnd['name']}"), h), Paragraph(html.escape(rnd["when"]), ss["Normal"]), Spacer(1, 5 * mm)]
     if rnd["key"] == "inst":
         data = [["Community", "Group", "Captured", "Approved", "Flagged", "Clean"]]
+        homed = at_home(items)
         for comm in sorted({L["comm"] for L in items}):
             ls = [L for L in items if L["comm"] == comm]
-            data.append([comm, ls[0]["group"], len(ls), sum(L["stage"] == "approved" for L in ls), sum(L["st"] == "flag" for L in ls),
+            data.append([comm, ls[0]["group"], lamps(L for L in homed if L["comm"] == comm), once(L for L in ls if L["stage"] == "approved"), sum(L["st"] == "flag" for L in ls),
                          sum(L["st"] == "ok" for L in ls)])
     else:
         data = [["Community", "Installed", "Visited", "Working", "Dim/faulty/damaged", "Missing"]]
@@ -262,7 +264,7 @@ def round_report_pdf(project_name, rnd, mon, items):
             ks = [str(L["n"]) for L in mon["inst"] if L["comm"] == c["comm"]]
             st = [mon["hist"][k].get(rnd["key"]) for k in ks]
             data.append([c["comm"], len(ks), sum(s is not None for s in st), sum(s == "working" for s in st),
-                         sum(s in ("dim", "faulty", "damaged") for s in st), sum(s in ("stolen", "removed") for s in st)])
+                         sum(s in ("dim", "faulty", "damaged") for s in st), sum(s in mon_mod.GONE_STATES for s in st)])
     t = Table(data, repeatRows=1)
     t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(PURPLE)), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                            ("FONTSIZE", (0, 0), (-1, -1), 9), ("GRID", (0, 0), (-1, -1), .4, colors.HexColor("#E3D7E0"))]))

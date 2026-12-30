@@ -1,0 +1,48 @@
+{% extends "premium/m_shell.html" %}
+{% macro num(c, cls='') %}{% if c is mapping and c.url is defined %}{% if c.n %}<a class="mnum {{ cls }}" href="{{ c.url }}">{{ c.n }}</a>{% else %}<span class="mnum zero {{ cls }}">0</span>{% endif %}{% elif c is mapping and c.sev is defined %}<span class="chip {{ {'High':'bad','Medium':'warn'}[c.sev] or '' }}">{{ c.sev }}</span>{% elif c is mapping %}<span class="chip {{ c.chip[1] }}">{{ c.chip[0] }}</span>{% else %}{{ c }}{% endif %}{% endmacro %}
+{% macro cell(r, k) %}{% if k == 'num' and r.key %}<a class="mnum" href="{{ f.url('lamp', id=r.key, copy=copy) }}">{{ r.num }}</a>{% elif k in ('cap','at','day') %}{{ r[k]|nicedate or 'No date' }}{% elif k in ('state','stage') and r[k] in ('Open','Settled','Closed','In repair','Working') %}<span class="chip {{ 'ok' if r[k] in ('Settled','Closed','Working') else 'warn' }}">{{ r[k] }}</span>{% else %}{{ r[k] if r[k] not in (None, '') else '—' }}{% endif %}{% endmacro %}
+{% macro records(cols, rows) %}<div class="tblwrap"><table class="tbl rows"><tr>{% for k, h in cols %}<th{% if k in ('lamps','got','left') %} class="num"{% endif %}>{{ h }}</th>{% endfor %}</tr>
+{% for r in rows %}<tr>{% for k, h in cols %}<td{% if k in ('lamps','got','left') %} class="num"{% endif %}>{{ cell(r, k) }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ cols|length }}" class="muted">None.</td></tr>{% endfor %}</table></div>{% endmacro %}
+{% block main %}
+{% if page == 'questions' %}<section class="pg on" data-askpage="My questions"><div class="pagehead"><div><h1>My questions</h1><p class="muted">What you asked or flagged, and the answers.</p></div></div>{% include "premium/_issues.html" %}</section>
+{% else %}
+{% set what = {'dashboard': f.period() ~ ', unless it says "To date": everything up to the date above. Press any number to see its lamps.', 'installation': 'Lamps captured, reviewed and approved, against the allocation.',
+ 'errors': 'What the checks found, by type. Held up: lamps that cannot be approved until the error is settled.', 'monitoring': 'Visits after installation: how many lamps were seen, and their state. Repairs has its own page.',
+ 'repairs': 'Problems found on visits, and how far each repair is.', 'find': 'Lamps by number, farmer, community, farmer group or who captured them.', 'lamp': ''}[page] %}
+<section class="pg on" data-askpage="{{ title }}" data-askfilters="{{ f.words() }}">
+{% if note %}<div class="banner warn">{{ icon('info',16) }} <span>{{ note }}</span></div>{% endif %}
+<div class="pagehead"><div><h1>{{ title }}</h1>{% if what %}<p class="muted">{{ what }}</p>{% endif %}</div></div>
+{% if page not in ('find','lamp') %}
+<form class="card mfilters" method="get" action="/m/{{ page }}" data-mfilters>
+<label>Year<select name="year"><option value="">All years</option>{% for y in f.years %}<option{{ ' selected' if y == f.year }}>{{ y }}</option>{% endfor %}</select></label>
+<label>Month<select name="month"{{ ' disabled' if not f.year }}><option value="">All months</option>{% for m in months %}<option value="{{ loop.index }}"{{ ' selected' if f.month == loop.index|string }}>{{ m }}</option>{% endfor %}</select></label>
+<label>Farmer group<select name="group"><option value="">All groups</option>{% for g in f.groups %}<option{{ ' selected' if g == f.group }}>{{ g }}</option>{% endfor %}</select></label>
+<label>Community<select name="comm"><option value="">All communities</option>{% for c in f.comms %}<option{{ ' selected' if c == f.comm }}>{{ c }}</option>{% endfor %}</select></label>
+{% if copy %}<input type="hidden" name="copy" value="{{ copy }}">{% endif %}
+<noscript><button type="submit" class="small primary">Show</button></noscript><a class="button ghost" href="/m/{{ page }}{{ '?copy=' ~ copy if copy }}">Clear</a>
+<a class="button ghost mxl" href="{{ f.url(page ~ '.xlsx', copy=copy) }}">{{ icon('download',14) }} Download Excel</a></form>
+{% set ns = namespace(open=false) %}
+{% for c in p.cards %}{% if c.row %}{% if ns.open %}</div>{% endif %}<h2 class="mrow">{{ c.row }}</h2><div class="mcards">{% set ns.open = true %}{% elif not ns.open %}<div class="mcards">{% set ns.open = true %}{% endif %}
+<div class="card mcard"><span>{{ c.label }}</span>{{ num(c.big, 'big ' ~ c.tone) }}<small>{% for x in c.small if x %}{% if not loop.first and not (x is string and x[0] in ',.') %} {% endif %}{% if x is mapping %}{{ num(x) }}{% else %}{{ x }}{% endif %}{% endfor %}</small></div>{% endfor %}{% if ns.open %}</div>{% endif %}
+<div class="{{ 'mtwo' if page == 'dashboard' }}">
+{% for t in p.tables %}<section class="card mtable"><div class="cardhead"><h2>{{ si(t.icon) if t.icon in ('lamp','chart') else icon(t.icon) }} {{ t.title }}</h2><span class="small muted">{{ t.note }}</span></div>
+{% if t.lines %}<div class="tblwrap"><table class="tbl rows"><tr>{% for h in t.head %}<th class="{{ 'num' if t.lines[0][loop.index0] is mapping and t.lines[0][loop.index0].url is defined }}">{{ h }}</th>{% endfor %}</tr>
+{% for ln in t.lines %}<tr class="{{ 'total' if ln[0] is string and ln[0].startswith('All ') }}">{% for c in ln %}<td class="{{ 'num' if c is mapping and c.url is defined }}">{{ num(c) }}</td>{% endfor %}</tr>{% endfor %}</table></div>
+{% else %}<p class="muted small">Nothing to show for this choice.</p>{% endif %}
+{% if t.foot == 'errors' %}<a class="button small ghost" href="{{ f.url('errors', copy=copy) }}">{{ icon('right',14) }} See all errors</a>{% elif t.foot %}<p class="small muted">{{ t.foot }}</p>{% endif %}</section>{% endfor %}</div>
+{% if p.chart %}<section class="card mtable"><div class="cardhead"><h2>{{ si('chart') }} Captured and approved each month</h2><span class="small muted">Press a bar to see its lamps</span></div>
+<div class="mchart"><div class="mbars">{% for b in p.chart.bars %}<div class="mbar"><div class="mcols">{% for k, u in (('cap', b.cap_url), ('app', b.app_url)) if k == 'cap' or u %}<a class="{{ k }}"{% if b[k] and u %} href="{{ u }}"{% endif %} title="{{ b.label }} {{ b.year }}: {{ b[k] }} {{ 'captured' if k == 'cap' else 'final approved' }}"><b>{{ b[k] }}</b><i style="height:{{ (90 * b[k] / p.chart.top)|round(1) }}px"></i></a>{% endfor %}</div><small>{{ b.label }}</small></div>{% endfor %}</div>
+<ul class="mlegend"><li><i class="cap"></i>Captured</li><li><i class="app"></i>Final approved</li></ul></div></section>{% endif %}
+{% for x in p.notes %}<p class="small muted mnote">{{ x }}</p>{% endfor %}
+{% if op %}<section class="card mrecords" id="records" data-askrecord="{{ op.title }}" data-asknumbers="{{ op.unit }}, {{ op.when }}">
+<div class="cardhead"><h2>{{ icon('list') }} <span>{{ op.title }}, {{ op.when }}: {{ op.unit }}</span></h2><span class="row">{% if view_only %}<button type="button" class="askbtn small" data-ask="record">{{ si('chat',14) }}<span>Ask or flag</span></button>{% endif %}<a class="button small ghost" href="{{ request.full_path|replace('/m/' ~ page, '/m/' ~ page ~ '.xlsx', 1) }}">{{ icon('download',14) }} Download Excel</a></span></div>
+{{ records(op.cols, op.rows) }}</section>{% endif %}
+{% elif page == 'find' %}
+{% if go %}<section class="card"><div class="cardhead"><h2>{{ icon('doc') }} Pages</h2></div><div class="btnrow">{% for k, t in go %}<a class="button small ghost" href="{{ f.url(k, copy=copy) }}">{{ t }}</a>{% endfor %}</div></section>{% endif %}
+<section class="card mtable"><div class="cardhead"><h2>{{ icon('search') }} <span>{{ hits|length }} lamp{{ 's' if hits|length != 1 }} for "{{ q }}"</span></h2></div>{{ records([('num','Lamp'),('farmer','Farmer'),('comm','Community'),('group','Farmer group'),('fa','Captured by'),('cap','Captured on'),('stage','Stage')], hits) }}</section>
+{% else %}
+<div class="mlamp" data-askrecord="Lamp {{ L.num }}, {{ L.comm }}"><section class="card mrecords"><div class="cardhead"><h2>{{ si('lamp') }} Lamp {{ L.num }}</h2>{% if view_only %}<button type="button" class="askbtn small" data-ask="record">{{ si('chat',14) }}<span>Ask or flag</span></button>{% endif %}</div>
+<dl class="issabout"><dt>Farmer</dt><dd>{{ L.farmer or '—' }}</dd><dt>Community</dt><dd>{{ L.comm }}</dd><dt>Farmer group</dt><dd>{{ L.group }}</dd><dt>Captured by</dt><dd>{{ L.fa or '—' }}</dd><dt>Captured on</dt><dd>{{ L.cap|nicedate or 'No date' }}</dd><dt>Stage</dt><dd>{{ L.stage }}{% if L.at %}, {{ L.at|nicedate }}{% endif %}</dd></dl></section>
+{% for h, ic, cols, rs in [('Errors','alert',[('title','Error'),('sev','How serious'),('text','What was found'),('state','State')],L.errors),('Visits','calendar',[('round','Round'),('day','Visited on'),('fa','Visited by'),('state','State'),('why','What was said')],L.visits),('Repairs','flag',[('problem','Problem'),('day','Found on'),('owner','With'),('stage','State')],L.repairs)] %}
+<section class="card mtable"><div class="cardhead"><h2>{{ icon(ic) }} {{ h }}</h2></div>{{ records(cols, rs) }}</section>{% endfor %}</div>
+{% endif %}</section>{% endif %}{% endblock %}

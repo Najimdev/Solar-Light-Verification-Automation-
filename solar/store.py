@@ -6,6 +6,7 @@
 """
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -85,6 +86,11 @@ class SafeConn:
             setattr(self._c, name, value)
 
 
+def disk_name(name):
+    """A file's own name as every laptop can save it: Windows refuses some signs that a phone or a Mac allows."""
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", Path(name).name)
+
+
 class Store:
     def __init__(self, data_dir):
         self.dir = Path(data_dir)
@@ -132,7 +138,7 @@ class Store:
             dup = self.db.execute("select id from uploads where sha256=? and kind=? and active=1", (digest, kind)).fetchone()
             if dup:
                 return dup["id"], False
-            path = self.dir / "uploads" / f"{digest[:16]}_{Path(name).name}"
+            path = self.dir / "uploads" / f"{digest[:16]}_{disk_name(name)}"
             path.write_bytes(data)
             cur = self.db.execute("insert into uploads(name,sha256,size,kind,at,by,path) values(?,?,?,?,?,?,?)",
                                   (Path(name).name, digest, len(data), kind, now(), by, str(path)))

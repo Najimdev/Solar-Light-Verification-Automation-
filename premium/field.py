@@ -9,7 +9,7 @@ from datetime import date, datetime
 from urllib.parse import quote
 
 from . import db as dbm
-from .monitor import SLABEL
+from .monitor import SLABEL, said
 
 PURPLE = "#5E1248"
 
@@ -43,10 +43,13 @@ def month_summary(ym, items, visits, missues, installed):
     start, end = month_bounds(ym)
     if not start:
         return None
-    have = present(visits)
     lamps = {}
-    for L in items:
-        lamps.setdefault(str(L.get("n") or L["num"]), L)
+    for L in items:                                             # one record per lamp: its approved one, where it has one
+        k = str(L.get("n") or L["num"])
+        if k not in lamps or (L["stage"] == "approved" and lamps[k]["stage"] != "approved"):
+            lamps[k] = L
+    visits = [v for v in visits if str(v["lamp"]) in lamps]      # as on the rounds page, which names the ones left out
+    have = present(visits)
     inst_by = {lamp: r.get("day") for lamp, r in installed.items()}
     last = {}
     for v in sorted(visits, key=lambda v: v.get("at") or ""):
@@ -184,7 +187,8 @@ THEMES = [("Light and brightness", ("bright", "light", "dim", "dark")), ("Batter
 
 def themes(text):
     t = (text or "").lower()
-    return [name for name, words in THEMES if any(w in t for w in words)]
+    glad = said(r"\b(?:good|happy)\b", t)[0]                  # "not good" is not a thank you
+    return [name for name, words in THEMES if any(w in t and (glad or w not in ("good", "happy")) for w in words)]
 
 
 def feedback_summary(visits, by_num):
@@ -239,7 +243,7 @@ def feedback_xlsx(fs, visits, by_num):
 
 
 # ------------------------------------------------------------------ warranty claims
-CLAIMABLE = {"dim", "faulty", "damaged"}        # not removed or stolen: those are not the lamp's fault
+CLAIMABLE = {"dim", "faulty", "damaged"}        # not removed, stolen or missing: those are not the lamp's fault
 
 
 def claims(issues, installed, months=12, today=None):
@@ -250,7 +254,7 @@ def claims(issues, installed, months=12, today=None):
         if i.get("stage") == "Closed":
             continue
         if (i.get("state") or "").lower() not in CLAIMABLE:
-            skipped["not a fault (removed or stolen)"] += 1
+            skipped["not a fault (gone)"] += 1
             continue
         L = i.get("lampobj") or {}
         inst = _day((installed.get(str(i["lamp"])) or {}).get("day"))

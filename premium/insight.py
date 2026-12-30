@@ -64,12 +64,12 @@ def findings(L, confirmed_only=False):
     return out
 
 
-def mistakes(items, confirmed_only=False, min_repeat=3, weeks=6):
+def mistakes(items, confirmed_only=False, min_repeat=3, weeks=6, today=None):
     """Per field assistant: lamps, mistakes by kind, repeat mistakes, a weekly trend and a status."""
     by_fa = defaultdict(list)
     for L in items:
         by_fa[L["fa"] or "(no name)"].append(L)
-    today = date.today()
+    today = today or date.today()
     starts = [today - timedelta(days=today.weekday() + 7 * k) for k in range(weeks - 1, -1, -1)]
     people = []
     for fa, ls in sorted(by_fa.items()):
@@ -228,10 +228,23 @@ COLUMNS = ["Lamp number", "Farmer", "Household", "Community", "Farmer group", "F
            "Status", "Reason", "Project"]
 
 
+def one_each(ls):
+    """One record per lamp, in the order given: the furthest on of a lamp captured twice. A record with no number stays."""
+    rank = {"approved": 0, "submitted": 1, "returned": 2}
+    best = {}
+    for L in ls:
+        k = (L["proj"], L["n"]) if L.get("n") is not None else L["id"]
+        r = (bool(L.get("_inactive")), rank.get(L["stage"], 3))
+        if k not in best or r < best[k][0]:
+            best[k] = (r, L)
+    keep = {id(L) for _, L in best.values()}
+    return [L for L in ls if id(L) in keep]
+
+
 def status_rows(items, inactive, names, installed):
     names = dict(STATUS_DEFAULT, **(names or {}))
     out = []
-    for L in items + [dict(x, _inactive=True) for x in inactive]:
+    for L in one_each(items + [dict(x, _inactive=True) for x in inactive]):
         if L.get("_inactive"):
             k, why = "inactive", L.get("inactive_why", "")
         elif L["stage"] == "approved":

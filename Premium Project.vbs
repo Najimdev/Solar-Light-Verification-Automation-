@@ -1,12 +1,14 @@
 ' Premium Project: starts the app with no black window and opens it in the browser.
 '
-' Double-click this file once: it puts a "Premium Project" icon on the desktop and in the Start menu, and from then
-' on that icon is all you need. When the app is already running, the icon just opens it in the browser.
+' Double-click this file once, in the shared OneDrive folder: start.bat (launch.py) makes this laptop's own copy of the
+' app and puts a "Premium Project" icon on the desktop and in the Start menu. From then on that icon is all you need.
+' The icon points at %LOCALAPPDATA%\SolarLampVerification\start, so it keeps working when the shared folder is moved.
+' When the app is already running, the icon just opens it in the browser.
 ' The first start on a laptop (installing the Python packages) shows the window, so the progress is visible.
 ' What start.bat shows is kept in %LOCALAPPDATA%\SolarLampVerification\logs\start.log.
 ' To see everything it does, use "Premium Project (troubleshoot)" in the Start menu: start.bat in a window.
 Option Explicit
-Dim sh, fso, here, root, logs, q, port, i, onlyShortcuts
+Dim sh, fso, here, root, logs, q, port, i, onlyShortcuts, appDir
 
 Set sh = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
@@ -22,9 +24,16 @@ For i = 0 To WScript.Arguments.Count - 1
   If LCase(WScript.Arguments(i)) = "/shortcuts" Then onlyShortcuts = True
 Next
 
-On Error Resume Next
-MakeShortcuts
-On Error GoTo 0
+' The folder whose version is started: this one, or from the desktop icon the shared folder noted by launch.py.
+appDir = here
+If LCase(here) = LCase(root & "\start") Then
+  appDir = Trim(Replace(Replace(ReadPath(root & "\shared.txt"), vbCr, ""), vbLf, ""))
+  If appDir = "" Then appDir = here
+  If Not fso.FileExists(appDir & "\VERSION") Then appDir = here
+  On Error Resume Next
+  MakeShortcuts
+  On Error GoTo 0
+End If
 If onlyShortcuts Then WScript.Quit 0
 
 ' Already running on this laptop, and the same version: open it in the browser, nothing else.
@@ -34,16 +43,13 @@ If Running() And RunningVersion() = ThisVersion() Then
   WScript.Quit 0
 End If
 
-' An older copy still running from before an update: stop it first, so the start page never opens the old version.
-If Running() Then StopOld()
-
 If Not fso.FolderExists(root) Then fso.CreateFolder root
 If Not fso.FolderExists(logs) Then fso.CreateFolder logs
 
 ' As in the card app: the browser opens at once on a "Starting Premium Project..." page from this laptop's disk,
 ' which opens the app by itself as soon as it answers, so nobody clicks again thinking nothing happened.
 ' The app then doesn't open a tab of its own. start.bat writes status.js next to it while it installs.
-Dim loading, st
+Dim loading, st, own
 loading = here & "\static\premium\loading.html"
 On Error Resume Next
 If Not fso.FolderExists(root & "\loading") Then fso.CreateFolder root & "\loading"
@@ -64,6 +70,19 @@ If fso.FileExists(loading) Then
 End If
 Err.Clear
 On Error GoTo 0
+
+'' Another version is still running. The new one is made ready first, beside it: only when it opens is the running one closed.
+' When the shared folder's version is not complete yet, the running one stays and the start page opens it.
+If Running() Then
+  sh.Run "cmd /c " & q & q & here & "\start.bat" & q & " --quiet --check > " & q & logs & "\check.log" & q & " 2>&1" & q, 0, True
+  own = Trim(Replace(Replace(ReadText(root & "\current.txt"), vbCr, ""), vbLf, ""))
+  If own = "" Then                        ' nothing is ready yet (the first update from 1.9): the version that runs stays open
+    sh.Run "http://127.0.0.1:" & port & "/"
+    WScript.Quit 0
+  End If
+  If RunningBuild() = own Then WScript.Quit 0
+  StopOld
+End If
 
 If Ready() Then
   ' everything is installed: start without a window (the app opens the browser itself)
@@ -90,19 +109,27 @@ Function Running()
 End Function
 
 Function RunningVersion()
+  RunningVersion = RunningPart("version")
+End Function
+
+Function RunningBuild()
+  RunningBuild = RunningPart("build")
+End Function
+
+Function RunningPart(name)
   Dim http, m
-  RunningVersion = ""
+  RunningPart = ""
   On Error Resume Next
   Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
   http.SetTimeouts 1500, 1500, 1500, 3000
   http.Open "GET", "http://127.0.0.1:" & port & "/health", False
   http.Send
   If Err.Number = 0 Then
-    m = InStr(http.ResponseText, """version""")
+    m = InStr(http.ResponseText, """" & name & """")
     If m > 0 Then
-      m = Mid(http.ResponseText, m + 9)
+      m = Mid(http.ResponseText, m + Len(name) + 2)
       m = Mid(m, InStr(m, """") + 1)
-      RunningVersion = Split(m, """")(0)
+      RunningPart = Split(m, """")(0)
     End If
   End If
   Err.Clear
@@ -125,7 +152,7 @@ Sub StopOld()
 End Sub
 
 Function ThisVersion()
-  ThisVersion = Trim(Replace(Replace(ReadText(here & "\VERSION"), vbCr, ""), vbLf, ""))
+  ThisVersion = Trim(Replace(Replace(ReadText(appDir & "\VERSION"), vbCr, ""), vbLf, ""))
 End Function
 
 Function ReadText(p)
@@ -137,12 +164,21 @@ Function ReadText(p)
   Err.Clear
 End Function
 
+Function ReadPath(p)
+  ' shared.txt is written in the encoding this script reads as Unicode, so a folder name may hold any letters
+  ReadPath = ""
+  On Error Resume Next
+  If fso.FileExists(p) Then ReadPath = fso.OpenTextFile(p, 1, False, -1).ReadAll
+  Err.Clear
+End Function
+
 Function Ready()
   Dim inst
   Ready = False
   If Not fso.FileExists(root & "\venv\Scripts\python.exe") Then Exit Function
   inst = ReadText(root & "\venv\installed.txt")
-  If inst <> "" And inst = ReadText(here & "\requirements.txt") Then Ready = True
+  If appDir = here And LCase(here) = LCase(root & "\start") Then Ready = True   ' no shared folder now: the laptop's own copy starts as it is
+  If inst <> "" And inst = ReadText(appDir & "\requirements.txt") Then Ready = True
 End Function
 
 Sub MakeShortcuts()

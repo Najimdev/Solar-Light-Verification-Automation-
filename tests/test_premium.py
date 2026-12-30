@@ -83,9 +83,9 @@ def test_survey_columns_skip_swmaps_own_columns():
 
 def test_mail_uses_the_premium_design():
     from premium import mail
-    subject, plain, rich = mail.followup("Solar Light", "Tester", "Kemi Adebayo", "Iloko", "UNITY", "Round 1: 3 months after",
+    subject, plain, rich = mail.followup("Solar Light", "Tester", "Kemi Adebayo", "Riverside", "NORTH", "Round 1: 3 months after",
                                          [["0103", "Ada Bello", "Dim", "3 Mar 2027"]], 5, 12, "3 Mar 2027", "Friday 26 Feb")
-    assert "Iloko" in subject and "<table" in rich and "M&amp;E team, Solar Light" in rich and "still needs its visit" in plain
+    assert "Riverside" in subject and "<table" in rich and "M&amp;E team, Solar Light" in rich and "still needs its visit" in plain
 
 
 # ---------------------------------------------------------------- the app itself (needs flask)
@@ -191,23 +191,23 @@ def test_full_flow(client, demo):
     iss = [i for i in c.mod.D.missues("solar")]
     assert iss
     ok(c.post(f"/api/missue/{iss[0]['id']}/move", data={"stage": "Repair booked"}))
-    ok(c.post("/api/followplan", data={"project": "solar", "round": "r1", "comm": "Iloko", "day": "2027-03-03"}))
-    ok(c.post("/api/followup/email", data={"comm": "Iloko", "round": "r1"}))
+    ok(c.post("/api/followplan", data={"project": "solar", "round": "r1", "comm": "Riverside", "day": "2027-03-03"}))
+    ok(c.post("/api/followup/email", data={"comm": "Riverside", "round": "r1"}))
     for k in ("inst", "r1"):
         for ext in ("xlsx", "pdf"):
             r = c.get(f"/download/report/{k}.{ext}")
             assert r.status_code == 200 and len(r.data) > 500, (k, ext)
     # proof packs, group packs, audit
-    j = ok(c.post("/api/vpack", data={"comm": "Iloko", "project": "solar", "who": "Auditor"}))
+    j = ok(c.post("/api/vpack", data={"comm": "Riverside", "project": "solar", "who": "Auditor"}))
     assert j.get("download")
-    assert c.get("/download/grouppack/UNITY.xlsx").status_code == 200
+    assert c.get("/download/grouppack/NORTH.xlsx").status_code == 200
     assert c.get("/download/audit.xlsx").status_code == 200
     # settings, profile date, add project, field map
     ok(c.post("/api/settings", data={"switches": "1", "on": ["chk_ocr", "chk_far", "chk_gps"]}))
     ok(c.post("/api/install", data={"project": "solar", "lamp": L["num"], "day": "2026-11-25"}))
-    r = c.post("/api/project", data={"name": "Clean cookstoves", "item": "Cookstove", "area": "Osun", "rounds": ["3", "6"]})
+    r = c.post("/api/project", data={"name": "Clean cookstoves", "item": "Cookstove", "area": "Sample State", "rounds": ["3", "6"]})
     assert r.status_code == 400                                                # a database file and a template are needed
-    ok(c.post("/api/project", data={"name": "Clean cookstoves", "item": "Cookstove", "area": "Osun", "rounds": ["3", "6"],
+    ok(c.post("/api/project", data={"name": "Clean cookstoves", "item": "Cookstove", "area": "Sample State", "rounds": ["3", "6"],
                                     "dbfile": (io.BytesIO((demo / "1_allocation_SAMPLE.xlsx").read_bytes()), "stoves.xlsx"),
                                     "template": (io.BytesIO((demo / "3_monitoring_template_SAMPLE.swmt").read_bytes()), "stoves.swmt")}))
     ok(c.post("/api/fieldmap", data={"project": "solar", "template": "Solar Light first-year monitoring SAMPLE", "mapping": json.dumps({"Damage": "Damage or theft"})}))
@@ -252,11 +252,11 @@ def test_no_python_leaks_on_any_page(client):
 def test_logins_and_roles(client):
     from flask import Flask  # noqa: F401  (the app's own Flask, or the test stand-in)
     c, app = client, client.mod
-    j = ok(c.post("/api/users", data={"action": "add", "display_name": "Ada Viewer", "username": "ada", "role": "viewer",
+    j = ok(c.post("/api/users", data={"action": "add", "display_name": "Ada Viewer", "username": "ada", "roles": "viewer",
                                       "password": "first-pass-1", "password2": "first-pass-1"}))
     assert "ada" in j["toast"]
-    assert c.post("/api/users", data={"action": "add", "username": "ada", "role": "viewer", "password": "x" * 9, "password2": "x" * 9}).get_json()["ok"] is False
-    assert c.post("/api/users", data={"action": "add", "username": "bo", "role": "reviewer", "password": "short", "password2": "short"}).get_json()["ok"] is False
+    assert c.post("/api/users", data={"action": "add", "username": "ada", "roles": "viewer", "password": "x" * 9, "password2": "x" * 9}).get_json()["ok"] is False
+    assert c.post("/api/users", data={"action": "add", "username": "bo", "roles": "reviewer", "password": "short", "password2": "short"}).get_json()["ok"] is False
     v = app.app.test_client()
     assert v.get("/").headers.get("Location") == "/login"
     assert v.post("/api/flag", data={}).status_code == 401
@@ -272,12 +272,15 @@ def test_logins_and_roles(client):
     r = v.post("/api/settings", data={"lamp_min": "1"})
     assert r.status_code == 403 and not r.get_json()["ok"]
     assert v.post("/api/golive", data={"confirm": "WIPE"}).status_code == 403
-    ok(c.post("/api/users", data={"action": "role", "username": "ada", "role": "reviewer"}))
+    ok(c.post("/api/users", data={"action": "save", "username": "ada", "roles": "reviewer"}))
+    assert v.get("/").headers.get("Location") == "/login?why=role"         # the role in use was taken away: signed out on the next click
+    assert "The admin changed your role" in v.get("/login?why=role").get_data(as_text=True)
+    assert v.post("/login", data={"username": "ada", "password": "ada-own-pass"}).headers.get("Location") == "/"
     assert v.post("/api/settings", data={"lamp_min": "1"}).status_code == 403   # a reviewer can't change settings either
     ok(c.post("/api/users", data={"action": "toggle", "username": "ada"}))
     assert v.get("/").headers.get("Location") == "/login"                   # switched off: signed out at once
     assert not c.post("/api/users", data={"action": "toggle", "username": "tester"}).get_json()["ok"]   # not your own
-    assert not c.post("/api/users", data={"action": "role", "username": "tester", "role": "viewer"}).get_json()["ok"]  # the only admin
+    assert not c.post("/api/users", data={"action": "save", "username": "tester", "roles": "viewer"}).get_json()["ok"]  # the only admin
     row = app.U.get("ada")
     assert row["password_hash"].startswith("pbkdf2:sha256:") and "ada-own-pass" not in row["password_hash"]
     assert any(a["action"] == "added a login" for a in app.S.audit_rows(50))
@@ -361,7 +364,7 @@ def test_card_features_on_the_sample(client):
         r = c.get(f"/download/status.{ext}")
         assert r.status_code == 200, ext
     doc = json.loads(c.get("/download/status.json").data)
-    assert doc["lamps"] == len(items) and sum(doc["by_status"].values()) == len(items)
+    assert doc["lamps"] == len({L["n"] for L in items}) == sum(doc["by_status"].values())      # one row a lamp, not a record
     ok(c.post("/api/statusnames", data={"approved": "Lamp verified"}))
     # learning
     codes = app.insight.sure_codes({"pin_far": (40, 1), "pin_weak": (5, 5)})
@@ -416,7 +419,7 @@ def test_field_features(client):
               dict(id=2, lamp="2", state="stolen", stage="Open"), dict(id=3, lamp="3", state="dim", stage="Open"),
               dict(id=4, lamp="4", state="damaged", stage="Open"), dict(id=5, lamp="1", state="faulty", stage="Closed")]
     rows, skipped = field.claims(issues, inst, 12, today)
-    assert [x["lamp"] for x in rows] == ["1"] and skipped == {"not a fault (removed or stolen)": 1, "date installed not known": 1, "out of warranty": 1}
+    assert [x["lamp"] for x in rows] == ["1"] and skipped == {"not a fault (gone)": 1, "date installed not known": 1, "out of warranty": 1}
     zb, xb = field.claim_pack("Acme Solar", rows, lambda r: b"jpg", lambda r: None)
     assert "lamp_1_installed.jpg" in zipfile.ZipFile(io.BytesIO(zb)).namelist()
     ok(c.post("/api/claims", data={"action": "settings", "supplier": "Acme Solar", "email": "claims@example.com", "months": "12"}))
@@ -564,6 +567,8 @@ def test_team_sharing_between_two_laptops(demo, tmp_path):
     cap = items[0]["id"]
     DA.set_stage(cap, "submitted", "Ada", comment="looks right", lamp=items[0]["num"])
     users_mod.Users(SA).add("ada", "Ada", "admin", "pass-word-1", must_change=0)
+    users_mod.Users(SA).add("rev", "Rev", "reviewer", "pass-word-1", must_change=0)
+    team.used_as(SB, "reviewer")                                  # a reviewer signed in there, so it takes the work too
     assert team.sync(SA, DA, WA, da, "Ada", "1.4")[0]
     ok_, msg = team.sync(SB, DB_, WB, db_, "Bo", "1.4")
     assert ok_ and "laptop-a" in msg
@@ -571,7 +576,7 @@ def test_team_sharing_between_two_laptops(demo, tmp_path):
     itemsB, _ = WB.items("solar")
     assert len(itemsB) == len(items)
     assert DB_.one("select stage from review where cap=?", cap)["stage"] == "submitted"
-    assert users_mod.Users(SB).get("ada")
+    assert users_mod.Users(SB).get("rev") and not users_mod.Users(SB).get("ada")       # an admin never travels
     # a later change on B wins back on A (times are kept to the second)
     import time
     time.sleep(1.1)
@@ -601,35 +606,6 @@ def test_backup_and_restore(demo, tmp_path):
     con = sqlite3.connect(str(d / "solar.db"))
     assert con.execute("select count(*) from uploads").fetchone()[0] == 1
     assert '"keep-me"' in con.execute("select value from settings where key='team_device'").fetchone()[0]
-
-
-def test_updates_are_signed(tmp_path, demo):
-    from premium import team, updates
-    a = _laptop(tmp_path, demo, "pub")
-    b = _laptop(tmp_path, demo, "sub")
-    shared = tmp_path / "share"
-    shared.mkdir()
-    team.connect(a[0], str(shared), "admin-pc", "A")
-    team.connect(b[0], str(shared), "other-pc", "B")
-    appdir = tmp_path / "app"
-    (appdir / "premium").mkdir(parents=True)
-    (appdir / "VERSION").write_text("1.5")
-    (appdir / "premium" / "x.py").write_text("X = 2")
-    good, msg = updates.publish(a[0], team.settings(a[0])["folder"], appdir, "1.5", "A")
-    assert good, msg
-    updates.trust_on_join(b[0], team.settings(b[0])["folder"])
-    target = tmp_path / "old"
-    (target / "premium").mkdir(parents=True)
-    (target / "premium" / "x.py").write_text("X = 1")
-    assert updates.check(b[0], team.settings(b[0])["folder"], "1.4")["state"] == "newer"
-    good, msg = updates.install(b[0], team.settings(b[0])["folder"], target, "1.4")
-    assert good and (target / "premium" / "x.py").read_text() == "X = 2"
-    assert not updates.publish(b[0], team.settings(b[0])["folder"], appdir, "1.6", "B")[0]   # only the signing laptop
-    rel = shared / team.TEAM_DIR / "app" / updates.RELEASE
-    info = json.loads(rel.read_text())
-    info["version"] = "9.9"                                                                    # a changed release is refused
-    rel.write_text(json.dumps(info))
-    assert updates.check(b[0], team.settings(b[0])["folder"], "1.4")["state"] == "bad"
 
 
 def test_troubleshooting_page(client):

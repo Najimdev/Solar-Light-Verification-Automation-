@@ -7,8 +7,9 @@
 <link rel="stylesheet" href="/static/premium/shell.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/premium.css?v={{ version }}">
 <link rel="stylesheet" href="/static/premium/layout.css?v={{ version }}">
+<link rel="stylesheet" href="/static/premium/access.css?v={{ version }}">
 </head>
-<body class="app" data-pf="all" data-me="{{ me.username }}">
+<body class="app" data-pf="all" data-me="{{ me.username }}"{{ ' data-viewonly' if view_only }}>
 <a class="skiplink" href="#content">Skip to the page</a>
 <aside class="side" id="side" aria-label="Main menu"><script>try { if (localStorage.getItem("pp-side-pin") === "1") { document.currentScript.parentNode.classList.add("pinned"); document.body.classList.add("side-pinned"); } } catch (e) {}</script><div class="side-inner">
   <div class="brandrow"><a class="brand" href="#dash" data-go="dash" title="Solar Light home">
@@ -20,15 +21,12 @@
     {% for g in navgroups %}{% if g.section %}<div class="navhead"><span class="lbl">{{ g.section }}</span></div>{% endif %}<a href="#{{ g.go }}" data-go="{{ g.go }}" data-grp="{{ g.key }}" title="{{ g.label }}">{{ si(g.icon) if g.si else icon(g.icon) }}<span class="lbl">{{ g.label }}</span>{% if g.n %}<span class="pill">{{ g.n }}</span>{% endif %}</a>
     {% endfor %}
   </nav>
-  <div class="me">
-    <span class="avatar" title="{{ user }}">{{ user[:2]|upper }}</span>
-    <span class="who lbl"><b>{{ user }}</b><small class="meline">{{ role_short[role] }}</small><small class="meline"><a class="verlink" href="/close">Sign out</a> · <a class="verlink" href="/close">Close app</a></small><small class="meline"><a class="verlink" href="#whatsnew" data-go="whatsnew">Version {{ version }}</a> · <a class="verlink tourlink" href="#dash" data-tour>Tour</a></small></span>
-    <a class="iconbtn lbl" href="/close" title="Sign out or close the app" aria-label="Sign out or close the app">{{ icon('logout') }}</a>
-  </div>
+  {% include "premium/_me.html" %}
 </div></aside>
 <div class="sidescrim" data-side-close hidden></div>
 
 <div class="shell">
+{% if view_only %}<div class="viewbar">{{ si('eye',16) }}<b>Super admin · view only</b><span>Every page, as last published. Nothing can be changed.</span></div>{% endif %}
 <header class="topbar">
   <button type="button" class="iconbtn menubtn" data-side-open aria-controls="side" aria-expanded="false" aria-label="Open the menu">{{ icon('menu') }}</button>
   <nav class="crumbs" aria-label="You are here"><ol data-crumbs></ol></nav>
@@ -38,14 +36,17 @@
       <div class="pjfoot"><a href="#projects" data-go="projects">{{ si('layers',14) }} All projects</a><a href="#addproj" data-go="addproj">{{ si('plus',14) }} Add project</a></div></div></div>
   <div class="topacts">
     <button type="button" class="findbtn" data-find title="Find a lamp or a page (Ctrl+K)">{{ icon('search', 16) }}<span>Find a lamp or page</span><kbd>Ctrl K</kbd></button>
-    <button type="button" class="newbtn" data-tour title="A short tour of the 8 new features">{{ si('gift', 16) }}<span>8 new features</span></button>
-    <span class="syncchip" title="Team sharing is not set up: everything stays on this laptop"><i></i><span>On this laptop only</span></span>
+    {% if view_only %}<button type="button" class="askbtn" data-ask>{{ si('chat',16) }}<span>Ask or flag</span></button>
+    {% if figures %}<span class="syncchip ok figchip" title="Published by {{ figures.by }}"><i></i><span>Figures as of {{ figures.at|nicedate }}, {{ figures.at[11:16] }}</span></span>{% endif %}
+    {% else %}<button type="button" class="newbtn" data-tour title="A short tour of the 8 new features">{{ si('gift', 16) }}<span>8 new features</span></button>
+    {% if team_on %}<span class="syncchip ok" title="Shared with the team every 20 seconds. Last shared {{ team_last|nicedate }} {{ team_last[11:16] }}"><i></i><span>Shared with the team</span></span>
+    {% else %}<span class="syncchip" title="Team sharing is not set up: everything stays on this laptop"><i></i><span>On this laptop only</span></span>{% endif %}{% endif %}
     <div class="notif">
       <button type="button" class="iconbtn bell" data-bell aria-expanded="false" title="What needs you">{{ icon('bell') }}{% if bell %}<span class="pill">{{ bell|length }}</span>{% endif %}</button>
       <div class="notifpanel" data-bell-panel hidden>
         <div class="nphead"><b>What needs you</b><small>{{ today.strftime('%d %b') }}</small></div>
         <ul class="nplist"{% if not bell %} hidden{% endif %}>
-          {% for go, ic, text in bell %}<li><a href="#{{ go }}" data-go="{{ go }}">{{ icon(ic,16) }}<span>{{ text|safe }}</span></a></li>{% endfor %}
+          {% for go, ic, text in bell %}<li><a href="#{{ go }}" data-go="{{ go }}">{{ si(ic,16) if ic == 'chat' else icon(ic,16) }}<span>{{ text|safe }}</span></a></li>{% endfor %}
         </ul>
         <div class="npempty" data-npempty{% if bell %} hidden{% endif %}>{{ icon('check',22) }}<b>You're all caught up</b><small>New uploads, flags and answers show here.</small></div>
         <div class="npfoot"><button type="button" class="small ghost" data-markread{% if not bell %} hidden{% endif %}>Mark all as read</button></div>
@@ -56,6 +57,7 @@
 <main class="main" id="content" tabindex="-1">
 <nav class="grouptabs" data-tabs aria-label="Pages in this section" hidden></nav>
 {% if job.running %}<div class="jobbar" data-job>{{ icon('clock', 16) }} <span class="joblabel">{{ job.label }}: the new upload is saved; the photo and number checks run now. This page shows the results when they are done.</span> <progress max="{{ job.total }}" value="{{ job.done }}"></progress> <span class="jobcount">{{ (job.done / 2)|round(0, 'ceil')|int }} / {{ (job.total / 2)|int }} lamps</span></div>{% endif %}
+{% if team_choice %}<div class="banner warn" data-choose>{{ icon('users',16) }} <span><b>Choose who stays admin.</b> Until then nobody's access changes.</span> <a class="button small primary" href="#users" data-go="users">Choose on Users</a></div>{% endif %}
 {% include "premium/p_dash.html" %}
 {% include "premium/p_review.html" %}
 <section class="pg" id="p-lamp" data-title="Lamp"><div data-lampfrag><div class="emptystate">{{ si('lamp',26) }}<b>Pick a lamp</b><span class="small muted">Open one from the review queue, the map or a lamp profile.</span><a class="button small" href="#queue" data-go="queue">Open the review queue</a></div></div></section>
@@ -87,5 +89,6 @@
 <script src="/static/premium/side.js?v={{ version }}"></script>
 <script src="/static/leaflet/leaflet.js?v={{ version }}"></script><script src="/static/premium/basemap.js?v={{ version }}"></script>
 <script>window.PENDING={{ pending_json|safe }};</script>
-<script src="/static/premium/premium.js?v={{ version }}"></script>
+{% if view_only %}{% include "premium/_ask.html" %}{% endif %}
+<script src="/static/premium/premium.js?v={{ version }}"></script><script src="/static/premium/access.js?v={{ version }}"></script>
 </body></html>

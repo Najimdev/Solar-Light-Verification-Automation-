@@ -18,12 +18,12 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-FOLDERS = ("uploads", "exports", "monitoring", "seals", "templates")
+FOLDERS = ("uploads", "exports", "monitoring", "seals", "templates", "published")
 # (table, what it holds) for the work of a test run
 WORK = (("review", "review stages"), ("flagdec", "flag decisions"), ("sendback", "send-back lines"), ("emails", "email drafts"),
         ("visits", "monitoring visits"), ("missues", "repairs"), ("followplan", "follow-up plans"), ("seals", "sealed proofs"),
         ("packs", "proof packs"), ("seen", "read marks"), ("just", "justifications"), ("corrections", "corrections"),
-        ("decisions", "check decisions"))
+        ("decisions", "check decisions"), ("issues", "questions from managers"), ("issue_msgs", "messages in the Issue box"))
 DBFILE_KINDS = ("allocation", "dbfile")
 
 
@@ -46,7 +46,7 @@ def backup(store, data_dir, out=None, prefix="before_wipe"):
                 if not d.is_dir():
                     continue
                 for f in d.rglob("*"):
-                    if f.is_file():
+                    if f.is_file() and not (name == "published" and "work" in f.relative_to(d).parts):     # an opened copy is made again when needed
                         z.write(f, str(f.relative_to(data_dir)))
     return path
 
@@ -81,10 +81,13 @@ def counts(store, keep_dbfiles=False):
         kinds = DBFILE_KINDS if keep_dbfiles else ()
         q = "select count(*) from uploads" + (f" where kind not in ({','.join('?' * len(kinds))})" if kinds else "")
         out.append(("uploaded files", db.execute(q, kinds).fetchone()[0]))
+        have = {r[0] for r in db.execute("select name from sqlite_master where type='table'")}
         for table, label in WORK:
+            if table not in have:                    # a published copy has no questions in it
+                continue
             out.append((label, db.execute(f"select count(*) from {table}").fetchone()[0]))
         if not keep_dbfiles:
-            out.append(("install dates", db.execute("select count(*) from install").fetchone()[0]))
+            out.append(("install dates", db.execute("select count(*) from install where coalesce(day,'')!=''").fetchone()[0]))
             out.append(("farmer names", db.execute("select count(*) from farmers").fetchone()[0]))
     return [(k, n) for k, n in out if n]
 
@@ -114,13 +117,14 @@ def wipe(store, data_dir, keep_dbfiles=False):
             db.execute("delete from farmers")
             db.execute("delete from uploadx")
             db.execute("delete from dbfiles")
+        db.execute("insert or replace into settings(key,value) values('published_wiped','1')")     # so the copies in the team folder go too (premium/publish.py)
         db.commit()
     for _, p in gone:
         try:
             Path(p).unlink()
         except (OSError, TypeError):
             pass
-    for name in ("exports", "monitoring", "seals", "thumbs"):
+    for name in ("exports", "monitoring", "seals", "thumbs", "published"):
         d = data_dir / name
         if d.exists():
             shutil.rmtree(d, ignore_errors=True)

@@ -1,0 +1,13 @@
+{
+".github/workflows/ci.yml": "e3480bb6ae5f383fe4ecafda9d92a000aa0ef99abfc2b8120f376a2de16ece6e",
+"docs/START-HERE-for-reviewers.md": "184afc4d887cb0b35d726eaa041cd988558eae73be3935b2a02982b7ede44a74",
+"tests/laptop.py": "9209b1fe1da8090a58a7cac8e152f604ffe3ee1973038c6acc68473d06ebe98f",
+"tests/test_access.py": "3d05952c0292475ca7b669fa5fda205ab498559120d65c714560abb4e53d9fd4",
+"tests/test_core.py": "d10bd3bc4235ecb26468f2ec3a183f0c1b0df783bf2d3ead3575077ad7956bc6",
+"tests/test_docs.py": "53eb1ace9837f5bb17886250878ae9a07d668e14e33c431d072b510b8f73d186",
+"tests/test_launch.py": "8b44cbbf5a60866ef70010f48921f7d007b7a017364318d331153a15942cb134",
+"tests/test_premium.py": "41a5270ed55233b1dab2ce5c3b95683a03203d605a236e00cab3aba7660aa220",
+"tests/test_quality.py": "df7d5cba16b8c6444434beee7e4b263045d85ea80ae4fedf7c204ee992324add",
+"tests/test_review_pack.py": "10fb4c4551323c53bf5d94148cba061b101e2ccc5ef76c856e13d1c0d7c1fa6f",
+"tests/test_team.py": "48309a78cb2605ea21b22ee7fa015713a0b3c4985c68b05f579e44c72dc9f37a"
+}

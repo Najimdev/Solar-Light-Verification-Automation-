@@ -3,7 +3,7 @@
     python tools/make_demo.py demo_files
 
 Writes, into the folder you name:
-  1_allocation_SAMPLE.xlsx           lamps allocated per community (3 communities, Osun)
+  1_allocation_SAMPLE.xlsx           lamps allocated per community (3 communities)
   2_installation_SAMPLE.zip          an SW Maps export on the approved Solar Light template, 30 lamps,
                                      with a few planted problems (same lamp twice, far pin, reused photo,
                                      missing photo, weak GPS, a lamp reported not working)
@@ -33,9 +33,9 @@ INST_HEAD = ("ID,Remarks,Time,Geometry,Latitude,Longitude,X,Y,Elevation,Ortho He
              "Lamp Batch Number,Lamp current condition - Farmer feedback and self evaluation,Further comment,"
              "Lamp Picture - Full Picture (Farmer can be close),Lamp Picture - Up Close")
 COMMS = [  # name, group, lat, lon, allocated, field assistant, trainer id
-    ("Iloko", "UNITY", 7.6402, 4.7701, 12, "Kemi Adebayo", 121233),
-    ("Ijebu-Jesa", "UNITY", 7.6795, 4.8102, 10, "Tunde Ojo", 121240),
-    ("Esa-Oke", "EMPIRE", 7.7501, 4.8899, 10, "Bisi Alade", 121251),
+    ("Riverside", "NORTH", 9.1402, 5.3701, 12, "Kemi Adebayo", 121233),
+    ("Hilltop", "NORTH", 9.1795, 5.4102, 10, "Tunde Ojo", 121240),
+    ("Palm Grove", "SOUTH", 9.2501, 5.4899, 10, "Bisi Alade", 121251),
 ]
 FIRST = ["Adewale", "Funmi", "Yusuf", "Grace", "Segun", "Aisha", "Kunle", "Ngozi", "Ibrahim", "Bukola", "Femi", "Halima", "Tope", "Chidi", "Ronke"]
 LAST = ["Oladele", "Bello", "Ajayi", "Okafor", "Adeniyi", "Ibikunle", "Lawal", "Eze", "Ogunleye", "Salami"]
@@ -85,7 +85,7 @@ def allocation_xlsx():
     ws.append(["Farmer group", "New Assigned Community", "Old Assigned Community", "State(LGA)", "Status",
                "Lamps Allocated Based on Total farmer", "Lamps Allocated Based on Total Assigned Premium"])
     for name, grp, _, _, n, _, _ in COMMS:
-        ws.append([grp.title(), name, name, "Osun(Ilesha East)", "Casted", n + 2, n])
+        ws.append([grp.title(), name, name, "Sample State(Sample LGA)", "Casted", n + 2, n])
     b = io.BytesIO()
     wb.save(b)
     return b.getvalue()
@@ -115,7 +115,7 @@ def installation_zip(ls):
         close = f"SAMPLE_{t:%Y%m%d_%H%M}31{i:03d}.jpg"
         media[full] = photo(num, "full", i)
         media[close] = photo(num, "close", i + 500)
-        if num == "0110":                      # pin far from the other Iloko lamps
+        if num == "0110":                      # pin far from the other Riverside lamps
             lat, lon = round(lat + 0.0072, 6), lon
         if num == "0203":
             reuse = media[close]

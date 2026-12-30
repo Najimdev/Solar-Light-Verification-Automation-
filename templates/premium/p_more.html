@@ -32,9 +32,18 @@
 
 <section class="pg" id="p-settings" data-title="Settings">
 <div class="pagehead"><div><h1>Settings</h1></div></div>
+{% if role == 'admin' %}<section class="card" data-publish><div class="cardhead"><h2>{{ icon('upload') }} Publish to managers</h2></div>
+<p class="small muted">Managers and the super admin see the figures you last published. Names stay. Phone numbers show a code and the last 4 digits.</p>
+{% if view_only %}<div class="pubfacts"><div><small>Last published</small><b>{{ figures.at|nicedate }}, {{ figures.at[11:16] }} by {{ figures.by }}</b></div></div>
+{% else %}<div class="pubfacts"><div><small>Last published</small><b>{% if published %}{{ published[0].at|nicedate }}, {{ published[0].at[11:16] }} by {{ published[0].by }}{% else %}Not yet{% endif %}</b></div>
+{% if published %}<div><small>Changed since then</small><b>{{ changed_since or 'Nothing' }}</b></div>{% endif %}</div>{% endif %}
+{% if may_give or view_only %}<button type="button" class="primary" data-api="/api/publish">{{ icon('upload',14) }} Publish to managers</button>{% else %}<p class="small">{{ icon('lock',14) }} Publish from the admin's laptop, {{ lead }}.</p>{% endif %}</section>
+{% if published %}<section class="card"><div class="cardhead"><h2>{{ icon('clock') }} Published copies</h2><span class="small muted">Each one is fixed and never changes</span></div>
+<div class="tblwrap"><table class="tbl rows" data-publist><tr><th>Published on</th><th>By</th><th class="num">Captured</th><th class="num">Final approved</th><th class="num">Open errors</th><th class="num">Visited</th><th></th></tr>
+{% for c in published[:10] %}<tr><td>{{ c.at|nicedate }}, {{ c.at[11:16] }}</td><td>{{ c.by }}</td><td class="num">{{ c.captured }}</td><td class="num">{{ c.approved }}</td><td class="num">{{ c.errors }}</td><td class="num">{{ c.visited }}</td><td>{% if loop.first %}<span class="chip ok">In use now</span>{% endif %}</td></tr>{% endfor %}</table></div></section>{% endif %}{% endif %}
 <div class="cols">
 <section class="card"><h2>{{ icon('users') }} Your login</h2>
-<p class="small">Signed in as <b>{{ me.display_name }}</b> ({{ me.username }}), {{ role_short[role] }}. Your name goes on every decision, email and audit entry.</p>
+<p class="small">Signed in as <b>{{ me.display_name }}</b> ({{ me.username }}), {{ role_short[real_role] }}. Your name goes on every decision, email and audit entry.</p>
 <div class="btnrow"><a class="button small ghost" href="/password">Change my password</a>{% if role == 'admin' %}<a class="button small ghost" href="#users" data-go="users">{{ icon('users',14) }} Users</a>{% endif %}<a class="button small ghost" href="/logout">Sign out</a></div></section>
 <form class="card" data-apiform="/api/settings"><h2>{{ icon('gear') }} Check limits</h2>
 <div class="formrow"><label>Pin far from the community after <span class="inputtag">METRES</span><input name="pin_far_m" inputmode="numeric" value="{{ settings.pin_far_m }}"></label><label>Weak GPS above <span class="inputtag">METRES</span><input name="weak_accuracy_m" inputmode="numeric" value="{{ settings.weak_accuracy_m }}"></label></div>
@@ -63,13 +72,15 @@
 <p class="small muted">Nothing is sent until you press Send in Outlook. To and Cc come from the contact directory.</p>
 <div class="btnrow"><button type="submit" class="ghost">Save</button></div></form>
 <section class="card"><h2>{{ icon('gear') }} Engines and going live</h2><p class="small">Tesseract (the number reader) is {{ 'ready' if ocr_ok else '<b class="bad-text">not installed</b>'|safe }}. Install or check it on Engines. To clear the test run before real work starts, use Before going live.</p><div class="btnrow"><a class="button small ghost" href="#engines" data-go="engines">{{ si('hash',14) }} Engines</a><a class="button small ghost" href="#golive" data-go="golive">{{ icon('archive',14) }} Before going live</a></div></section>
-<section class="card" id="team"><h2>{{ icon('users') }} Team sharing (OneDrive)</h2><p class="small">Not set up in this version: everything, logins included, stays on this laptop.</p></section>
+<section class="card" id="team"><h2>{{ icon('users') }} Team sharing (OneDrive)</h2><p class="small">{% if team_on %}On: this laptop shares with the team every 20 seconds.{% else %}Not set up: everything, logins included, stays on this laptop.{% endif %} <a href="#team" data-go="team">Open Team sharing</a>.</p></section>
 </div>
 </section>
 
 <section class="pg" id="p-whatsnew" data-title="What's new">
 <div class="whatsnew">
 <header class="wn-hero"><span class="wn-tag">Update</span><h1>What's new in version {{ version }}</h1><p class="muted">Premium Project: every lamp is checked, mapped, sealed and followed through the first year in one place.</p></header>
+<h2>New in 2.0</h2>
+<ul class="small wn13"><li><b>Several roles for one person:</b> switch under your name, one role at a time.</li><li><b>Manager and Super admin:</b> they see the figures you last published and change nothing.</li><li><b>Publish to managers</b> on Settings: a fixed copy, with no passwords, folders or history in it.</li><li><b>Ask or flag, and the Issue box:</b> questions from managers, with the page they were on.</li><li><b>One shared folder</b> for the app and the team's work: a new laptop joins by itself, and every start takes the version in the folder.</li><li><b>Missing:</b> a lamp not in its place, with no reason given, is no longer called stolen.</li></ul>
 <h2>New in 1.9</h2>
 <ul class="small wn13"><li><b>Clearer Home and lamp pages:</b> cards follow the work; one plain tile per check.</li><li><b>Core checks:</b> lamp condition added; extra card-app checks are off unless switched on.</li><li><b>Every captured lamp on the map</b>, with each enumerator's route.</li><li><b>Side menu in sections</b>, Back on lamp and survey pages, Sign out and Close app.</li></ul>
 <h2>New in 1.8</h2>

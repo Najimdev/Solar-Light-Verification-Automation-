@@ -12,7 +12,7 @@ button you pressed.
 - [ ] The first start asks you to create the first admin login (your name, a username and a password); after that the app asks everyone to sign in
 - [ ] The sign-in page, menu, browser tab and desktop icon keep the PR #4 look: the ofi logo on a white tile, ofi purple, and the same desktop icon as before
 
-- [ ] `start.bat` opens the app in the browser at `http://127.0.0.1:5057/` (first run installs the packages, including the two new ones: reportlab and pyzipper)
+- [ ] `start.bat` makes this laptop's own copy of the app and opens it in the browser at `http://127.0.0.1:5057/` (the first run installs the packages)
 - [ ] After `start.bat` has run once (or after double-clicking `Premium Project.vbs`), a **Premium Project** icon is on the desktop and in the Start menu; it opens the app with no black window, or just opens the browser when the app is already running
 - [ ] `start_demo.bat` opens a separate sample copy at `http://127.0.0.1:5058/` and writes the sample files into `demo_files`
 - [ ] The app is called **Premium Project**, and **Solar Light** opens first
@@ -146,12 +146,12 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 
 ## Team sharing (OneDrive)
 
-- [ ] Settings, Team sharing (admin): connect to a folder in your OneDrive; the app makes "Premium Project team" in it
-- [ ] Share that folder with a teammate in OneDrive; on their laptop, add it to their OneDrive, wait for it to sync, then connect to the same folder
+- [ ] Settings, Team sharing, Start sharing (admin): the folder that holds the app; the app makes "Premium Project team" in it
+- [ ] Add a person on Users, share that folder with them (Can edit); they double-click Premium Project in it once and get the sign-in page
 - [ ] Both laptops show in the list, with who is signed in and Online or Offline
 - [ ] An upload, a review or a flag decision on one laptop arrives on the other within a minute or two of OneDrive syncing (or press Share now on both)
-- [ ] When both change the same lamp, the later change wins; a user added on one laptop can sign in on the other
-- [ ] Email drafts, proof packs, check settings and a wipe stay on the laptop that made them
+- [ ] When both change the same lamp, the later change wins; a user added on the admin's laptop can sign in on the other
+- [ ] Email drafts, proof packs, the history and a wipe stay on the laptop that made them; the check settings come from the admin's laptop
 
 ## Backups
 
@@ -185,8 +185,7 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 
 - [ ] Settings, Troubleshooting shows the version, folders, sizes, Tesseract, team folder, the audit check and the last errors
 - [ ] Download details for support gives a text file with no farmer data; Check the database says whether it is whole
-- [ ] App updates: on the admin's laptop, Publish this version puts a signed copy in the team folder; on another laptop the page offers Install version ..., then close and reopen the app
-- [ ] A changed or unsigned update in the team folder is refused
+- [ ] App updates: put the new files in the shared folder; at its next start each laptop takes them once they are complete and load, else it stays on the version it has
 
 ## Speed and reliability (1.5)
 
@@ -221,6 +220,21 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 - [ ] Installation, Trainers and groups: Farmer groups shows communities, target, captured, approved, a progress bar, in review, sent back, must fix, have a look and trainers; Trainers shows trainer ID, groups, communities, counts, progress and last capture
 - [ ] Lamp map popup and the lamp timeline open faster: they show small saved copies of photos; clicking one still zooms to the full photo
 - [ ] Before going live, Wipe also removes the saved small photo copies
+
+## Roles, publishing, questions and one shared folder (2.0)
+
+- [ ] Put the app in one OneDrive folder and double-click Premium Project in it: the app opens, and the desktop icon opens it from then on
+- [ ] Users: tick several roles for one person; under their name in the side menu they switch between them, with no new sign-in
+- [ ] After the update from 1.9 in a team: Users asks once who stays admin; nobody loses anything until you press Save
+- [ ] Take a role away or switch a login off: that person is signed out on their next click (on another laptop, after it has shared)
+- [ ] Settings, Publish to managers: the table shows each copy; a manager's figures stay the same until you publish again
+- [ ] Sign in as Super admin: every page opens with its buttons; pressing any of them says "View only. Nothing was changed."
+- [ ] Sign in as Manager: Dashboard, Installation, Errors, Monitoring, Repairs and My questions, and nothing else
+- [ ] Press any number on a manager page: the lamps it counts show below, with the same total, and in the Excel
+- [ ] Ask or flag on any manager page: it shows in the Issue box with the page, filters, number and record; your answer shows on My questions
+- [ ] A new laptop: double-click Premium Project in the shared folder; it joins by itself and opens the sign-in page
+- [ ] Put a newer version in the shared folder: each laptop takes it at its next start; put the older one back: they go back
+- [ ] A lamp "not in place" with no reason counts as Missing, not Stolen
 
 ## His nine changes after testing 1.8 (1.9)
 

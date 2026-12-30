@@ -1,0 +1,7 @@
+{% extends "premium/m_shell.html" %}
+{% block head %}<meta http-equiv="refresh" content="{{ 20 if unpublished else 5 }}">{% endblock %}
+{% block main %}<section class="pg on" data-askpage="Dashboard"><div class="pagehead"><div><h1>Dashboard</h1></div></div>
+<section class="card nofig"><div class="emptystate">{{ icon('clock',34) }}<b>{{ 'No figures published yet' if unpublished else 'Getting the published figures ready' }}</b>
+<span class="muted">{% if unpublished %}The admin has not published any figures. This page checks again by itself.{% else %}This laptop is reading the last published copy. The page opens by itself.{% if why %} {{ why }}.{% endif %}{% endif %}</span>
+<small class="muted">Last checked {{ checked|nicedate }}, {{ checked[11:16] }}</small>
+<button type="button" class="askbtn" data-ask>{{ si('chat',16) }}<span>Ask or flag</span></button></div></section></section>{% endblock %}

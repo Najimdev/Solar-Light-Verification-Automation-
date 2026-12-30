@@ -1,7 +1,7 @@
 """The allocation workbook: how many lamps each community should get.
 
-The program's workbook ("Mondelez LBA Premium and Project.xlsb") has one row per community on the
-sheet "Mondelez premium", with the LBA, farmer group, state, old / new / proxy community names, status
+The program's workbook (.xlsb or .xlsx) has one row per community on one of its
+sheets, with the LBA, farmer group, state, old / new / proxy community names, status
 and two allocation columns. The decision (1 Dec 2026) is that "Lamps Allocated Based on Total Assigned
 Premium" is the target. Nothing here depends on the sheet name or the column order: the header row is
 found by its words, and .xlsb, .xlsx and .csv all work.
@@ -33,6 +33,10 @@ COLUMNS = {
     "hours": [["hours", "required"]],
 }
 REQUIRED = ("community", "lamps")
+PLACE = re.compile(r"^(.*?)\s*\(([^()]+)\)\s*$")
+# a row that adds up other rows, not a community: "Total", "Grand-Total", "TOTAL LAMPS", "North Total", "Subtotal:", "Sum".
+# Only when its state and status cells are empty: a real place may have such a word in its name.
+TOTAL_ROW = re.compile(r"\b(?:sub)?totals?\b|^sum\b", re.I)
 
 
 @dataclass
@@ -52,6 +56,17 @@ class Community:
     aliases: list = field(default_factory=list)   # old and proxy names
     row: int = 0
 
+    @property
+    def state_name(self):
+        """The state without its LGA: the sheet writes both in one cell, "Kano(Sample East)"."""
+        return PLACE.sub(r"\1", self.state).strip()
+
+    @property
+    def lga(self):
+        """The local government area, from the brackets of the state cell, else the area column (never the LBA, a buying agent)."""
+        m = PLACE.match(self.state)
+        return m.group(2).strip() if m else self.area
+
 
 def ckey(name):
     return norm(name)
@@ -60,7 +75,7 @@ def ckey(name):
 def _num(v):
     try:
         return int(round(float(str(v).replace(",", ""))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -118,7 +133,8 @@ def load(name, data):
     if not best:
         raise ValueError("no sheet has both a community column and a \"Lamps Allocated Based on Total Assigned Premium\" column")
     _, sheet, r_i, hm, rows = best
-    comms, seen, dupes = [], {}, []
+    comms, seen, dupes, notes, unread = [], {}, [], [], []
+    totals = []                                          # total rows: (name, lamps said, how many communities stand above it)
     for n, row in enumerate(rows[r_i + 1:], r_i + 2):
         row = list(row) + [None] * 40
         get = lambda k: row[hm[k]] if k in hm else None      # noqa: E731
@@ -126,6 +142,13 @@ def load(name, data):
         if not cname or cname in ("-",) or not re.search(r"[A-Za-z]", cname):
             continue
         lamps = _num(get("lamps"))
+        if TOTAL_ROW.search(cname) and not _text(get("state")) and not _text(get("status")):
+            totals.append((cname, lamps if get("lamps") not in (None, "") else None, len(comms)))
+            continue
+        raw = get("lamps")
+        if lamps < 0 or (lamps == 0 and _text(raw) not in ("0", "-") and not (raw in (None, "") and "no lamp" in _text(get("status")).lower())):
+            unread.append(f"{cname} ({_text(raw) or 'blank'})")
+            lamps = 0
         c = Community(key=ckey(cname), name=cname, group=_text(get("group")).title(), lamps=lamps,
                       lamps_farmer=_num(get("lamps_farmer")), lba=_text(get("lba")), vendor=_text(get("vendor")),
                       state=_text(get("state")), area=_text(get("area")), status=_text(get("status")),
@@ -136,10 +159,20 @@ def load(name, data):
                 c.aliases.append(v)
         if c.key in seen:
             dupes.append(cname)
+            notes.append(f"{cname} is on more than one row: the first ({seen[c.key].lamps} lamps) is counted, row {n} ({c.lamps} lamps) is left out.")
             continue
         seen[c.key] = c
         comms.append(c)
+    if unread:
+        notes.append(f"No usable number of lamps, so counted as 0: {', '.join(unread)}.")
+    by_group = {sum(c.lamps for c in comms if c.group == g) for g in {c.group for c in comms}}
+    cuts = [0] + [at for _, _, at in totals] + [len(comms)]
+    for i, (cname, said, at) in enumerate(totals):       # a total may stand above or below the rows it adds up
+        ok = {sum(c.lamps for c in comms), sum(c.lamps for c in comms[:at]), sum(c.lamps for c in comms[cuts[i]:at]),
+              sum(c.lamps for c in comms[at:cuts[i + 2]])} | by_group
+        if said is not None and said not in ok:
+            notes.append(f"The row \"{cname}\" says {said} lamps, but the communities add up to {sum(c.lamps for c in comms)}.")
     info = {"file": name, "sheet": sheet, "header_row": r_i + 1, "columns": {k: _text(rows[r_i][v]) for k, v in hm.items()},
             "communities": len(comms), "lamps": sum(c.lamps for c in comms),
-            "groups": sorted({c.group for c in comms if c.group}), "duplicates": dupes}
+            "groups": sorted({c.group for c in comms if c.group}), "duplicates": dupes, "total_rows": len(totals), "notes": notes}
     return comms, info

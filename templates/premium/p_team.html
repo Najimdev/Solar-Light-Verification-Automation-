@@ -1,36 +1,44 @@
 {# Settings: team sharing, backups, troubleshooting #}
 <section class="pg" id="p-team" data-title="Team sharing">
-<div class="pagehead"><div><h1>Team sharing</h1><p class="muted">Share reviews, flags, dates, answers, uploads, templates and logins with the team through one OneDrive folder everyone syncs. Each laptop keeps its own copy and works offline; when two people change the same thing, the later change wins.</p></div>
+<div class="pagehead"><div><h1>Team sharing</h1><p class="muted">One OneDrive folder holds the app and the team's work. Each laptop runs its own copy.</p></div>
 {% if team_cfg.folder %}<div class="pageacts"><button type="button" class="primary" data-api="/api/team/sync">{{ icon('refresh',14) }} Share now</button></div>{% endif %}</div>
+{% if team_choice %}<div class="banner warn">{{ icon('users',16) }} <span><b>Choose who stays admin.</b> Until then nobody's access changes.</span> <a class="button small primary" href="#users" data-go="users">Choose on Users</a></div>{% endif %}
 <div class="cols">
+{% if role == 'admin' %}<section class="card"><h2>{{ icon('users') }} Add a person</h2>
+<ol class="addsteps"><li><b>Add them on Users</b><small>Give them a first password and tick their roles.</small></li>
+<li><b>Share the folder in OneDrive</b><small>{% if folder_name %}Folder: {{ folder_name }}. {% endif %}Choose Can edit.</small></li>
+<li><b>They double-click Premium Project once</b><small>Their laptop joins by itself and opens the sign-in page.</small></li></ol></section>{% endif %}
 {% if team_cfg.folder %}
 <section class="card"><h2>{{ si('layers') }} This laptop</h2>
-<p><span class="chip ok">{{ icon('check',13) }} Sharing</span> as <b>{{ team_cfg.device }}</b></p>
-<p class="small">Team folder: <code>{{ team_cfg.folder }}</code></p>
-<p class="small muted">Last shared: {{ team_cfg.last or 'not yet' }}. The app shares every minute while it is open.</p>
+<p><span class="chip ok">Sharing</span> as <b>{{ team_cfg.device }}</b>{% if lead == team_cfg.device %}, the admin's laptop{% endif %}</p>
+<p class="small muted">Shares every 20 seconds, and at once when someone signs in.</p>
+<p class="small muted">Last shared {% if team_cfg.last %}{{ team_cfg.last|nicedate }}, {{ team_cfg.last[11:16] }}{% else %}not yet{% endif %}</p>
+<p class="small muted">App version {{ trouble.version }}{% if shared_version == trouble.version %}, the same as in the shared folder{% elif shared_version %}. The shared folder has version {{ shared_version }}: close the app and open it again{% endif %}</p>
 {% if team_cfg.error %}<p class="small bad-text">{{ team_cfg.error }}</p>{% endif %}
-{% if role == 'admin' %}<button type="button" class="small ghost" data-api="/api/team/leave" data-confirm="Stop sharing from this laptop? Its work stays here.">Stop sharing from this laptop</button>{% endif %}</section>
-<div class="card flush"><div class="tblwrap"><table class="tbl rows" data-teamlist><tr><th>Laptop</th><th>Signed in</th><th>Last shared</th><th>Version</th><th></th></tr>
-{% for d in team_devices %}<tr><td><b>{{ d.name }}</b>{{ ' (this laptop)' if d.me }}</td><td>{{ d.who or '—' }}</td><td class="small">{{ d.at or '—' }}</td><td class="small">{{ d.version or '—' }}</td><td>{% if d.online %}<span class="chip ok">Online</span>{% else %}<span class="chip warn">Offline</span>{% endif %}</td></tr>{% else %}<tr><td colspan="5" class="muted">No laptops yet.</td></tr>{% endfor %}
-</table></div></div>
+{% if app_elsewhere %}<p class="small bad-text">The app is not in the folder you share, so teammates don't get it from there. Put the app's files in the folder "{{ app_elsewhere }}", beside "Premium Project team", and start it from there once.</p>{% endif %}
+{% if role == 'admin' or role == 'reviewer' %}<button type="button" class="small ghost" data-api="/api/team/leave" data-confirm="Stop sharing on this laptop? Its work stays here.">Stop sharing on this laptop</button>{% endif %}</section>
+</div>
+<section class="card flush"><div class="cardhead pad"><h2>{{ icon('users') }} Laptops in the team</h2><span class="small muted">{{ team_devices|selectattr('online')|list|length }} online</span></div><div class="tblwrap"><table class="tbl rows" data-teamlist><tr><th>Laptop</th><th>Signed in</th><th>Role in use</th><th>Last shared</th><th>Version</th><th></th></tr>
+{% for d in team_devices %}<tr><td><b>{{ d.name }}</b>{{ ' (this laptop)' if d.me }}</td><td>{{ d.who or '—' }}</td><td>{{ d.role or '—' }}</td><td class="small">{% if d.at %}{{ d.at|nicedate }}, {{ d.at[11:16] }}{% else %}—{% endif %}</td><td class="small">{{ d.version or '—' }}</td><td>{% if d.online %}<span class="chip ok">Online</span>{% else %}<span class="chip">Offline</span>{% endif %}</td></tr>{% else %}<tr><td colspan="6" class="muted">No laptops yet.</td></tr>{% endfor %}
+</table></div></section>
+<div class="cols">
 {% elif role == 'admin' %}
-<form class="card" data-apiform="/api/team/connect"><h2>{{ si('layers') }} Connect to a team folder</h2>
-<ol class="howsteps small"><li>The first admin picks a folder in their OneDrive (for example <code>OneDrive\Premium Project</code>) and connects: the app makes a "Premium Project team" folder in it.</li><li>They share that folder with the team in OneDrive (Share, then add people).</li><li>Each teammate adds the shared folder to their OneDrive ("Add shortcut to My files"), waits for it to sync, then connects to the same folder here.</li></ol>
-<div class="formrow"><label>Folder on this laptop<input name="folder" placeholder="C:\Users\you\OneDrive\Premium Project" required></label></div>
+<form class="card" data-apiform="/api/team/connect"><h2>{{ si('layers') }} Start sharing</h2>
+<p class="small">Put the app in a folder in your OneDrive, for example <code>OneDrive\Premium Project</code>, and start it from there once. Then press Start sharing. The app makes a "Premium Project team" folder beside it.</p>
+<div class="formrow"><label>Folder in your OneDrive<input name="folder" value="{{ shared_dir }}" placeholder="C:\Users\you\OneDrive\Premium Project" required></label></div>
 <div class="formrow"><label>Name of this laptop<input name="device" value="{{ team_cfg.device }}"></label></div>
-<p class="small muted">Keep the folder private to the team: whoever can write in it can share work and logins with every laptop.</p>
-<div class="btnrow"><button type="submit" class="primary">Connect and share</button></div></form>
+<p class="small muted">This becomes the admin's laptop. Share the folder only with the team: whoever can edit it can change the app and the team's work.</p>
+<div class="btnrow"><button type="submit" class="primary">Start sharing</button></div></form>
 {% else %}
-<section class="card"><p>{{ icon('lock') }} Team sharing is not set up on this laptop. An admin can connect it here.</p></section>
+<section class="card"><p>{{ icon('lock') }} Team sharing is not set up on this laptop. An admin can start it.</p></section>
 {% endif %}
 {% if team_clashes %}<section class="card clashcard" data-clashes><h2>{{ icon('alert') }} Changed on two laptops at once ({{ team_clashes|length }})</h2>
 <p class="small">The later change was kept so every laptop agrees. Choose which one is right; yours goes back to everyone at the next share.</p>
 <table class="tbl small"><tr><th>What</th><th>This laptop</th><th>Other laptop</th><th></th></tr>
 {% for c in team_clashes %}<tr><td><b>{{ c.what }}</b><div class="muted">{{ c.key }}</div></td><td>{{ c.mine or '—' }}<div class="muted">{{ c.mine_by }}</div></td><td>{{ c.theirs or '—' }}<div class="muted">{{ c.theirs_by }} · {{ c.device }}</div></td>
 <td class="acts"><button type="button" class="small ghost" data-api="/api/team/clash" data-f-id="{{ c.id }}" data-f-keep="mine">Keep mine</button><button type="button" class="small ghost" data-api="/api/team/clash" data-f-id="{{ c.id }}" data-f-keep="theirs">Keep theirs</button></td></tr>{% endfor %}</table></section>{% endif %}
-<section class="card"><h2>{{ icon('info') }} What is shared</h2>
-<ul class="small"><li>SW Maps exports, database files and templates</li><li>Review stages, flag and check decisions, corrections, send-back lines, justifications</li><li>Dates installed, farmer names, monitoring answers, repairs, follow-up plans, seals</li><li>Users and logins, assignments and the contact directory</li></ul>
-<p class="small muted">Not shared: email drafts (each person drafts and sends from their own Outlook), proof packs, check settings, removing an upload, and a Before-going-live wipe.</p></section>
+<section class="card"><h2>{{ icon('info') }} What is shared</h2><p class="small muted">SW Maps files, reviews, approvals, monitoring answers, repairs, work lists, users, questions, published figures, check settings and who is online.</p><p class="small muted">Whoever can open the shared folder can open these files, farmers' names and phone numbers too. Share it with the team only.</p></section>
+<section class="card"><h2>{{ icon('lock') }} What never leaves this laptop</h2><p class="small muted">Admin rights and password, keys, check results, history, backups, email drafts. Admin can only be given or removed on the admin's laptop.</p></section>
 </div>
 </section>
 
@@ -73,12 +81,9 @@
 <tr><td>Audit trail</td><td>{{ 'chain intact' if trouble.audit_ok else 'chain broken: see Audit trail' }}</td></tr></table>
 <p class="small muted">The details file holds these lines and the last errors, never farmer data.</p></section>
 <section class="card" data-updates><h2>{{ icon('download') }} App updates</h2>
-{% if not trouble.team.folder %}<p class="small">Updates come through the team folder. Connect it on Team sharing first. Without it, update by replacing the app folder with the new version and running start.bat.</p>
-{% else %}{% set up = trouble.update %}
-<p class="small">{% if up.state == 'newer' %}<span class="chip ok">New</span> {% elif up.state == 'bad' %}<span class="chip bad">Not trusted</span> {% endif %}{{ up.message }}</p>
-{% if up.state == 'newer' and role == 'admin' %}<button type="button" class="primary small" data-api="/api/update/install" data-confirm="Install version {{ up.version }}? Then close the app and open it again.">Install version {{ up.version }}</button>{% endif %}
-{% if role == 'admin' %}<p class="small muted" style="margin-top:12px">{% if trouble.signs %}This laptop signs the team's updates.{% else %}The first admin to publish becomes the laptop that signs updates; the others only install what it signed.{% endif %}</p>
-<button type="button" class="small ghost" data-api="/api/update/publish" data-confirm="Put this laptop's version {{ trouble.version }} in the team folder, signed, for the others to install?">Publish this version ({{ trouble.version }}) to the team</button>{% endif %}{% endif %}</section>
+{% if trouble.note %}<p class="small bad-text">{{ trouble.note }}</p>{% endif %}
+<p class="small">{% if trouble.shared %}Each time the app starts, it takes the version that is in the shared folder{% if trouble.shared_version %} (now {{ trouble.shared_version }}){% endif %}. If that one does not load, it stays on the version it has.{% else %}This copy was not started from a shared folder, so it updates when you replace its folder with the new version.{% endif %}</p>
+<p class="small muted">To go back, put the older version in the shared folder. Everyone gets it the next time they start the app.</p></section>
 <section class="card"><h2>{{ icon('alert') }} Last errors</h2>
 {% for e in trouble.errors %}<details class="fold"><summary class="small">{{ e.splitlines()[0] }}</summary><pre class="small errlog">{{ e }}</pre></details>{% else %}<p class="small muted">No errors written down. Good.</p>{% endfor %}
 {% if trouble.errors and role == 'admin' %}<button type="button" class="small ghost" data-api="/api/trouble" data-f-action="clearlog">Clear the list</button>{% endif %}</section>
@@ -91,7 +96,7 @@
 <li><b>The page shows an old look:</b> close the app, end any Python tasks in Task Manager, and open it from the desktop icon.</li>
 <li><b>Numbers are not read:</b> install Tesseract on Engines.</li>
 <li><b>Teammates' work doesn't arrive:</b> check OneDrive is running and the team folder shows "Up to date"; then Share now on Team sharing.</li>
-<li><b>Forgot the admin password:</b> close the app and run reset_password.bat.</li>
+<li><b>Forgot the admin password:</b> on the admin's laptop, close the app and run reset_password.bat.</li>
 <li><b>Something looks wrong after a change:</b> restore the last backup on Backups.</li></ul></section>
 </div>
 </section>

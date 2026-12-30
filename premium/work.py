@@ -105,6 +105,8 @@ class KeptCache:
         self.mem[k] = value
         blob = value.get("crop") if isinstance(value, dict) else None
         plain = {a: b for a, b in value.items() if a != "crop"} if isinstance(value, dict) else value
+        if getattr(self.S, "frozen", False):       # a published copy is read, never written
+            return
         with self.S.lock:
             self.S.db.execute("insert or replace into kept(kind,key,value,blob) values(?,?,?,?)", (self.kind, k, json.dumps(plain, default=str), blob))
             self.S.db.commit()
@@ -215,6 +217,10 @@ class Work:
             self.S.put("checks_v19", True)
         except Exception:                      # noqa: BLE001  (a fresh laptop has nothing to change)
             pass
+
+    def today(self):
+        """The day the pages count from. A published copy keeps the day it was made (premium/publish.py)."""
+        return date.today()
 
     # ---- settings (per project; Solar Light's keep the names the first version used)
     def settings(self, project="solar"):
@@ -352,6 +358,7 @@ class Work:
                     try:
                         comms, info = allocation.load(u["name"], data)
                         info["upload"] = u
+                        problems += [f"{u['name']}: {n}" for n in info["notes"]]
                     except Exception as e:     # noqa: BLE001
                         problems.append(f"{u['name']}: {e}")
                 elif tpls:
@@ -405,7 +412,7 @@ class Work:
 
     def nopole_line(self):
         """The no-pole line learned from reviewers: a cleared flag means there was a pole, a confirmed one that there wasn't."""
-        rows = self.D.q("select cap, state from flagdec where code='photo_no_pole'")
+        rows = self.D.q("select cap, state from flagdec where code='photo_no_pole' and state!='undone'")
         return nopole.learned_threshold([(self.nopole_scores.get(r["cap"]), r["state"] == "cleared") for r in rows])
 
     def photo(self, project, cap_id, slot):
@@ -487,7 +494,7 @@ class Work:
 
     def pending(self, project, items, comms):
         out = []
-        got = Counter(L["comm"] for L in items if L["n"] is not None)
+        got = Counter(comm for comm, _ in {(L["comm"], L["n"]) for L in at_home(items) if L["n"] is not None})   # each lamp once
         for c in comms:
             for k in range(max(0, c.lamps - got.get(c.name, 0))):
                 out.append({"id": f"p-{c.key}-{k}", "num": "", "comm": c.name, "group": c.group or "Unassigned", "st": "pending",
@@ -499,7 +506,7 @@ class Work:
         st = self.settings(project)
         months = [int(m) for m in st.get("round_months") or [3, 6, 12]]
         win = int(st.get("window_days") or 21)
-        today = date.today()
+        today = self.today()
         ds = [d for d in inst_dates.values() if d]
         out = []
         if ds:
@@ -533,7 +540,8 @@ class Work:
     def monitoring(self, project, items, comms):
         inst = [L for L in items if L["n"] is not None and L["released"]]
         by_num = {}
-        for L in inst:
+        # a number typed in two communities counts in one, the same one as on every other page
+        for L in sorted(at_home(inst), key=lambda L: (L["stage"] != "approved", L["dt"] or "9", L["id"])):
             by_num.setdefault(str(L["n"]), L)
         caps, inst = inst, list(by_num.values())   # a lamp captured twice counts once
         idates = self.D.install_dates(project)
@@ -546,6 +554,9 @@ class Work:
         rounds = self.rounds(project, inst_day)
         rkeys = [r["key"] for r in rounds if r["key"] != "inst"]
         visits = self.D.visits(project)
+        held = {str(L["n"]) for L in items if not L["released"]}
+        waiting = [v for v in visits if v["lamp"] not in by_num and v["lamp"] in held]     # its installation is still at the upload check
+        unknown = [v for v in visits if v["lamp"] not in by_num and v["lamp"] not in held]    # no installation record at all
         hist = {k: {"visits": {}} for k in by_num}
         for v in visits:
             h = hist.get(v["lamp"])
@@ -560,7 +571,7 @@ class Work:
             last = next((h["visits"][rk] for rk in reversed(rkeys) if rk in h["visits"]), None)
             h["uses"] = last["uses"] if last else []
             h["last"] = last
-        today = date.today()
+        today = self.today()
         live = next((r for r in rounds if r["status"] == "live"), None)
         done = [r for r in rounds if r["status"] == "done" and r["key"] != "inst"]
         cur = live or (done[-1] if done else next((r for r in rounds if r["key"] != "inst"), rounds[0]))
@@ -573,7 +584,7 @@ class Work:
             seen = sum(1 for k in hist if hist[k][rk] is not None)
             c = {"seen": seen, **{s: cnt.get(s, 0) for s, *_ in mon_mod.STATES}}
             c["unknown"] = seen - sum(cnt.get(s, 0) for s, *_ in mon_mod.STATES)
-            c["inplace"] = seen - c["stolen"] - c["removed"]
+            c["inplace"] = seen - sum(c[s] for s in mon_mod.GONE_STATES)
             c["pct"] = round(100 * c["working"] / seen) if seen else 0
             counts[rk] = c
         empty = {"seen": 0, "pct": 0, "inplace": 0, "unknown": 0, **{s: 0 for s, *_ in mon_mod.STATES}}
@@ -589,9 +600,9 @@ class Work:
             sc = [hist[k][cur["key"]] for k in ls if cur["key"] in hist[k] and hist[k][cur["key"]] is not None]
             sp = [hist[k][prev["key"]] for k in ls if prev and hist[k].get(prev["key"]) is not None]
             fa = Counter(by_num[k]["fa"] for k in ls).most_common(1)[0][0]
-            comm.append({"comm": name, "lga": (a.lba or a.area) if a else "", "state": a.state if a else "", "group": L0["group"], "fa": fa,
+            comm.append({"comm": name, "lga": a.lga if a else "", "state": a.state_name if a else "", "group": L0["group"], "fa": fa,
                          "inst": len(ls), "wp": sum(s == "working" for s in sp), "seen": len(sc), "w": sum(s == "working" for s in sc),
-                         "gone": sum(s in ("stolen", "removed") for s in sc), "prob": sum(s in ("dim", "faulty", "damaged") for s in sc),
+                         "gone": sum(s in mon_mod.GONE_STATES for s in sc), "prob": sum(s in ("dim", "faulty", "damaged") for s in sc),
                          "due": len(ls) - len(sc)})
         uses = Counter(u for h in hist.values() for u in h["uses"])
         hrs = {}
@@ -637,9 +648,38 @@ class Work:
         return {"rounds": rounds, "rkeys": rkeys, "cur": cur, "prev": prev, "counts": counts, "cc": cc, "pc": pc, "comm": comm,
                 "uses": uses.most_common(), "hrs": hrs, "prsum": prsum, "fus": fus, "fround": fr, "issues": iss, "board": board,
                 "stages": dbm.BOARD, "hist": hist, "inst": sorted(inst, key=lambda L: (L["comm"], L["n"] or 0)), "by_num": by_num,
-                "visits": visits, "inst_day": inst_day, "today": today}
+                "visits": visits, "unknown": unknown, "waiting": waiting, "inst_day": inst_day, "today": today}
 
     # ---- monitoring uploads
+    def missing_once(self):
+        """Once, for visits read before 2.0: a lamp "not in place" with no reason was called stolen. Its file is read again,
+        and where nobody wrote stolen the visit and its open repair now say missing. Answers a person changed are left alone."""
+        if self.S.get("missing_v20") or getattr(self.S, "frozen", False):
+            return 0
+        n, left = 0, False
+        rows = self.D.q("select * from visits where state='stolen' and still='gone' and coalesce(edited,'')=''")
+        for uid in sorted({r["upload"] for r in rows}):
+            u = self.D.one("select * from uploads where id=?", uid)
+            project = self.D.upx(uid).get("project") or "solar"
+            try:
+                tpls = self.templates(project, "monitoring") + self.templates(project, "installation")
+                fm = self.D.fieldmap(project, tpls[0].name if tpls else "")
+                now_ = {(v["lamp"], v["at"]): v["state"] for v in mon_mod.read_visits(u["name"], Path(u["path"]).read_bytes(), tpls, fm)[0]}
+            except Exception:                  # noqa: BLE001  (the file has not arrived yet: tried again at the next start)
+                left = True
+                continue
+            for r in rows:
+                if r["upload"] == uid and now_.get((r["lamp"], r["at"])) == "missing":
+                    self.D.run("update visits set state='missing' where id=?", r["id"])
+                    self.D.run("update missues set state='missing', problem=? where project=? and lamp=? and round=? and problem=? and stage!='Closed'",
+                               mon_mod.FAULT["missing"], project, r["lamp"], r["round"], mon_mod.FAULT["stolen"])
+                    n += 1
+        if not left:
+            self.S.put("missing_v20", 1)
+        if n:
+            self.D.audit("Premium Project", "stolen changed to missing", f"{n} visits said not in place, with no reason")
+        return n
+
     def ingest_monitoring(self, project, upload, rnd, by):
         """Reads a monitoring export into visits. Returns (added, problems)."""
         data = Path(upload["path"]).read_bytes()
@@ -680,7 +720,7 @@ class Work:
             added += 1
             if v["state"] and v["state"] != "working":
                 same = [i for i in self.D.missues(project) if i["lamp"] == v["lamp"] and i["stage"] != "Closed"]
-                if not same:
+                if not same and not self.D.repair_known(project, vid):
                     self.D.add_missue(project, v["lamp"], r, v["state"], mon_mod.FAULT.get(v["state"], "Problem found"), v["fa"] or "Field team",
                                       by, visit=vid)
         self.D.audit(by, "monitoring export read", f"{upload['name']}: {added} visits, round {rnd or 'by date'}")
@@ -726,6 +766,28 @@ class Work:
                         "amber": amber, "rejected": rej, "fa": ", ".join(sorted({L["fa"] for L in ls})) or "—",
                         "ok": len(ls) - len(probs)})
         return out
+
+
+def lamps(ls):
+    """How many different lamps these records are: a lamp captured twice counts once, a record with no number is not a lamp yet."""
+    return len({(L.get("proj"), L["n"]) for L in ls if L.get("n") is not None})
+
+
+def once(ls):
+    """As lamps(), but a record with no number still counts as one piece of work."""
+    ls = list(ls)
+    return lamps(ls) + sum(1 for L in ls if L.get("n") is None)
+
+
+def at_home(ls):
+    """The records in the community their lamp belongs to. A number typed in two communities is one lamp: it counts where it
+    was approved, else where it was captured first, and the other community still shows a lamp to capture."""
+    ls = list(ls)
+    home = {}
+    for L in sorted(ls, key=lambda L: (L["stage"] != "approved", not L["released"], L["dt"] or "9", L["id"])):
+        if L["n"] is not None:
+            home.setdefault((L.get("proj"), L["n"]), L["comm"])
+    return [L for L in ls if L["n"] is None or home[(L.get("proj"), L["n"])] == L["comm"]]
 
 
 def lamp_neighbour(L, items):
