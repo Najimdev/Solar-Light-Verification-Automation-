@@ -20,7 +20,7 @@ New here to check the code or the figures? Start with [docs/START-HERE-for-revie
 ## Run it
 
 1. Install **Python 3.10+** on each laptop (tick "Add Python to PATH" on Windows).
-2. Put this whole folder in one OneDrive folder, for example `OneDrive\Premium Project`, and double-click **Premium Project** (`Premium Project.vbs`) there once. It makes the laptop's own copy of the app, checks that it opens, and puts a **Premium Project** icon on the desktop. The first start installs the packages and takes a few minutes; after that it also starts without internet.
+2. In the folder where you pull, double-click **Set up shared folder** (`Set up shared folder.bat`). It finds your team folder in OneDrive, or makes `OneDrive\Premium Project`, copies only the app's own files there and opens it. Then double-click **Premium Project** (`Premium Project.vbs`) in that OneDrive folder once. It makes the laptop's own copy of the app, checks that it opens, and puts a **Premium Project** icon on the desktop. The first start installs the packages and takes a few minutes; after that it also starts without internet.
 3. The first start asks whether someone shared the folder with you. Choose **No, I am the first person and the admin** and make the login. That laptop becomes the admin's laptop.
 4. **Settings → Team sharing → Start sharing**, then add people under **Users** and share the OneDrive folder with them (Can edit). They double-click **Premium Project** in it once: their laptop joins by itself and opens the sign-in page.
 5. Optional but wanted: **Tesseract OCR**, so the lamp number is read from the photos (**Settings → Engines**), and the place list for the community check.
@@ -41,7 +41,7 @@ to move it. Keep it off OneDrive. Data from the earlier Solar Lamp Verification 
 One OneDrive folder holds the app and, beside it, `Premium Project team` with everyone's work. No laptop runs the app from
 OneDrive: `launch.py` keeps a copy of its own on each laptop. At every start it takes whatever version is in the shared folder,
 newer or older, checks that it opens first, and stays on the version it has when it doesn't, when a file is still on its way or
-when the folder can't be found. To update everyone, replace the app's files in the shared folder; to go back, put the older ones
+when the folder can't be found. To update everyone, pull and double-click **Set up shared folder** again (or replace the app's files there by hand); to go back, put the older ones
 there. Only the app's own files are taken; anything else kept in the folder is left alone. Anyone who can edit the folder can change
 the app, so share it with the team only.
 

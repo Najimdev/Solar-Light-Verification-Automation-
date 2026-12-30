@@ -121,6 +121,8 @@ One OneDrive folder holds the app and, inside it, the `Premium Project team` fol
 
 - **Starting** (`launch.py`): each laptop makes its own copy of the app and runs that one. At each start it takes whatever version is
   in the folder, newer or older, once that version loads. Otherwise it stays on the one it has. Tests: `tests/test_launch.py`.
+- **Putting it there** (`Set up shared folder.bat`, `tools/share_folder.py`): the owner double-clicks it where they pull. It copies only the files listed in
+  `FILES.json`, asks before it copies, and refuses half a pull. Tests: `tests/test_share_folder.py`.
 - **Joining**: a new laptop joins by itself and shows the sign-in page. With no team in the folder yet, it asks which of the two it is.
 - **Sharing** (`premium/team.py`): each laptop writes only in its own subfolder, every 20 seconds. The later change wins. When two
   laptops changed the same thing within half an hour, a person chooses on Team sharing. Tests: `tests/test_team.py`.

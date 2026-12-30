@@ -223,6 +223,7 @@ Settings now has 4 tabs: Settings, Users, Engines and Before going live.
 
 ## Roles, publishing, questions and one shared folder (2.0)
 
+- [ ] In the folder where you pull, double-click Set up shared folder: the app's own files, and nothing else, are in one OneDrive folder, which opens; after the next pull it updates the same folder
 - [ ] Put the app in one OneDrive folder and double-click Premium Project in it: the app opens, and the desktop icon opens it from then on
 - [ ] Users: tick several roles for one person; under their name in the side menu they switch between them, with no new sign-in
 - [ ] After the update from 1.9 in a team: Users asks once who stays admin; nobody loses anything until you press Save
