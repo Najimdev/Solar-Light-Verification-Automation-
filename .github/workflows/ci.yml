@@ -72,11 +72,15 @@ jobs:
           SOLAR_NO_BROWSER: "1"
           SOLAR_PORT: "5092"
         run: |
-          $shared = Join-Path $env:RUNNER_TEMP "OneDrive - Company\Premium Project"
-          New-Item -ItemType Directory -Force $shared | Out-Null
-          Get-ChildItem -Exclude .git | Copy-Item -Destination $shared -Recurse
+          $env:OneDriveCommercial = Join-Path $env:RUNNER_TEMP "OneDrive - Company"
+          $env:OneDrive = ""; $env:OneDriveConsumer = ""
+          New-Item -ItemType Directory -Force $env:OneDriveCommercial | Out-Null
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "local"
           New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          "" | cmd /c "`"Set up shared folder.bat`" --quiet"        # the owner's double-click, with Enter pressed
+          $shared = Join-Path $env:OneDriveCommercial "Premium Project"
+          if (-not (Test-Path "$shared\start.bat")) { throw "Set up shared folder did not put the app in OneDrive" }
+          if (Test-Path "$shared\.git") { throw "more than the app's own files were copied" }
           function Start-App($from) {
             $script:p = Start-Process cmd -ArgumentList "/c", "`"`"$from\start.bat`" --quiet > `"$env:RUNNER_TEMP\start.txt`" 2>&1`"" -PassThru -NoNewWindow
             for ($i = 0; $i -lt 300; $i++) {

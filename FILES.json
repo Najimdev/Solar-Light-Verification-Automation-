@@ -1,7 +1,7 @@
 {
-"ACCEPTANCE.md": "4c8eddcb2da43cdcb8544502ad8f08a4545935c24fc4e8881f4f4452a566a0cb",
+"ACCEPTANCE.md": "f73de4600164bc2363bbdcb8727b79fcfb9dcd61a13d22aaf6ab21baeb3d1ff0",
 "Premium Project.vbs": "5d52fb952b114ebab79e9829d4536555b001c59647a21f3de63a66bfffc96145",
-"README.md": "1fce9489d2434053df4c1e98a7b31ccac13888cdd92acee12a0601d9b84b40f0",
+"README.md": "e5e57c4b9215aab205478750547d027f4f7231c2e1c7d6136d49a42229e8f681",
 "VERSION": "d526eb4e878a23ef26ae190031b4efd2d58ed66789ac049ea3dbaf74c9df7402",
 "app.py": "5c5e862a9b87af9c484864dd91fd3293fd6ef9281f94e57b54b7610e4c5b8feb",
 "launch.py": "d56fddc7404eca3abfc1e459b427b51e55763c77229a9c6ec62a7ac0f9a52c4d",
@@ -99,7 +99,8 @@
 "templates/premium/survey.html": "cde21d680449be13f5248cf227e32407ce318bed0a35e502f6f48e0b3a5b6df7",
 "tools/make_demo.py": "561b77511c06862a6946b928e42f526f7cddf05b34bf6c1062cf0786e99ceba3",
 "tools/make_files_list.py": "22012e3050ff24cd0aef7f35929cb572b7823619b62269a01ba93c203e407d24",
-"tools/review_files.json": "343f667995a96cf4c72855289d17eb964b49f8d28b12b352e43a86f966c9f7bb",
+"tools/review_files.json": "40d2d440aa5a1ae0964316bf8685e9b81d0e919ffdaf5a25cb777f4aac461bd7",
 "tools/review_pack.py": "b57630dd99e3b74d90a4a8fb5b64ff5d7fcbe02d40b19d4531f7a9de92659514",
+"tools/share_folder.py": "c2db3976c844c08a88449adb418f45f103fc19aec0e4eeb977c50a70f8a19db8",
 "tools/ui_check.py": "2aab964340503bdadd664fe0a8c51f28366d298d6457ef1f5c94246d9038c3ed"
 }
